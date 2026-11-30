@@ -1,0 +1,495 @@
+class_name Car
+extends RefCounted
+## Car: arcade handling (the wheel sets the turn rate, grip pulls the car back in line), damage model with
+## detachable parts, wheels that puncture or come off, aero/driveability effects, and its 3D rig.
+
+const G := 9.81
+const RHO := 1.2
+const MAX_DENTS := 32
+
+var spec: Dictionary; var name: String; var is_player := false; var color: String; var up: Dictionary; var num := 1
+var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.31; var I: float
+var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
+var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
+var dmg: Dictionary
+# state
+var x := 0.0; var y := 0.0; var hd := 0.0; var vx := 0.0; var vy := 0.0; var w := 0.0
+var px := 0.0; var py := 0.0; var phd := 0.0; var ix := 0.0; var iy := 0.0
+var steer_in := 0.0; var throttle := 0.0; var brake := 0.0; var reverse := false; var delta := 0.0
+var axL := 0.0; var ayL := 0.0; var speed := 0.0; var fwd_speed := 0.0
+var idx := -1; var laps := -1; var prog := 0; var finished := false; var finish_time := 0.0; var wrecked := false; var retired := false
+var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
+var wall_hits := 0; var lights_on := false; var night := false; var dark := 1.0
+var wheels: Array = []
+var impN := 0
+# visuals
+var root: Node3D; var body: Node3D; var model: Dictionary
+var mats: Array[ShaderMaterial] = []; var mat_body: ShaderMaterial; var mat_decal: ShaderMaterial; var mat_banner: ShaderMaterial
+var part_nodes := {}; var lamp_mats := {}; var wheel_nodes: Array = []; var mech: MeshInstance3D
+var rig := {}; var spot: Array = []; var spot_i := 0.0; var tilt := Vector3.ZERO
+var collider: AnimatableBody3D
+
+static func fresh_damage() -> Dictionary:
+	var wh := []
+	for i in 4: wh.append({ "hp": 1.0, "punct": false, "off": false, "toe": 0.0 })
+	return { "zone": { "f": 0.0, "r": 0.0, "l": 0.0, "rt": 0.0 }, "engine": 1.0, "steer": 1.0,
+		"parts": { "bumperF": 1.0, "bumperR": 1.0, "bonnet": 1.0, "spoiler": 1.0, "mirrorL": 1.0, "mirrorR": 1.0, "lightFL": 1.0, "lightFR": 1.0, "lightRL": 1.0, "lightRR": 1.0, "glass": 1.0 },
+		"wheels": wh, "dents": [] }
+
+static func summary(d: Dictionary) -> Dictionary:
+	var z: Dictionary = d.zone; var bd: float = (z.f + z.r + z.l + z.rt) / 4.0
+	var wh := 0.0
+	for wv in d.wheels: wh += (1.0 if wv.off else (0.6 if wv.punct else (1.0 - wv.hp) * 0.5)) + minf(absf(wv.toe) * 4.0, 0.4)
+	return { "body": clampf(bd, 0, 1), "wheel": clampf(wh / 4.0, 0, 1), "mech": clampf(1.0 - (d.engine * 0.75 + d.steer * 0.25), 0, 1) }
+
+func _init(sp: Dictionary, o: Dictionary) -> void:
+	spec = sp; name = o.get("name", "Car"); is_player = o.get("isPlayer", false); color = o.get("color", "C80ADC"); num = o.get("num", 1)
+	up = o.get("up", {})
+	mass = sp.mass; L2 = sp.len / 2.0; W2 = sp.wid / 2.0
+	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 + 0.012
+	I = mass * (sp.len * sp.len + sp.wid * sp.wid) / 12.0 * 1.1
+	power = sp.power * 1000.0 * (1.0 + 0.12 * up.get("engine", 0))
+	grip = sp.grip * (1.0 + 0.05 * up.get("tyres", 0))
+	brake_max = mass * G * 1.05 * (1.0 + 0.12 * up.get("brakes", 0))
+	dfF0 = sp.dfF * (1.0 + 0.3 * up.get("aero", 0)); dfR0 = sp.dfR * (1.0 + 0.3 * up.get("aero", 0))
+	dur = sp.dur * (1.0 + 0.15 * up.get("chassis", 0))
+	dmg = o.dmg.duplicate(true) if o.get("dmg") else fresh_damage()
+	if not dmg.has("dents"): dmg.dents = []
+	if not sp.spoiler: dmg.parts.spoiler = 0.0
+	var dr: String = sp.drive
+	for wd in [[a, -t, true], [a, t, true], [-b, -t, false], [-b, t, false]]:
+		var front: bool = wd[2]
+		var drive: float = (0.2 if front else 0.3) if dr == "A" else ((0.5 if front else 0.0) if dr == "F" else (0.0 if front else 0.5))
+		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "last_skid": null })
+	recompute()
+
+# ---------- derived effects of damage ----------
+func recompute() -> void:
+	var d := dmg; var p: Dictionary = d.parts; var s := summary(d)
+	power_mul = pow(clampf(d.engine, 0, 1), 0.7)
+	var bonnet_up: bool = p.bonnet > 0 and p.bonnet < 0.5
+	cdA = spec.cdA * (1.0 + 0.45 * s.body) + (0.2 if bonnet_up else 0.0) + (0.05 if p.bumperF <= 0 else 0.0) + (0.03 if p.bumperR <= 0 else 0.0) + (0.04 if p.glass < 0.3 else 0.0)
+	dfF = dfF0 * ((0.6 if p.bumperF < 0.5 else 1.0) if p.bumperF > 0 else 0.3) * (0.5 if bonnet_up else 1.0) * (1.0 - 0.4 * d.zone.f)
+	dfR = dfR0 * ((0.5 if p.spoiler < 0.5 else 1.0) if p.spoiler > 0 else 0.2) * (1.0 - 0.4 * d.zone.r) if spec.spoiler else dfR0
+	steer_mul = 0.55 + 0.45 * clampf(d.steer, 0, 1)
+	var off := 0
+	for wv in d.wheels: if wv.off: off += 1
+	var was := wrecked
+	wrecked = d.engine <= 0 or off >= 2
+	if wrecked and not was: events.append({ "msg": "Engine destroyed — car wrecked" if d.engine <= 0 else "Too many wheels lost — car wrecked", "lvl": 3 })
+
+# ---------- handling ----------
+func lat_mu(spd: float) -> float:
+	var df := 0.5 * RHO * spd * spd * (dfF + dfR) / (mass * G)
+	var punct := 0; var off := 0
+	for wv in dmg.wheels:
+		if wv.off: off += 1
+		elif wv.punct: punct += 1
+	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip
+
+func max_yaw(spd: float) -> float:
+	var geo: float = spd * tan(spec.maxSteer * steer_mul) / spec.wb
+	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * 1.75)
+
+func step(dt: float, T: Track) -> void:
+	var c := cos(hd); var s := sin(hd)
+	var lvx := vx * c + vy * s; var lvy := -vx * s + vy * c
+	var spd := sqrt(lvx * lvx + lvy * lvy)
+	speed = spd; fwd_speed = lvx
+	var grass := 0
+	for W in wheels:
+		W.wx = x + c * W.px - s * W.py; W.wy = y + s * W.px + c * W.py
+		W.grass = T != null and idx >= 0 and absf(T.lateral_at(idx, W.wx, W.wy)) > D.HW + 0.4
+		if W.grass: grass += 1
+	surf_mu = 1.0 - 0.35 * grass / 4.0
+	var thr := throttle; var brk := brake
+	if wrecked:
+		thr = 0.0; brk = maxf(brk, 0.15)
+	var mu := lat_mu(spd)
+	var Fmax := mass * G * 0.85
+	var Feng: float
+	if reverse: Feng = 0.0 if lvx < -9 else -thr * Fmax * 0.4 * power_mul
+	else: Feng = thr * minf(Fmax, power * 0.85 * power_mul / maxf(spd, 3.0))
+	if dmg.engine < 0.35 and not reverse and randf() < (0.35 - dmg.engine) * 0.25: Feng *= 0.2
+	var offW := 0; var punW := 0
+	for wv in dmg.wheels:
+		if wv.off: offW += 1
+		elif wv.punct: punW += 1
+	var roll := mass * G * (0.015 + 0.05 * grass / 4.0 + 0.03 * punW + 0.25 * offW)
+	var Fb := brk * brake_max
+	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * lvx * absf(lvx)
+	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
+	var ax := clampf(Fx / mass, -axMax, axMax)
+	lvx += ax * dt
+	var max_steer: float = spec.maxSteer * steer_mul
+	var rate := 8.0 * dt
+	delta += clampf(clampf(steer_in, -1, 1) * max_steer / (1.0 + spd / 40.0) - delta, -rate, rate)
+	var wT := clampf(steer_in, -1, 1) * max_yaw(spd) * (1.0 if lvx >= 0 else -1.0)
+	var pull := 0.0
+	for i in 4:
+		var Dw: Dictionary = dmg.wheels[i]; var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
+		pull += Dw.toe * (1.2 if W.front else 0.6)
+		if Dw.off: pull += sd * 0.16
+		elif Dw.punct: pull += sd * 0.06
+	wT += pull * minf(spd, 30.0) / 30.0 * (1.0 if lvx >= 0 else -1.0)
+	var drifting: bool = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
+	if drifting: wT *= 1.3
+	spin_t -= dt
+	var spinning := spin_t > 0
+	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else 11.0))
+	var grip_rate := 1.0 if spinning else (1.7 if drifting else 6.0)
+	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
+	var lim := mu * G * dt * 1.1
+	dvy = clampf(dvy, -lim, lim)
+	lvy += dvy
+	var scr := 0.0
+	if offW > 0:
+		scr = spd; lvx *= 1.0 - 0.4 * dt * offW
+	if spd > 5: lvx *= 1.0 - 0.12 * minf(1.0, absf(lvy) / spd) * dt * 3.0
+	if punW > 0 and spd > 8: scr = maxf(scr, spd * 0.3)
+	vx = lvx * c - lvy * s; vy = lvx * s + lvy * c
+	x += vx * dt; y += vy * dt; hd += w * dt
+	axL = ax; ayL = lvx * w
+	var side: float = absf(lvy); var sl := minf(1.0, (side - 1.4) / 4.0) if side > 1.4 else 0.0
+	var lock := 0.6 if (brk > 0.85 and spd > 12) else 0.0
+	for i in 4:
+		var W: Dictionary = wheels[i]; var Dw: Dictionary = dmg.wheels[i]
+		W.spin += lvx / r * dt
+		W.slip = (1.0 if spd > 2 else 0.0) if Dw.off else maxf(maxf(sl * 0.7 if W.front else sl, lock), 0.5 if (Dw.punct and spd > 8) else 0.0)
+	slip = maxf(sl, lock); scrape = scr
+
+func to_local(qx: float, qy: float) -> Vector2:
+	var c := cos(hd); var s := sin(hd); var dx := qx - x; var dy := qy - y
+	return Vector2(dx * c + dy * s, -dx * s + dy * c)
+
+func dir_local(dx: float, dy: float) -> Vector2:
+	var c := cos(hd); var s := sin(hd)
+	return Vector2(dx * c + dy * s, -dx * s + dy * c)
+
+func corners() -> Array:
+	var c := cos(hd); var s := sin(hd); var o := []
+	for q in [[L2, W2], [L2, -W2], [-L2, -W2], [-L2, W2]]:
+		o.append(Vector2(x + c * q[0] - s * q[1], y + s * q[0] + c * q[1]))
+	return o
+
+# ---------- damage ----------
+func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: String) -> void:
+	if spd < 0.6: return
+	if spd > 3: spin_t = maxf(spin_t, minf(1.0, spd * 0.06))
+	var lp := to_local(wx, wy); var lx := lp.x; var ly := lp.y
+	var dl := dir_local(fdx, fdy)
+	var sev: float = maxf(0.0, spd - 0.6) / dur
+	var amt := 0.0095 * pow(sev, 1.5)
+	var d := dmg; var P: Dictionary = d.parts
+	var wf: float = maxf(0.0, lx / L2); var wr: float = maxf(0.0, -lx / L2); var wrt: float = maxf(0.0, ly / W2); var wl: float = maxf(0.0, -ly / W2)
+	var sw := wf + wr + wrt + wl
+	if sw == 0: sw = 1.0
+	d.zone.f = minf(1.0, d.zone.f + amt * wf / sw); d.zone.r = minf(1.0, d.zone.r + amt * wr / sw)
+	d.zone.rt = minf(1.0, d.zone.rt + amt * wrt / sw); d.zone.l = minf(1.0, d.zone.l + amt * wl / sw)
+	var e0: float = d.engine
+	d.engine = maxf(0.0, d.engine - amt * 1.15 * pow(wf / sw, 1.3) - (amt * 0.15 if amt > 0.45 else 0.0))
+	if e0 > 0.6 and d.engine <= 0.6: events.append({ "msg": "Radiator damaged — engine losing power", "lvl": 2 })
+	if e0 > 0.3 and d.engine <= 0.3 and d.engine > 0: events.append({ "msg": "Engine overheating!", "lvl": 3 })
+	var s0: float = d.steer
+	d.steer = maxf(0.0, d.steer - amt * 0.6 * (wf / sw) * (1.4 if absf(ly) > W2 * 0.4 else 0.6))
+	if s0 > 0.6 and d.steer <= 0.6: events.append({ "msg": "Steering rack bent", "lvl": 2 })
+	var defs := part_defs()
+	for k in defs:
+		if P[k] <= 0: continue
+		var pd: Dictionary = defs[k]; var dist := Vector2(lx - pd.x, ly - pd.z).length(); var R: float = pd.r + minf(amt * 1.5, 0.8)
+		if dist > R: continue
+		var h0: float = P[k]
+		P[k] = maxf(0.0, P[k] - amt * pd.weak * (1.0 - dist / R * 0.6) - (0.08 if (sev > 3 and pd.weak > 6) else 0.0))
+		if P[k] <= 0:
+			detach_part(k); events.append({ "msg": D.PART_LABELS[k] + (" smashed" if k.begins_with("light") else " torn off"), "lvl": 2 })
+		elif h0 >= 0.5 and P[k] < 0.5:
+			events.append({ "msg": D.PART_LABELS[k] + (" popped open" if k == "bonnet" else (" cracked" if k.begins_with("light") else " hanging loose")), "lvl": 1 })
+	if amt > 0.1 and (wf > 0.45 or kind == "roll"):
+		var g0: float = P.glass; P.glass = maxf(0.0, P.glass - amt * 0.9)
+		if g0 > 0.75 and P.glass <= 0.75:
+			events.append({ "msg": "Windscreen cracked", "lvl": 1 }); Sound.glass(self)
+		if g0 > 0.12 and P.glass <= 0.12:
+			events.append({ "msg": "Windscreen shattered", "lvl": 2 }); Sound.glass(self)
+			if Fx.i: Fx.i.shards(self, a - 0.6, 0.0, 26)
+	if amt > 0.2 and Fx.i: Fx.i.shards(self, lx, ly, mini(18, int(amt * 20)))
+	for i in 4:
+		var Dw: Dictionary = d.wheels[i]
+		if Dw.off: continue
+		var W: Dictionary = wheels[i]
+		var dist := Vector2(lx - W.px, ly - W.py).length()
+		if dist > 1.05: continue
+		var f := 1.0 - dist / 1.05; var hit := amt * 2.4 * f
+		Dw.hp = maxf(0.0, Dw.hp - hit)
+		Dw.toe = clampf(Dw.toe + signf(dl.y if dl.y != 0 else 1.0) * (1.0 if W.front else -1.0) * amt * 0.09 * f, -0.12, 0.12)
+		if not Dw.punct and ((hit > 0.08 and randf() < hit * 1.4) or Dw.hp < 0.45):
+			Dw.punct = true; Sound.pop(self); events.append({ "msg": "Puncture — " + D.WHEEL_NAMES[i] + " tyre", "lvl": 2 })
+		if Dw.hp <= 0.12 or hit > 0.6:
+			Dw.off = true; Dw.punct = true; detach_wheel(i); Sound.clank(self)
+			events.append({ "msg": "Lost the " + D.WHEEL_NAMES[i] + " wheel!", "lvl": 3 })
+		elif absf(Dw.toe) > 0.03 and hit > 0.03:
+			events.append({ "msg": "Suspension bent — car pulling", "lvl": 1, "once": "toe%d" % i })
+	# body: one GPU dent per impact
+	var depth: float = minf(amt * 1.05 + 0.008, 0.24); var rad: float = 0.32 + minf(amt * 1.7, 0.8)
+	var dn := dl.normalized() if dl.length() > 0 else Vector2(1, 0)
+	add_dent(lx, ly, depth, rad, dn.x, dn.y, clampf(0.3 + amt * 4.0, 0, 1))
+	if Fx.i:
+		Fx.i.spark(wx, wy, 0.6, mini(40, 4 + int(sev * 3)), vx, vy)
+		Fx.i.crash(sev, self)
+	recompute(); sync_visuals()
+
+func scuff(wx: float, wy: float, amount: float) -> void:
+	var lp := to_local(wx, wy)
+	add_dent(lp.x, lp.y, 0.0, 0.5, 0.0, 0.0, amount)
+
+func add_dent(lx: float, lz: float, depth: float, rad: float, ux: float, uz: float, sc: float) -> void:
+	var D2: Array = dmg.dents
+	impN += 1
+	var best := -1; var bd := 1e9
+	for k in D2.size():
+		var q: Array = D2[k]; var dd := Vector2(q[0] - lx, q[1] - lz).length()
+		if dd < bd:
+			bd = dd; best = k
+	var mergeable: bool = best >= 0 and bd < (0.3 if depth > 0 else 0.45) and (depth == 0 or D2[best][2] == 0 or (Vector2(D2[best][4], D2[best][5]).dot(Vector2(ux, uz)) > 0.6))
+	if mergeable or D2.size() >= MAX_DENTS:
+		var q: Array = D2[best]
+		if depth > 0:
+			if q[2] == 0:
+				q[4] = ux; q[5] = uz
+			q[2] = minf(0.3, q[2] + depth * 0.8); q[3] = maxf(q[3], rad)
+		q[6] = minf(1.0, q[6] + sc)
+	else:
+		D2.append([lx, lz, depth, rad, ux, uz, sc, float(impN * 17 % 997) + randf() * 13.0])
+	_push_dents()
+
+func _push_dents() -> void:
+	if mats.is_empty(): return
+	var A := PackedVector4Array(); var Bv := PackedVector4Array()
+	for q in dmg.dents:
+		A.append(Vector4(q[0], q[1], q[2], q[3])); Bv.append(Vector4(q[4], q[5], q[6], q[7]))
+	while A.size() < MAX_DENTS:
+		A.append(Vector4.ZERO); Bv.append(Vector4.ZERO)
+	for m in mats:
+		m.set_shader_parameter("dent_n", dmg.dents.size()); m.set_shader_parameter("dA", A); m.set_shader_parameter("dB", Bv)
+
+func part_defs() -> Dictionary:
+	return {
+		"bumperF": { "x": L2, "z": 0.0, "r": 1.0, "weak": 6.0 }, "bumperR": { "x": -L2, "z": 0.0, "r": 1.0, "weak": 6.0 },
+		"bonnet": { "x": L2 * 0.6, "z": 0.0, "r": 1.1, "weak": 3.2 }, "spoiler": { "x": -L2 + 0.25, "z": 0.0, "r": 0.9, "weak": 5.0 },
+		"mirrorL": { "x": a - 0.5, "z": -W2 - 0.12, "r": 0.55, "weak": 14.0 }, "mirrorR": { "x": a - 0.5, "z": W2 + 0.12, "r": 0.55, "weak": 14.0 },
+		"lightFL": { "x": L2, "z": -W2 * 0.62, "r": 0.5, "weak": 12.0 }, "lightFR": { "x": L2, "z": W2 * 0.62, "r": 0.5, "weak": 12.0 },
+		"lightRL": { "x": -L2, "z": -W2 * 0.6, "r": 0.5, "weak": 12.0 }, "lightRR": { "x": -L2, "z": W2 * 0.6, "r": 0.5, "weak": 12.0 } }
+
+func detach_part(k: String) -> void:
+	var n: Node3D = part_nodes.get(k)
+	if n == null or not n.visible: return
+	if Fx.i: Fx.i.debris(n, self, 0.6, false)
+	n.visible = false
+
+func detach_wheel(i: int) -> void:
+	if wheel_nodes.size() <= i: return
+	var g: Node3D = wheel_nodes[i].steer
+	if not g.visible: return
+	if Fx.i: Fx.i.debris(g, self, 1.0, true)
+	g.visible = false
+
+# ---------- 3D rig ----------
+func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_tex: Texture2D, banner_tex: Texture2D) -> void:
+	model = CarModel.get_model(spec)
+	root = Node3D.new(); parent.add_child(root)
+	body = Node3D.new(); root.add_child(body)
+	var shader: Shader = preload("res://shaders/car.gdshader")
+	var mk := func(off: Vector3, buckle: float) -> ShaderMaterial:
+		var m := ShaderMaterial.new(); m.shader = shader
+		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
+		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
+		mats.append(m); return m
+	mat_body = mk.call(Vector3.ZERO, 0.7)
+	var bm := MeshInstance3D.new(); bm.mesh = model.body; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
+	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
+	var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
+	var dsh: Shader = preload("res://shaders/decal.gdshader")
+	for e in [[model.decal, num_tex], [model.banner, banner_tex]]:
+		var m := ShaderMaterial.new(); m.shader = dsh; m.set_shader_parameter("tex", e[1]); m.set_shader_parameter("half_w", W2); mats.append(m)
+		var mi := MeshInstance3D.new(); mi.mesh = e[0]; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(mi)
+		if e[1] == num_tex: mat_decal = m
+		else: mat_banner = m
+	var lsh: Shader = preload("res://shaders/lamp.gdshader")
+	for k in model.parts:
+		var home: Vector3 = model.home[k]
+		var buckle := 1.7 if k == "bonnet" else (0.5 if k.begins_with("bumper") else 0.7)
+		var pm := MeshInstance3D.new(); pm.mesh = model.parts[k]; pm.material_override = mk.call(home, buckle); pm.position = home
+		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; pm.set_meta("home", home)
+		body.add_child(pm); part_nodes[k] = pm
+	for k in model.lamps:
+		var lm := ShaderMaterial.new(); lm.shader = lsh
+		lm.set_shader_parameter("tint", Color(1.0, 0.96, 0.85) if k.begins_with("lightF") else Color.WHITE)
+		lamp_mats[k] = lm
+		var li := MeshInstance3D.new(); li.mesh = model.lamps[k]; li.material_override = lm; li.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if part_nodes.has(k): part_nodes[k].add_child(li)
+		else:
+			var home: Vector3 = model.home[k]
+			li.position = home; li.set_meta("home", home); body.add_child(li); part_nodes[k] = li
+	var clean := ShaderMaterial.new(); clean.shader = shader; clean.set_shader_parameter("scr_tex", scr_tex); clean.set_shader_parameter("crk_tex", crk_tex)
+	for i in 4:
+		var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
+		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
+		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
+		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
+		var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
+		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })
+	_push_dents()
+	for k in part_nodes:
+		if dmg.parts.get(k, 1.0) <= 0: part_nodes[k].visible = false
+	for i in 4:
+		if dmg.wheels[i].off: wheel_nodes[i].steer.visible = false
+	sync_visuals()
+
+func sync_visuals() -> void:
+	if root == null: return
+	var P: Dictionary = dmg.parts
+	var hang := func(k: String, rx: float, rz: float, dy: float) -> void:
+		var m: Node3D = part_nodes.get(k)
+		if m == null or P.get(k, 0) <= 0: return
+		var h: bool = P[k] < 0.5; var home: Vector3 = m.get_meta("home")
+		m.rotation = Vector3(rx if h else 0.0, 0, rz if h else 0.0); m.position.y = home.y - (dy if h else 0.0)
+	if part_nodes.has("bonnet") and P.bonnet > 0: part_nodes.bonnet.rotation.z = 0.5 if P.bonnet < 0.5 else 0.0
+	hang.call("bumperF", 0.28, -0.12, 0.1); hang.call("bumperR", -0.28, 0.12, 0.1); hang.call("spoiler", 0.4, 0.15, 0.02)
+	hang.call("mirrorL", 0.6, 0.0, 0.05); hang.call("mirrorR", -0.6, 0.0, 0.05)
+	var rl := 0.0; var pt := 0.0; var drop := 0.0; var any_off := false
+	for i in 4:
+		var Dw: Dictionary = dmg.wheels[i]; var W: Dictionary = wheels[i]
+		if Dw.off:
+			rl += (1.0 if W.py > 0 else -1.0) * 0.07; pt += (-1.0 if W.front else 1.0) * 0.05; drop += 0.1; any_off = true; continue
+		wheel_nodes[i].squash.position.y = -0.04 if Dw.punct else 0.0
+		if Dw.punct:
+			rl += (1.0 if W.py > 0 else -1.0) * 0.02; drop += 0.02
+	tilt = Vector3(rl, pt, drop)
+	mech.visible = P.bonnet < 0.5 or P.bumperF <= 0 or P.bumperR <= 0 or any_off
+	mat_body.set_shader_parameter("glass_dmg", clampf((1.0 - P.glass) * 1.25, 0, 1))
+	var sm := 0.0
+	for q in dmg.dents: sm = maxf(sm, q[6])
+	mat_decal.set_shader_parameter("dim", 1.0 - minf(sm, 1.0) * 0.12)
+
+func render(alpha: float) -> void:
+	if root == null: return
+	var dh := wrapf(hd - phd, -PI, PI)
+	ix = px + (x - px) * alpha; iy = py + (y - py) * alpha
+	var h := phd + dh * alpha
+	root.position = Vector3(ix, 0, iy); root.rotation.y = -h
+	var P: Dictionary = dmg.parts
+	var braking := brake > 0.15 and speed > 0.4 and not wrecked; var on := lights_on and not wrecked
+	for k in lamp_mats:
+		var ok: bool = P[k] >= 0.5; var rear: bool = k.substr(5, 1) == "R"
+		var e := 0.0
+		if ok: e = (6.0 if braking else (2.2 if on else 0.0)) if rear else (5.0 if on else 0.0)
+		lamp_mats[k].set_shader_parameter("energy", e)
+		lamp_mats[k].set_shader_parameter("tint", (Color(1.0, 0.96, 0.85) if not rear else Color.WHITE) if ok else Color(0.15, 0.15, 0.15))
+	if not rig.is_empty():
+		for i in 2:
+			var s: Sprite3D = rig.tail[i]; var ok: bool = P["lightRR" if i == 1 else "lightRL"] >= 0.5
+			var op := (1.0 if braking else (0.45 if on else 0.0)) if ok else 0.0
+			s.visible = op > 0; s.modulate.a = op; s.pixel_size = (0.0125 if braking else 0.0075)
+		var hk := func(side: float) -> bool: return P["lightFL" if side < 0 else "lightFR"] >= 0.5 and on
+		for s in rig.head:
+			var lit: bool = hk.call(s.get_meta("side")); s.visible = lit; s.modulate.a = 0.35 + 0.65 * dark
+		for bmn in rig.beams: bmn.visible = hk.call(bmn.get_meta("side"))
+		for cn in rig.cones: cn.visible = hk.call(cn.get_meta("side"))
+		if rig.refl.size() > 0:
+			var cs := cos(h); var sn := sin(h)
+			for rf in rig.refl:
+				var tail: bool = rf.get_meta("tail"); var side: float = rf.get_meta("side")
+				var lit: bool = (P["lightRL" if side < 0 else "lightRR"] >= 0.5 and (braking or on)) if tail else hk.call(side)
+				rf.visible = lit
+				if not lit: continue
+				var lxx: float = rf.get_meta("lx"); var lzz: float = rf.get_meta("lz"); var ln: float = rf.get_meta("len")
+				rf.global_position = Vector3(ix + cs * lxx - sn * lzz, 0.04, iy + sn * lxx + cs * lzz + ln * 0.42)
+				rf.modulate.a = rf.get_meta("k") * (1.6 if (tail and braking) else 1.0)
+	if spot.size() > 0:
+		for i in 2: spot[i].light_energy = spot_i * (1.0 if (P["lightFL" if i == 0 else "lightFR"] >= 0.5 and on) else 0.0)
+	body.rotation = Vector3(tilt.x - clampf(ayL, -14, 14) * 0.005, 0, tilt.y + clampf(axL, -14, 14) * 0.0035)
+	body.position.y = -tilt.z
+	for i in 4:
+		var W: Dictionary = wheels[i]; var Dw: Dictionary = dmg.wheels[i]; var wn: Dictionary = wheel_nodes[i]
+		wn.steer.rotation.y = -((delta if W.front else 0.0) + Dw.toe)
+		wn.spin.rotation.z = -W.spin
+
+func serialize_damage() -> Dictionary:
+	return dmg.duplicate(true)
+
+func free_visual() -> void:
+	if root: root.queue_free()
+	root = null
+
+# ---------- collisions ----------
+static func wall_collide(car: Car, T: Track, dt: float) -> void:
+	var c := cos(car.hd); var s := sin(car.hd); var L := car.L2; var W := car.W2
+	for q in [[L, W], [L, -W], [-L, -W], [-L, W], [0.0, W], [0.0, -W]]:
+		var wx: float = car.x + c * q[0] - s * q[1]; var wy: float = car.y + s * q[0] + c * q[1]
+		var i := T.nearest_idx(wx, wy, car.idx, 10)
+		var dd := T.lateral_at(i, wx, wy)
+		if absf(dd) <= D.WALL: continue
+		var pen: float = absf(dd) - D.WALL; var sg := -1.0 if dd > 0 else 1.0; var nx := T.nx[i] * sg; var ny := T.ny[i] * sg
+		var rx := wx - car.x; var ry := wy - car.y
+		var vpx := car.vx - car.w * ry; var vpy := car.vy + car.w * rx
+		var vn := vpx * nx + vpy * ny
+		car.x += nx * pen; car.y += ny * pen
+		if vn >= 0: continue
+		var rn := rx * ny - ry * nx; var im := 1.0 / car.mass + rn * rn / car.I
+		var j := -(1.0 + 0.22) * vn / im
+		car.vx += j * nx / car.mass; car.vy += j * ny / car.mass; car.w += rn * j / car.I
+		var tx := -ny; var ty := nx; var vt := vpx * tx + vpy * ty; var rt := rx * ty - ry * tx
+		var jt := clampf(-vt / (1.0 / car.mass + rt * rt / car.I), -0.45 * j, 0.45 * j)
+		car.vx += jt * tx / car.mass; car.vy += jt * ty / car.mass; car.w += rt * jt / car.I
+		if -vn > 3: car.wall_hits += 1
+		if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn, "wall")
+		elif absf(vt) > 3:
+			car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
+			if Fx.i: Fx.i.spark(wx, wy, 0.4, 1, car.vx, car.vy)
+
+static func car_collide(A: Car, B: Car) -> void:
+	var dx := B.x - A.x; var dy := B.y - A.y
+	if dx * dx + dy * dy > 40: return
+	var ca := A.corners(); var cb := B.corners()
+	var axes := [Vector2(cos(A.hd), sin(A.hd)), Vector2(-sin(A.hd), cos(A.hd)), Vector2(cos(B.hd), sin(B.hd)), Vector2(-sin(B.hd), cos(B.hd))]
+	var minO := INF; var n := Vector2.ZERO
+	for ax in axes:
+		var a0 := INF; var a1 := -INF; var b0 := INF; var b1 := -INF
+		for p in ca:
+			var v: float = p.dot(ax); a0 = minf(a0, v); a1 = maxf(a1, v)
+		for p in cb:
+			var v: float = p.dot(ax); b0 = minf(b0, v); b1 = maxf(b1, v)
+		var o: float = minf(a1, b1) - maxf(a0, b0)
+		if o <= 0: return
+		if o < minO:
+			minO = o; n = ax
+	if n.x * dx + n.y * dy < 0: n = -n
+	var pp := Vector2.ZERO; var cnt := 0
+	for p in ca:
+		var l := B.to_local(p.x, p.y)
+		if absf(l.x) <= B.L2 + 0.02 and absf(l.y) <= B.W2 + 0.02:
+			pp += p; cnt += 1
+	for p in cb:
+		var l := A.to_local(p.x, p.y)
+		if absf(l.x) <= A.L2 + 0.02 and absf(l.y) <= A.W2 + 0.02:
+			pp += p; cnt += 1
+	if cnt > 0: pp /= cnt
+	else: pp = Vector2((A.x + B.x) / 2.0, (A.y + B.y) / 2.0)
+	var nx := n.x; var ny := n.y; var tm := A.mass + B.mass
+	A.x -= nx * minO * B.mass / tm; A.y -= ny * minO * B.mass / tm; B.x += nx * minO * A.mass / tm; B.y += ny * minO * A.mass / tm
+	var rax := pp.x - A.x; var ray := pp.y - A.y; var rbx := pp.x - B.x; var rby := pp.y - B.y
+	var vax := A.vx - A.w * ray; var vay := A.vy + A.w * rax; var vbx := B.vx - B.w * rby; var vby := B.vy + B.w * rbx
+	var rvx := vbx - vax; var rvy := vby - vay; var vn := rvx * nx + rvy * ny
+	if vn >= 0: return
+	var ran := rax * ny - ray * nx; var rbn := rbx * ny - rby * nx
+	var j := -(1.0 + 0.15) * vn / (1.0 / A.mass + 1.0 / B.mass + ran * ran / A.I + rbn * rbn / B.I)
+	A.vx -= j * nx / A.mass; A.vy -= j * ny / A.mass; A.w -= ran * j / A.I
+	B.vx += j * nx / B.mass; B.vy += j * ny / B.mass; B.w += rbn * j / B.I
+	var tx := -ny; var ty := nx; var vt := rvx * tx + rvy * ty; var rat := rax * ty - ray * tx; var rbt := rbx * ty - rby * tx
+	var jt := clampf(-vt / (1.0 / A.mass + 1.0 / B.mass + rat * rat / A.I + rbt * rbt / B.I), -0.35 * j, 0.35 * j)
+	A.vx -= jt * tx / A.mass; A.vy -= jt * ty / A.mass; A.w -= rat * jt / A.I
+	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
+	var sp := -vn
+	if sp > 1.0:
+		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.82, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.82, "car")
+	else:
+		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)

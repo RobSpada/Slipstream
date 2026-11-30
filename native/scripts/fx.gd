@@ -1,0 +1,198 @@
+class_name Fx
+extends Node3D
+## Effects: GPU particles (sparks, flames, glass, smoke, dust, spray), skid marks, rigid-body debris (Jolt),
+## rain + splash rings, lightning timing and camera shake.
+
+static var i: Fx = null
+
+class PSys:
+	var mm: MultiMesh; var node: MultiMeshInstance3D; var mat: ShaderMaterial; var n := 0; var k := 0
+	func emit(pos: Vector3, vel: Vector3, life: float, col: Color, size := 1.0, now := 0.0) -> void:
+		mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3(size, size, size)), pos))
+		mm.set_instance_custom_data(k, Color(vel.x, vel.y, vel.z, now))
+		mm.set_instance_color(k, Color(col.r, col.g, col.b, life))
+		k = (k + 1) % n
+
+var W: Dictionary
+var now := 0.0
+var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray: PSys
+var skids: MultiMesh; var skid_k := 0
+var debris_list: Array = []
+var shake := 0.0
+var flash_t := 99.0; var next_bolt := 10.0
+var rain_mat: ShaderMaterial; var ripple_mat: ShaderMaterial
+var spray_col := Color.WHITE
+var track: Track
+
+func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
+	i = self; W = conditions; track = T
+	var add_sh: Shader = preload("res://shaders/particle_add.gdshader"); var mix_sh: Shader = preload("res://shaders/particle.gdshader")
+	sparks = _psys(500, add_sh, dot, { "gravity": 14.0, "s0": 0.16, "grow": 0.0, "a0": 1.0, "fade_in": 40.0, "stick": true })
+	flames = _psys(240, add_sh, dot, { "gravity": -2.0, "drag": 3.0, "s0": 0.32, "grow": 0.6, "a0": 1.0, "fade_in": 30.0 })
+	glass = _psys(400, add_sh, dot, { "gravity": 14.0, "s0": 0.07, "grow": 0.0, "a0": 0.9, "fade_in": 40.0, "stick": true })
+	smoke = _psys(500, mix_sh, dot, { "gravity": -0.6, "drag": 1.6, "s0": 1.3, "grow": 2.6, "a0": 0.45 })
+	spray = _psys(700, mix_sh, dot, { "gravity": -0.3, "drag": 2.0, "s0": 0.8, "grow": 4.0, "a0": 0.24 }) if conditions.wet else null
+	spray_col = (conditions.fog_col as Color) * (1.6 if conditions.night else 1.12)
+	# skid marks
+	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
+	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; skids.mesh = q
+	skids.instance_count = 1600; skids.visible_instance_count = 0
+	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.vertex_color_use_as_albedo = true
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.albedo_color = Color(1, 1, 1, 0.45); sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var smi := MultiMeshInstance3D.new(); smi.multimesh = skids; smi.material_override = sm; smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	smi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5)); add_child(smi)
+	if conditions.wet: _make_rain(conditions)
+
+func _psys(n: int, sh: Shader, tex: Texture2D, params: Dictionary) -> PSys:
+	var s := PSys.new(); s.n = n
+	s.mm = MultiMesh.new(); s.mm.transform_format = MultiMesh.TRANSFORM_3D; s.mm.use_colors = true; s.mm.use_custom_data = true
+	var q := QuadMesh.new(); q.size = Vector2(1, 1); s.mm.mesh = q; s.mm.instance_count = n
+	for k in n: s.mm.set_instance_custom_data(k, Color(0, 0, 0, -1000)); s.mm.set_instance_color(k, Color(1, 1, 1, 0.001))
+	s.mat = ShaderMaterial.new(); s.mat.shader = sh; s.mat.set_shader_parameter("tex", tex)
+	for key in params: s.mat.set_shader_parameter(key, params[key])
+	s.node = MultiMeshInstance3D.new(); s.node.multimesh = s.mm; s.node.material_override = s.mat
+	s.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; s.node.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5))
+	add_child(s.node)
+	return s
+
+func _make_rain(C: Dictionary) -> void:
+	var n := 6500
+	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
+	for k in n:
+		var sd := Vector3(randf(), randf(), randf()); var w := randf(); var base := verts.size()
+		for c in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			verts.append(sd); uvs.append(c); cols.append(Color(w, 0, 0, 1))
+		idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_COLOR] = cols; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	rain_mat = ShaderMaterial.new(); rain_mat.shader = preload("res://shaders/rain.gdshader")
+	rain_mat.set_shader_parameter("col", Color.html("9aa6bc") if C.night else Color.html("dfe6ee")); rain_mat.set_shader_parameter("amount", 0.5 if C.night else 0.42)
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = rain_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(mi)
+	var rn := 1100
+	verts = PackedVector3Array(); uvs = PackedVector2Array(); idx = PackedInt32Array()
+	for k in rn:
+		var sd := Vector3(randf(), randf(), randf()); var base := verts.size()
+		for c in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			verts.append(sd); uvs.append(c)
+		idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	arr = []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_INDEX] = idx
+	var rm := ArrayMesh.new(); rm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	ripple_mat = ShaderMaterial.new(); ripple_mat.shader = preload("res://shaders/ripple.gdshader")
+	ripple_mat.set_shader_parameter("col", Color.html("8c97ab") if C.night else Color.html("c8d2dc")); ripple_mat.set_shader_parameter("amount", 0.45 if C.night else 0.38)
+	var ri := MeshInstance3D.new(); ri.mesh = rm; ri.material_override = ripple_mat; ri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ri.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(ri)
+
+# ---------- emitters (track x/y map to world x/z) ----------
+func spark(x: float, y: float, h: float, n: int, cvx: float, cvy: float) -> void:
+	for k in n:
+		sparks.emit(Vector3(x, h, y), Vector3(cvx * 0.6 + (randf() - 0.5) * 9, 1 + randf() * 4, cvy * 0.6 + (randf() - 0.5) * 9), 0.25 + randf() * 0.4, Color(4, 2.6 + randf() * 0.8, 0.9), 1.0, now)
+
+func shards(car: Car, lx: float, ly: float, n: int) -> void:
+	var c := cos(car.hd); var s := sin(car.hd); var x := car.x + c * lx - s * ly; var y := car.y + s * lx + c * ly
+	for k in n:
+		var b := 0.75 + randf() * 0.5
+		glass.emit(Vector3(x + (randf() - 0.5) * 0.8, 0.7 + randf() * 0.5, y + (randf() - 0.5) * 0.8), Vector3(car.vx * 0.8 + (randf() - 0.5) * 6, 1 + randf() * 3, car.vy * 0.8 + (randf() - 0.5) * 6), 5 + randf() * 5, Color(0.8 * b, 0.9 * b, 1.0 * b), 1.0, now)
+
+func puff(x: float, y: float, h: float, dark: bool, cvx: float, cvy: float) -> void:
+	var g := (0.12 + randf() * 0.08) if dark else (0.72 + randf() * 0.15)
+	smoke.emit(Vector3(x + (randf() - 0.5) * 0.6, h, y + (randf() - 0.5) * 0.6), Vector3(cvx * 0.3 + (randf() - 0.5), 1.2 + randf(), cvy * 0.3 + (randf() - 0.5)), 1.3 + randf() * 0.9, Color(g, g, g * 1.02), 1.3 if dark else 1.0, now)
+
+func dust(x: float, y: float, cvx: float, cvy: float) -> void:
+	var g := 0.5 + randf() * 0.12
+	smoke.emit(Vector3(x + (randf() - 0.5) * 0.5, 0.4, y + (randf() - 0.5) * 0.5), Vector3(cvx * 0.25 + (randf() - 0.5) * 2, 0.6 + randf(), cvy * 0.25 + (randf() - 0.5) * 2), 0.9 + randf() * 0.7, Color(g * 0.62, g * 0.5, g * 0.34), 0.9, now)
+
+func spray_at(x: float, y: float, cvx: float, cvy: float, big: bool) -> void:
+	if spray == null: return
+	var red := 0.35 if (W.night and randf() < 0.35) else 0.0
+	spray.emit(Vector3(x - cvx * 0.04 + (randf() - 0.5) * 0.5, 0.25 + randf() * 0.2, y - cvy * 0.04 + (randf() - 0.5) * 0.5), Vector3(cvx * 0.55 + (randf() - 0.5) * 2.4, 0.6 + randf() * 1.3, cvy * 0.55 + (randf() - 0.5) * 2.4),
+		0.6 + randf() * 0.6, Color(minf(1.5, spray_col.r + red), spray_col.g * (1 - red), spray_col.b * (1 - red)), 1.75 if big else 1.0, now)
+
+func flame(car: Car) -> void:
+	var c := cos(car.hd); var s := sin(car.hd); var lx := -car.L2 - 0.18; var lz := -car.W2 * 0.54
+	var x := car.x + c * lx - s * lz; var y := car.y + s * lx + c * lz
+	for k in 9:
+		var sp := 3 + randf() * 5; var hot := randf()
+		flames.emit(Vector3(x, 0.26 + randf() * 0.06, y), Vector3(car.vx - c * sp + (randf() - 0.5), 0.4 + randf() * 0.6, car.vy - s * sp + (randf() - 0.5)), 0.06 + randf() * 0.1,
+			Color(1.2, 1.6, 5) if hot < 0.3 else Color(5, 1.9, 0.35), 1.0, now)
+
+func skid(Wd: Dictionary, x: float, y: float, gouge: bool) -> void:
+	if Wd.last_skid == null:
+		Wd.last_skid = Vector2(x, y); return
+	var p: Vector2 = Wd.last_skid; var d := Vector2(x, y) - p; var l := d.length()
+	if l < 0.5: return
+	if l > 3:
+		Wd.last_skid = Vector2(x, y); return
+	var k := skid_k; skid_k = (skid_k + 1) % 1600; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
+	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.24))
+	skids.set_instance_transform(k, Transform3D(b, Vector3((x + p.x) / 2, 0.025, (y + p.y) / 2)))
+	skids.set_instance_color(k, Color(0.6, 0.6, 0.6) if gouge else (Color(0.02, 0.022, 0.025) if W.wet else Color(0.006, 0.006, 0.006)))
+	Wd.last_skid = Vector2(x, y)
+
+func crash(sev: float, car: Car) -> void:
+	Sound.crash(sev, car)
+	if car and not car.is_player: return
+	shake = minf(1.2, shake + sev * 0.06)
+	if sev > 0.8: Haptics.pulse(5 if sev > 8 else (3 if sev > 4 else 1), 30 if sev > 4 else 15)
+
+## lost parts become rigid bodies: they tumble, bounce on their corners, slide, roll (wheels), hit the barriers and
+## get punted by cars before settling where they land
+func debris(node: Node3D, car: Car, power: float, is_wheel: bool) -> void:
+	var gx := node.global_transform
+	var dup: Node3D = node.duplicate()
+	if dup is MeshInstance3D and (dup as MeshInstance3D).material_override:
+		(dup as MeshInstance3D).material_override = (dup as MeshInstance3D).material_override.duplicate()
+	dup.position = Vector3.ZERO; dup.rotation = Vector3.ZERO; dup.visible = true
+	var rb := RigidBody3D.new(); rb.mass = 18.0 if is_wheel else 6.0
+	var pm := PhysicsMaterial.new(); pm.bounce = 0.3 if is_wheel else 0.18; pm.friction = 0.9 if is_wheel else 0.6; rb.physics_material_override = pm
+	rb.add_child(dup)
+	var cs := CollisionShape3D.new()
+	if is_wheel:
+		var cy := CylinderShape3D.new(); cy.radius = car.r; cy.height = 0.26; cs.shape = cy; cs.rotation = Vector3(PI / 2, 0, 0)
+	else:
+		var ab := _aabb(dup)
+		var bx := BoxShape3D.new(); bx.size = ab.size.max(Vector3(0.05, 0.05, 0.05)); cs.shape = bx; cs.position = ab.get_center()
+	rb.add_child(cs)
+	rb.collision_layer = 2; rb.collision_mask = 1 | 2 | 4
+	add_child(rb)
+	rb.global_transform = Transform3D(gx.basis.orthonormalized(), gx.origin)
+	var side := (randf() - 0.5) * 2
+	var v := Vector3(car.vx * (0.65 + randf() * 0.3) + side * 2.5 * power, 1.5 + randf() * 3.5 * power, car.vy * (0.65 + randf() * 0.3) - side * 2.5 * power)
+	rb.linear_velocity = v
+	var av := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 9.0 * power
+	if is_wheel: av += Vector3.UP.cross(Vector3(v.x, 0, v.z)) / car.r
+	rb.angular_velocity = av
+	debris_list.append(rb)
+	if debris_list.size() > 40:
+		var old: RigidBody3D = debris_list.pop_front(); old.queue_free()
+
+func _aabb(n: Node3D) -> AABB:
+	var ab := AABB(); var first := true
+	for c in [n] + n.find_children("*", "MeshInstance3D", true, false):
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+			var a := (c as MeshInstance3D).mesh.get_aabb()
+			var t: Transform3D = (c as Node3D).transform if c != n else Transform3D.IDENTITY
+			a = t * a
+			ab = a if first else ab.merge(a); first = false
+	return ab
+
+func update(dt: float, focus: Vector2) -> void:
+	now += dt
+	for s in [sparks, flames, glass, smoke, spray]:
+		if s: s.mat.set_shader_parameter("now", now)
+	shake *= pow(0.04, dt)
+	if rain_mat:
+		rain_mat.set_shader_parameter("now", now); rain_mat.set_shader_parameter("focus", focus + Vector2(0, 8))
+		ripple_mat.set_shader_parameter("now", now); ripple_mat.set_shader_parameter("focus", focus + Vector2(0, 8))
+		flash_t += dt; next_bolt -= dt
+		if next_bolt <= 0:
+			flash_t = 0.0; next_bolt = 12 + randf() * 22
+			var dist := randf()
+			get_tree().create_timer(0.3 + dist * 2.6).timeout.connect(func(): Sound.thunder(dist))
+
+func flash() -> float:
+	var t := flash_t
+	if t < 0.07: return 1.0
+	if t < 0.14: return 0.15
+	if t < 0.22: return 0.75
+	return maxf(0.0, 1.0 - (t - 0.22) * 3.5) * 0.6

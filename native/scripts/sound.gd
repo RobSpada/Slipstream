@@ -1,0 +1,200 @@
+extends Node
+## Audio: mix bus (glue compressor -> limiter, reverb send), sample-based engines (crossfaded RPM layers on/off
+## load, virtual 6-speed gearbox, overrun crackle), rival engines as 3D sources with Doppler, environment layers
+## and one-shots. Autoload "Sound".
+
+const RPMS := [1000, 2000, 3200, 4500, 6000, 7500]
+const ENG := {
+	"kestrel": { "idle": 950.0, "red": 7600.0, "ratios": [3.4, 2.3, 1.7, 1.3, 1.05, 0.88], "crackle": 0.6 },
+	"vale": { "idle": 850.0, "red": 7200.0, "ratios": [3.3, 2.2, 1.6, 1.25, 1.0, 0.82], "crackle": 0.5 },
+	"strata": { "idle": 900.0, "red": 7800.0, "ratios": [3.2, 2.15, 1.6, 1.25, 1.0, 0.84], "crackle": 0.8 },
+	"halcyon": { "idle": 900.0, "red": 7000.0, "ratios": [3.1, 2.1, 1.55, 1.2, 0.98, 0.8], "crackle": 0.7, "turbo": true },
+	"apex": { "idle": 800.0, "red": 7400.0, "ratios": [3.0, 2.05, 1.5, 1.18, 0.96, 0.78], "crackle": 1.0 },
+}
+
+var muted := false
+var streams := {}
+var bus_sfx := 0; var bus_eng := 0
+var player_layers: Array = []     # [rpm_index][on/off] players
+var env := {}
+var pool: Array[AudioStreamPlayer] = []; var pool_k := 0
+var gear := 1; var rpm := 1000.0; var shift_t := 0.0; var crackle_t := 0.0; var prev_thr := 0.0
+var cur_spec := ""
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_buses()
+	for f in DirAccess.get_files_at("res://audio"):
+		var nm := f.trim_suffix(".import")
+		if not nm.ends_with(".wav"): continue
+		var s = load("res://audio/" + nm)
+		if s: streams[nm.trim_suffix(".wav")] = s
+	for k in streams:
+		var s = streams[k]
+		if s is AudioStreamWAV and (k.begins_with("eng_") or k in ["squeal", "road", "wind", "rain", "scrape", "rumble", "turbo"]):
+			s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = int(s.get_length() * s.mix_rate) - 1
+	for k in ["road", "wind", "squeal", "scrape", "rumble", "rain", "turbo"]:
+		var p := AudioStreamPlayer.new(); p.bus = "SFX"; p.stream = streams.get(k); p.volume_db = -80; add_child(p); env[k] = p
+	for i in 12:
+		var p := AudioStreamPlayer.new(); p.bus = "SFX"; add_child(p); pool.append(p)
+	for i in RPMS.size():
+		var pair := []
+		for tag in ["on", "off"]:
+			var p := AudioStreamPlayer.new(); p.bus = "Engine"; p.volume_db = -80; add_child(p); pair.append(p)
+		player_layers.append(pair)
+
+func _setup_buses() -> void:
+	var master := AudioServer.get_bus_index("Master")
+	var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -0.8
+	var comp := AudioEffectCompressor.new(); comp.threshold = -18; comp.ratio = 3.5; comp.attack_us = 4000; comp.release_ms = 220
+	AudioServer.add_bus_effect(master, comp); AudioServer.add_bus_effect(master, lim)
+	AudioServer.add_bus(); bus_sfx = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_sfx, "SFX"); AudioServer.set_bus_send(bus_sfx, "Master")
+	var rv := AudioEffectReverb.new(); rv.room_size = 0.55; rv.damping = 0.6; rv.wet = 0.12; rv.dry = 1.0
+	AudioServer.add_bus_effect(bus_sfx, rv)
+	AudioServer.add_bus(); bus_eng = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_eng, "Engine"); AudioServer.set_bus_send(bus_eng, "Master")
+	var eq := AudioEffectEQ6.new(); eq.set_band_gain_db(0, 4.0); eq.set_band_gain_db(1, 2.0)
+	AudioServer.add_bus_effect(bus_eng, eq)
+
+func set_muted(m: bool) -> void:
+	muted = m
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), m)
+
+func _db(v: float) -> float:
+	return linear_to_db(maxf(v, 0.00001))
+
+# ---------- engine model ----------
+func _set_spec(id: String) -> void:
+	if cur_spec == id: return
+	cur_spec = id
+	for i in RPMS.size():
+		player_layers[i][0].stream = streams.get("eng_%s_%d_on" % [id, i]); player_layers[i][1].stream = streams.get("eng_%s_%d_off" % [id, i])
+		for p in player_layers[i]: p.play()
+	gear = 1; rpm = ENG[id].idle
+
+## rpm from speed through a virtual 6-speed box (upshift near the limiter, downshift on the way down)
+func _gearbox(E: Dictionary, spd: float, thr: float, dt: float) -> float:
+	var ratios: Array = E.ratios
+	var wheel_rpm: float = absf(spd) / 0.31 / TAU * 60.0 * 3.9
+	var r: float = wheel_rpm * ratios[gear - 1]
+	if r > E.red * 0.96 and gear < 6:
+		gear += 1; shift_t = 0.12
+	elif r < E.red * 0.42 and gear > 1:
+		gear -= 1; shift_t = 0.08
+	r = maxf(E.idle + thr * 900.0 * (1.0 if spd < 2 else 0.0), wheel_rpm * ratios[gear - 1])
+	return minf(r, E.red * 1.01)
+
+func update(race, dt: float) -> void:
+	var P = race.player
+	if P == null: return
+	_set_spec(P.spec.id)
+	var E: Dictionary = ENG[P.spec.id]
+	var thr: float = P.throttle * (0.0 if P.wrecked else 1.0)
+	shift_t -= dt
+	var target := _gearbox(E, P.fwd_speed, thr, dt)
+	rpm += (target - rpm) * minf(1.0, dt * (14.0 if shift_t > 0 else 9.0))
+	var load := thr * (0.25 if shift_t > 0 else 1.0)
+	# crossfade the two nearest RPM layers, pitch each to the actual rpm
+	var pos := 0.0
+	for i in RPMS.size() - 1:
+		if rpm >= RPMS[i] and rpm <= RPMS[i + 1]: pos = i + (rpm - RPMS[i]) / (RPMS[i + 1] - RPMS[i])
+	if rpm > RPMS[RPMS.size() - 1]: pos = RPMS.size() - 1
+	var eng_vol := 0.9 * (0.35 if P.dmg.engine < 0.3 and randf() < 0.1 else 1.0)
+	for i in RPMS.size():
+		var wgt: float = maxf(0.0, 1.0 - absf(pos - i))
+		var pitch: float = clampf(rpm / RPMS[i], 0.5, 2.0)
+		for j in 2:
+			var p: AudioStreamPlayer = player_layers[i][j]
+			var lv := wgt * (load if j == 0 else 1.0 - load * 0.85) * eng_vol
+			p.volume_db = _db(lv); p.pitch_scale = pitch
+	# overrun crackle: lifting off at high rpm pops through the exhaust
+	crackle_t -= dt
+	if prev_thr > 0.5 and thr < 0.2 and rpm > E.red * 0.55: crackle_t = 0.6
+	if crackle_t > 0 and randf() < dt * 14.0 * E.crackle:
+		play("backfire_%d" % randi_range(0, 2), 0.35 + randf() * 0.35, randf_range(0.9, 1.15))
+		if randf() < 0.35 and Fx.i: Fx.i.flame(P)
+	prev_thr = thr
+	if E.get("turbo", false):
+		env.turbo.volume_db = _db(load * (rpm / E.red) * 0.18); env.turbo.pitch_scale = 0.7 + rpm / E.red * 0.8
+		if not env.turbo.playing: env.turbo.play()
+	var spd: float = P.speed; var s01: float = clampf(spd / 60.0, 0, 1)
+	var wet: float = 1.0 if race.W.wet else 0.0
+	_loop("road", s01 * (0.35 + wet * 0.25), 0.7 + s01 * 0.8 + wet * 0.3)
+	_loop("wind", s01 * s01 * 0.45, 0.8 + s01 * 0.5)
+	_loop("squeal", clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (1.0 - wet * 0.6) * (0.0 if P.reverse else 0.5), 0.9 + clampf(P.slip, 0, 1) * 0.2)
+	_loop("scrape", clampf(P.scrape / 20.0, 0, 1) * 0.5, 0.8 + clampf(P.scrape / 30.0, 0, 1) * 0.5)
+	var kerb := 0.0
+	for W in P.wheels: if W.grass: kerb = 0.5
+	_loop("rumble", kerb * clampf(spd / 12.0, 0, 1), 1.0)
+	_loop("rain", wet * 0.35, 1.0)
+	# rivals: 3D sources on the nearest cars
+	for c in race.cars:
+		if c == P or c.root == null: continue
+		var src: AudioStreamPlayer3D = c.root.get_node_or_null("eng")
+		if src == null: continue
+		var d := Vector2(c.x - P.x, c.y - P.y).length()
+		if d > 60:
+			if src.playing: src.stop()
+			continue
+		var Ec: Dictionary = ENG[c.spec.id]
+		var r: float = clampf(Ec.idle + absf(c.fwd_speed) / 75.0 * (Ec.red - Ec.idle) * 1.4, Ec.idle, Ec.red)
+		var bi := 0
+		for i in RPMS.size(): if absf(RPMS[i] - r) < absf(RPMS[bi] - r): bi = i
+		var key := "eng_%s_%d_%s" % [c.spec.id, bi, "on" if c.throttle > 0.4 else "off"]
+		if src.get_meta("key", "") != key:
+			var pp := src.get_playback_position() if src.playing else 0.0
+			src.stream = streams.get(key); src.set_meta("key", key); src.play(pp)
+		src.pitch_scale = clampf(r / RPMS[bi], 0.5, 2.0)
+		src.volume_db = -3.0 if c.throttle > 0.4 else -8.0
+
+func _loop(k: String, v: float, pitch: float) -> void:
+	var p: AudioStreamPlayer = env[k]
+	if p.stream == null: return
+	if v < 0.002:
+		if p.playing: p.volume_db = -80
+		return
+	if not p.playing: p.play()
+	p.volume_db = lerpf(p.volume_db, _db(v), 0.2); p.pitch_scale = pitch
+
+func attach_rival(car) -> void:
+	var src := AudioStreamPlayer3D.new(); src.name = "eng"; src.bus = "Engine"; src.unit_size = 6.0; src.max_distance = 70.0
+	src.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP; src.attenuation_filter_cutoff_hz = 6000.0
+	car.root.add_child(src)
+
+func silence() -> void:
+	for pr in player_layers:
+		for p in pr: p.volume_db = -80
+	for k in env: env[k].volume_db = -80
+	cur_spec = ""
+
+func stop_all() -> void:
+	silence()
+	for pr in player_layers:
+		for p in pr: p.stop()
+	for k in env: env[k].stop()
+
+# ---------- one-shots ----------
+func play(k: String, vol := 1.0, pitch := 1.0) -> void:
+	if muted or not streams.has(k) or vol < 0.01: return
+	var p := pool[pool_k]; pool_k = (pool_k + 1) % pool.size()
+	p.stream = streams[k]; p.volume_db = _db(vol); p.pitch_scale = pitch; p.play()
+
+func near(car) -> float:
+	var R = get_tree().get_first_node_in_group("race")
+	if car == null or R == null or R.player == null or car.is_player: return 1.0
+	var d := Vector2(car.x - R.player.x, car.y - R.player.y).length()
+	return 1.0 / (1.0 + pow(d / 14.0, 2))
+
+func crash(sev: float, car) -> void:
+	if sev < 0.6: return
+	var k := near(car)
+	if k < 0.04: return
+	var s: float = minf(sev, 16.0) / 16.0
+	play("crash_%d" % (0 if s < 0.25 else (1 if s < 0.6 else 2)), (0.35 + s * 0.65) * k, randf_range(0.92, 1.08))
+
+func glass(car) -> void: play("glass", 0.8 * near(car), randf_range(0.95, 1.05))
+func pop(car) -> void: play("pop", 0.9 * near(car))
+func clank(car) -> void: play("clank", 0.8 * near(car))
+func thunder(dist: float) -> void: play("thunder_near" if dist < 0.45 else "thunder_far", 1.0 - dist * 0.5)
+func beep(go: bool) -> void: play("beep_go" if go else "beep", 0.6)
+func lap() -> void: play("lap", 0.6)
+func click() -> void: play("click", 0.5)

@@ -1,0 +1,67 @@
+name: iOS build
+
+# Builds the native (Godot) game into an unsigned .ipa on a GitHub-hosted Mac and publishes it on the
+# "ios-latest" release. Install it on an iPhone with Sideloadly (it signs the app with your Apple ID).
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GODOT_VERSION: "4.7.2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot editor and export templates
+        run: |
+          set -e
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip
+          curl -fsSL -o tpl.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q tpl.tpz -d tpl && cp -R tpl/templates/* "$dest/"
+          ls "$dest" | head
+
+      - name: Import assets and export the Xcode project
+        run: |
+          set -e
+          GD="$PWD/Godot.app/Contents/MacOS/Godot"
+          mkdir -p build/ios
+          cd native
+          "$GD" --headless --import 2>&1 | tail -20
+          "$GD" --headless --export-release "iOS" ../build/ios/Slipstream.ipa 2>&1 | tail -40
+          ls -la ../build/ios
+
+      - name: Compile (unsigned) and package .ipa
+        run: |
+          set -e
+          cd build/ios
+          proj=$(ls -d *.xcodeproj | head -1); scheme="${proj%.xcodeproj}"
+          xcodebuild -project "$proj" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -30
+          app=$(find dd/Build/Products -maxdepth 3 -name "*.app" | head -1)
+          rm -rf Payload && mkdir Payload && cp -R "$app" Payload/
+          zip -qry "$GITHUB_WORKSPACE/Slipstream.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/Slipstream.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Slipstream-ipa
+          path: Slipstream.ipa
+
+      - name: Publish to the ios-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create ios-latest Slipstream.ipa --title "Slipstream for iPhone (latest build)" \
+            --notes "Unsigned build from ${GITHUB_SHA::7}. Install with Sideloadly using your Apple ID." --latest

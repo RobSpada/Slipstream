@@ -1,0 +1,603 @@
+class_name Race
+extends Node3D
+## One race: builds the track scene for the chosen time of day + weather, spawns the grid, runs the fixed-step
+## simulation (120 Hz) with interpolated rendering, drives the camera, effects, audio and HUD.
+
+signal finished(out: Dictionary)
+signal quit_to(where: String)
+
+var cfg: Dictionary
+var T: Track
+var W: Dictionary
+var cars: Array = []; var ais: Array = []; var player: Car
+var time := -3.2; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
+var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
+var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; var svy := 0.0
+var zoom := 1
+var camera: Camera3D; var env: Environment; var sun: DirectionalLight3D; var sky_mat: ShaderMaterial
+var fx: Fx; var hud
+var flood_lights: Array = []; var towers: Array = []; var flood_refl: Array = []; var mist: Array = []
+var tex := {}
+var add_mat_bb: StandardMaterial3D; var add_mat_flat: StandardMaterial3D
+var rumble_t := 0.0; var perf_t := 0.0; var perf_n := 0; var good := 0.0
+var base_amb := 1.0
+
+func _ready() -> void:
+	add_to_group("race")
+
+func tx_(name: String) -> Texture2D:
+	if not tex.has(name): tex[name] = load("res://tex/" + name + ".png")
+	return tex[name]
+
+# ======================================================================= setup
+func start(c: Dictionary, hud_node) -> void:
+	cfg = c; hud = hud_node
+	T = Track.new(D.track_by_id(c.trackId))
+	W = D.conditions(c.get("time", "day"), c.get("weather", "clear"))
+	zoom = int(Save.S.get("zoom", 1))
+	_build_environment()
+	_build_track()
+	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
+	_build_cars()
+	cx = player.x; cy = player.y
+	active = true
+	hud.begin(self)
+	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
+
+func _build_environment() -> void:
+	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
+	var sky := Sky.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = preload("res://shaders/sky.gdshader")
+	sky_mat.set_shader_parameter("top", W.sky_top); sky_mat.set_shader_parameter("hor", W.sky_hor)
+	sky_mat.set_shader_parameter("gnd", (Color.html(T.def.ground) * (0.35 if W.night else 0.75)))
+	sky_mat.set_shader_parameter("sun_col", W.sun_col); sky_mat.set_shader_parameter("sun_e", 0.0 if W.night else (0.4 if W.wx != "clear" else 1.0))
+	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
+	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	env.background_mode = Environment.BG_SKY; env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 1.1; env.ambient_light_energy = base_amb
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = W.exp * 0.95; env.tonemap_white = 6.0
+	env.glow_enabled = true; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0]; env.adjustment_contrast = W.grade[1]
+	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
+	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
+	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.85; sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
+	sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 1.2
+	var dir: Vector3 = W.dir
+	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
+	add_child(sun)
+	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
+	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
+	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
+	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
+
+func _add_mat(t: Texture2D, bb: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.vertex_color_use_as_albedo = true; m.albedo_texture = t
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.disable_fog = true
+	if bb: m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	return m
+
+func sprite(t: Texture2D, color: Color, size: Vector2, pos: Vector3, bb: bool, parent: Node3D) -> Sprite3D:
+	var s := Sprite3D.new(); s.texture = t; s.modulate = color; s.pixel_size = 1.0 / t.get_width()
+	s.scale = Vector3(size.x, size.y * t.get_width() / t.get_height(), 1)
+	var m := _add_mat(t, bb)
+	s.material_override = m; s.position = pos
+	if not bb: s.axis = Vector3.AXIS_Y
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(s); return s
+
+# ---------- mesh helpers ----------
+func strip(fn: Callable, mat: Material, uv_scale := 0.08) -> MeshInstance3D:
+	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array()
+	for i in T.N:
+		var a = fn.call(i); var b = fn.call((i + 1) % T.N)
+		if a == null or b == null: continue
+		var h: float = a[3]
+		var p0 := Vector3(a[0].x, h, a[0].y); var p1 := Vector3(a[1].x, h, a[1].y); var q0 := Vector3(b[0].x, h, b[0].y); var q1 := Vector3(b[1].x, h, b[1].y)
+		var v0 := i * T.ds * uv_scale; var v1 := (i + 1) * T.ds * uv_scale
+		# Godot front faces are clockwise seen from above: make every road triangle face up
+		var t1 := [p0, p1, q0]; var u1 := [Vector2(0, v0), Vector2(1, v0), Vector2(0, v1)]
+		var t2 := [p1, q1, q0]; var u2 := [Vector2(1, v0), Vector2(1, v1), Vector2(0, v1)]
+		for tri in [[t1, u1], [t2, u2]]:
+			var tv: Array = tri[0]; var tu: Array = tri[1]
+			if ((tv[1] as Vector3) - tv[0]).cross((tv[2] as Vector3) - tv[0]).y > 0:
+				tv = [tv[0], tv[2], tv[1]]; tu = [tu[0], tu[2], tu[1]]
+			V.append_array(tv); U.append_array(tu)
+		for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
+	var mi := MeshInstance3D.new()
+	if V.size() == 0: return mi
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+	return mi
+
+func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = rough
+	if t: m.albedo_texture = t
+	return m
+
+func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0, parent: Node3D = null, shadow := true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(w, h, d); mi.mesh = bm
+	var m := StandardMaterial3D.new(); m.albedo_color = color; m.roughness = 0.85; mi.material_override = m
+	mi.position = pos; mi.rotation.y = rot_y
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(parent if parent else self).add_child(mi); return mi
+
+func multimesh(mesh: Mesh, list: Array, setup: Callable, mat: Material, shadow := true) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = mesh; mm.instance_count = list.size()
+	for k in list.size():
+		var r: Array = setup.call(list[k])
+		mm.set_instance_transform(k, r[0]); mm.set_instance_color(k, r[1])
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi); return mi
+
+# ======================================================================= track scene
+func _build_track() -> void:
+	var b := T.bounds
+	var gw := b.size.x + 1200; var gh := b.size.y + 1200
+	var gc := Color.html(T.def.ground) * Color(0.62, 0.66, 0.58)
+	if W.wet:
+		gc = gc.lerp(Color.html("4a524a"), 0.35) * 0.7
+	if W.night: gc = gc * 0.55
+	if W.tod == "dusk": gc = gc.lerp(Color.html("8a7a50"), 0.2)
+	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(gw, gh); ground.mesh = pm
+	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95
+	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
+	# physics: ground plane + barrier walls (debris collides with them)
+	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
+	# road surfaces
+	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
+	if W.wet:
+		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6
+		road.albedo_color = Color(0.55, 0.55, 0.57)
+	road.uv1_scale = Vector3(1, 1, 1)
+	var L := func(r: float, g: float, bb: float) -> Color: return Color(r, g, bb)
+	strip(func(i): return [T.P(i, -D.WALL), T.P(i, D.WALL), L.call(0.66, 0.68, 0.64), 0.012], road)
+	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.36, 0.37, 0.39), 0.02], road)
+	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.29, 0.295, 0.31), 0.022], road)
+	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
+	for sg: float in [-1.0, 1.0]:
+		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
+		strip(func(i):
+			if absf(T.curv[i]) < 1.0 / 75: return null
+			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), L.call(0.86, 0.17, 0.17) if int(i / 1.5) % 2 == 0 else L.call(0.97, 0.97, 0.97), 0.035], road)
+		strip(func(i):
+			var k := T.curv[i]; var outs := -1.0 if k > 0 else 1.0
+			if absf(k) < 1.0 / 65 or outs != sg: return null
+			return [T.P(i, sg * (D.HW + 1.35)), T.P(i, sg * (D.WALL - 0.3)), L.call(0.82, 0.73, 0.55), 0.016], gravel)
+	# grid slots
+	for k in 9:
+		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
+		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
+		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
+	# barriers: concrete blocks alternating white / red with a dark base (mesh + collision)
+	var wp := PackedVector3Array(); var wc := PackedColorArray(); var faces := PackedVector3Array()
+	for sg: float in [-1.0, 1.0]:
+		for i in T.N:
+			var a := T.P(i, sg * (D.WALL + 0.25)); var bq := T.P((i + 1) % T.N, sg * (D.WALL + 0.25))
+			var blk := (i / 3) % 2 == 0
+			for q in [[0.0, 0.25, Color(0.22, 0.23, 0.26)], [0.25, 1.0, Color(0.95, 0.95, 0.95) if blk else Color(0.84, 0.2, 0.22)]]:
+				var h0: float = q[0]; var h1: float = q[1]
+				var v := [Vector3(a.x, h0, a.y), Vector3(bq.x, h0, bq.y), Vector3(a.x, h1, a.y), Vector3(bq.x, h0, bq.y), Vector3(bq.x, h1, bq.y), Vector3(a.x, h1, a.y)]
+				wp.append_array(v)
+				for kk in 6: wc.append(q[2])
+			faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
+	var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_COLOR] = wc
+	var st := SurfaceTool.new(); st.create_from_arrays(warr); st.generate_normals()
+	var wmesh := st.commit()
+	var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = vc_mat(null, 0.8); add_child(wmi)
+	var wb := StaticBody3D.new(); wb.collision_layer = 1; var wcs := CollisionShape3D.new(); var cps := ConcavePolygonShape3D.new(); cps.backface_collision = true; cps.set_faces(faces); wcs.shape = cps; wb.add_child(wcs); add_child(wb)
+	# start/finish line + gantry
+	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(1.6, D.HW * 2); line.mesh = lq
+	var lm := StandardMaterial3D.new(); lm.albedo_texture = tx_("checker"); lm.uv1_scale = Vector3(1, 1, 1); lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST; line.material_override = lm
+	line.position = Vector3(T.x[0], 0.04, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
+	var gantry := Node3D.new(); gantry.position = Vector3(T.x[0], 0, T.y[0]); gantry.rotation.y = T.yaw(0); add_child(gantry)
+	for sg: float in [-1.0, 1.0]: box(0.6, 7, 0.6, Color.html("2a2e36"), Vector3(0, 3.5, sg * (D.WALL + 0.8)), 0, gantry)
+	box(1.2, 1.6, D.WALL * 2 + 2.2, Color.html("2a2e36"), Vector3(0, 7, 0), 0, gantry)
+	for sgn: float in [-1.0, 1.0]:
+		var sign := MeshInstance3D.new(); var sq := QuadMesh.new(); sq.size = Vector2(D.WALL * 2, 1.4); sign.mesh = sq
+		var sm := StandardMaterial3D.new(); sm.albedo_texture = tx_("gantry"); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sign.material_override = sm
+		sign.position = Vector3(sgn * 0.61, 7, 0); sign.rotation.y = sgn * PI / 2; gantry.add_child(sign)
+	var R := RandomNumberGenerator.new(); R.seed = hash(T.def.id)
+	var far_ok := func(x: float, y: float, mn: float) -> bool:
+		for i in range(0, T.N, 3):
+			if (T.x[i] - x) * (T.x[i] - x) + (T.y[i] - y) * (T.y[i] - y) < mn * mn: return false
+		return true
+	var inst_mat := StandardMaterial3D.new(); inst_mat.vertex_color_use_as_albedo = true; inst_mat.roughness = 0.9
+	# tyre walls on the outside of corners
+	var tyres := []
+	for i in T.N:
+		var k := T.curv[i]
+		if absf(k) < 1.0 / 60: continue
+		var sg := -1.0 if k > 0 else 1.0
+		for row: float in [0, 1]: tyres.append([T.P(i, sg * (D.WALL - 0.3 - row * 0.62)), i, row])
+	var tyg := CylinderMesh.new(); tyg.top_radius = 0.32; tyg.bottom_radius = 0.32; tyg.height = 0.95; tyg.radial_segments = 10; tyg.rings = 1
+	multimesh(tyg, tyres, func(it): return [Transform3D(Basis(), Vector3(it[0].x, 0.475, it[0].y)), Color.html("1a1b1e") if it[2] else (Color.html("d62b2b") if (it[1] / 2) % 3 == 0 else Color.html("18191c"))], inst_mat)
+	# advertising boards along the straights
+	var ads := ["ad_rebel", "ad_volta", "ad_kestrel", "ad_slip"]; var n := 0
+	for i in range(0, T.N, 9):
+		if absf(T.curv[i]) > 1.0 / 220: continue
+		var sg := 1.0 if n % 2 else -1.0; n += 1
+		var p := T.P(i, sg * (D.WALL + 0.4))
+		var bq := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(7, 1.05); bq.mesh = qm
+		var bmat := StandardMaterial3D.new(); bmat.albedo_texture = tx_(ads[n % 4]); bmat.cull_mode = BaseMaterial3D.CULL_DISABLED; bq.material_override = bmat
+		bq.position = Vector3(p.x, 1.35, p.y); bq.rotation.y = T.yaw(i) + (PI if sg > 0 else 0.0); add_child(bq)
+	# distance boards before corner entries
+	for i in T.N:
+		var k0: float = absf(T.curv[(i - 1 + T.N) % T.N]); var k1: float = absf(T.curv[i])
+		if not (k0 < 1.0 / 70 and k1 >= 1.0 / 70): continue
+		var sg := -1.0 if T.curv[i] > 0 else 1.0
+		for j in 3:
+			var nm: int = [3, 2, 1][j]; var ii := (i - int(round(nm * 33 / T.ds)) + T.N) % T.N; var p := T.P(ii, sg * (D.WALL + 1.2))
+			var db := MeshInstance3D.new(); var dq := QuadMesh.new(); dq.size = Vector2(1.1, 1.1); db.mesh = dq
+			var dm := StandardMaterial3D.new(); dm.albedo_texture = tx_("dist_%d" % nm); dm.cull_mode = BaseMaterial3D.CULL_DISABLED; db.material_override = dm
+			db.position = Vector3(p.x, 1.6, p.y); db.rotation.y = T.yaw(ii) + PI / 2; add_child(db)
+	# pit building along the start straight
+	var i0 := (T.N - int(round(70 / T.ds))) % T.N; var i1 := T.N - int(round(6 / T.ds)); var im2 := (i0 + i1) / 2
+	var pp := T.P(im2, -(D.WALL + 16)); var plen := (i1 - i0) * T.ds
+	if far_ok.call(pp.x, pp.y, D.WALL + 10):
+		var grp := Node3D.new(); grp.position = Vector3(pp.x, 0, pp.y); grp.rotation.y = T.yaw(im2); add_child(grp)
+		box(plen, 5, 10, Color.html("aeb5bd"), Vector3(0, 2.5, 0), 0, grp); box(plen + 2, 0.4, 13, Color.html("3a3f48"), Vector3(0, 5.2, 1.5), 0, grp)
+		box(plen, 0.6, 0.3, Color.html("C80ADC"), Vector3(0, 4.7, 5.05), 0, grp)
+		for k in int(plen / 6): box(4.4, 3.4, 0.2, Color.html("23272e"), Vector3(-plen / 2 + 3 + k * 6, 1.7, 5.02), 0, grp, false)
+		box(6, 12, 6, Color.html("c3c8ce"), Vector3(plen / 2 - 4, 6, -1), 0, grp); box(7, 2.2, 7, Color.html("2a3140"), Vector3(plen / 2 - 4, 13, -1), 0, grp)
+		box(plen, 1.1, 0.5, Color.html("dadde1"), Vector3(0, 0.55, 9.5), 0, grp)
+	# grandstands with a crowd
+	var crowd := []
+	var step := int(T.N / 4)
+	for i in range(30, T.N, step):
+		var p := T.P(i, D.WALL + 14)
+		if not far_ok.call(p.x, p.y, D.WALL + 9): continue
+		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
+		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("8d949c") if r2 % 2 else Color.html("a3aab2"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
+		box(27, 0.3, 6.5, Color.html("2a2e36"), Vector3(0, 5.2, -0.5), 0, grp)
+		var yy := T.yaw(i)
+		for r2 in 4:
+			for c2 in 34:
+				if R.randf() < 0.8:
+					var lx := -12 + c2 * 0.72 + (R.randf() - 0.5) * 0.2; var lz := -2.2 + r2 * 1.3
+					crowd.append([p.x + lx * cos(yy) + lz * sin(yy), p.y - lx * sin(yy) + lz * cos(yy), 1.0 + r2 * 0.8 + 0.4, R.randf()])
+	if crowd.size():
+		var cg := BoxMesh.new(); cg.size = Vector3(0.45, 0.7, 0.35)
+		var pal := ["e5484d", "1f6feb", "f5a623", "f2f2f2", "16a36a", "C80ADC", "222831", "ff7a00"]
+		multimesh(cg, crowd, func(it): return [Transform3D(Basis(), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], inst_mat, false)
+	# floodlight towers
+	var lamp_on: bool = W.flood > 0
+	for i in range(0, T.N, int(T.N / 8)):
+		var sg := 1.0 if (i / int(T.N / 8)) % 2 else -1.0
+		var p := T.P(i, sg * (D.WALL + 6))
+		if not far_ok.call(p.x, p.y, D.WALL + 4): continue
+		towers.append([p.x, p.y, T.x[i], T.y[i]])
+	var twm := CylinderMesh.new(); twm.top_radius = 0.25; twm.bottom_radius = 0.4; twm.height = 16; twm.radial_segments = 6
+	multimesh(twm, towers, func(it): return [Transform3D(Basis(), Vector3(it[0], 8, it[1])), Color.html("6a717b")], inst_mat)
+	var head_mat := StandardMaterial3D.new()
+	if lamp_on:
+		head_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; head_mat.albedo_color = Color(1, 0.95, 0.82) * (2.0 + 2.0 * W.flood)
+	else: head_mat.albedo_color = Color.html("b8bdc4")
+	var hm := BoxMesh.new(); hm.size = Vector3(2.4, 1.2, 0.5)
+	for t2 in towers:
+		var mi := MeshInstance3D.new(); mi.mesh = hm; mi.material_override = head_mat; mi.position = Vector3(t2[0], 16.4, t2[1])
+		mi.look_at_from_position(mi.position, Vector3(t2[2], 16.4, t2[3]), Vector3.UP); add_child(mi)
+	if lamp_on:
+		var shaft_mat := ShaderMaterial.new(); shaft_mat.shader = preload("res://shaders/volume.gdshader")
+		shaft_mat.set_shader_parameter("col", Color(1, 0.91, 0.78)); shaft_mat.set_shader_parameter("k", 0.07 * W.flood * (1.8 if W.wet else 1.0))
+		for t2 in towers:
+			var px: float = t2[0] * 0.35 + t2[2] * 0.65; var py: float = t2[1] * 0.35 + t2[3] * 0.65
+			sprite(tx_("glow"), Color(1, 0.9, 0.72, (0.3 if W.wet else 0.42) * W.flood), Vector2(34, 34), Vector3(px, 0.05, py), false, self)
+			var lamp := Vector3(t2[0], 16.4, t2[1]); var dirv := Vector3(px, 0, py) - lamp; var ln := dirv.length()
+			var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(11, ln); cone.material_override = shaft_mat; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(cone); cone.global_position = lamp
+			cone.global_basis = Basis(Quaternion(Vector3.DOWN, dirv.normalized()))
+			sprite(tx_("glow"), Color(1, 0.92, 0.75, 1.0) * (1.6 * W.flood), Vector2(9, 9), lamp, true, self)
+		for k in 2:
+			var ol := OmniLight3D.new(); ol.light_color = Color.html("ffe2b8"); ol.light_energy = 2.4 * W.flood; ol.omni_range = 52; ol.omni_attenuation = 1.3; add_child(ol); flood_lights.append(ol)
+		if W.wet:
+			for k in 4:
+				var s := sprite(tx_("streak"), Color(1, 0.88, 0.66, 0.75 * W.flood), Vector2(1.8, 14), Vector3.ZERO, false, self); flood_refl.append(s)
+		var spots := PackedVector3Array()
+		for k in 7: spots.append(Vector3(cos(k * 0.9), 0.22, sin(k * 0.9)).normalized())
+		sky_mat.set_shader_parameter("spots", spots); sky_mat.set_shader_parameter("spot_n", 7); sky_mat.set_shader_parameter("spot_e", 6.0 * W.flood)
+	# trees and buildings (seeded)
+	var con := []; var broad := []; var blds := []
+	var nn := 0
+	while nn < 1100 and con.size() + broad.size() + blds.size() < 480:
+		nn += 1
+		var i := R.randi_range(0, T.N - 1); var dd := D.WALL + 8 + R.randf() * 90; var sg := 1.0 if R.randf() < 0.5 else -1.0
+		var p := T.P(i, sg * dd)
+		if not far_ok.call(p.x, p.y, D.WALL + 5): continue
+		var rr := R.randf()
+		if T.def.get("city", false) and rr < 0.55: blds.append([p.x, p.y, R.randf(), dd])
+		elif rr < 0.45: con.append([p.x, p.y, R.randf(), dd])
+		elif rr < 0.85: broad.append([p.x, p.y, R.randf(), dd])
+		else: blds.append([p.x, p.y, R.randf(), dd])
+	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 8; cone_m.rings = 1
+	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.roughness = 1.0
+	multimesh(cone_m, con, func(it):
+		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 28 else 1.0)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.3 + it[2] * 0.05, 0.42, (0.22 + it[2] * 0.08) * (0.6 if W.night else 1.0))], tree_mat)
+	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 4.6; crown_m.radial_segments = 8; crown_m.rings = 5
+	multimesh(crown_m, broad, func(it):
+		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 28 else 1.0)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.08, 0.45, (0.28 + it[2] * 0.1) * (0.6 if W.night else 1.0))], tree_mat)
+	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 6
+	multimesh(trunk, con + broad, func(it):
+		var s: float = (0.6 + it[2] * 0.6)
+		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("6b4a33")], tree_mat)
+	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
+	var pl := ["e9e4da", "d5dde4", "f2efe9", "c9d3cf", "b7c3cc", "eadfd0"]
+	multimesh(bm, blds, func(it):
+		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + (it[3] - D.WALL) * 0.45)
+		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
+	# low drifting mist sheets
+	if W.mist > 0:
+		for k in 2:
+			var mm := MeshInstance3D.new(); var mp := PlaneMesh.new(); mp.size = Vector2(gw, gh); mm.mesh = mp
+			var mmat := StandardMaterial3D.new(); mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mmat.albedo_texture = tx_("mist"); mmat.uv1_scale = Vector3(gw / 160.0, gh / 160.0, 1); mmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			mmat.albedo_color = (Color.html("6d7690") if W.night else (W.fog_col * 1.1 if W.wet else Color.WHITE))
+			mmat.albedo_color.a = W.mist * (0.6 + k * 0.3)
+			mm.material_override = mmat; mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mm.position = Vector3(b.get_center().x, 1.2 + k * 1.6, b.get_center().y); add_child(mm); mist.append([mm, mmat, 0.4 + k * 0.3])
+	# puddles
+	if W.wet:
+		var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("1e2226"); pmat.roughness = 0.03; pmat.metallic_specular = 1.0
+		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pmat.albedo_texture = tx_("puddle"); pmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var pq := QuadMesh.new(); pq.size = Vector2(1, 1); pq.orientation = PlaneMesh.FACE_Y
+		var puds := []
+		for k in 34: puds.append([R.randi_range(0, T.N - 1), (R.randf() - 0.5) * D.HW * 1.7, R.randf() * 6.28, 2 + R.randf() * 4, 1.2 + R.randf() * 2.4])
+		var pmi := multimesh(pq, puds, func(it):
+			var p := T.P(it[0], it[1])
+			return [Transform3D(Basis(Vector3.UP, it[2]).scaled(Vector3(it[3], 1, it[4])), Vector3(p.x, 0.028, p.y)), Color.WHITE], pmat, false)
+		pmat.vertex_color_use_as_albedo = false
+
+func _cone_mesh(radius: float, length: float) -> ArrayMesh:
+	var V := PackedVector3Array(); var U := PackedVector2Array(); var Nn := PackedVector3Array(); var seg := 24
+	for k in seg:
+		var a0 := TAU * k / seg; var a1 := TAU * (k + 1) / seg
+		var b0 := Vector3(cos(a0) * radius, -length, sin(a0) * radius); var b1 := Vector3(cos(a1) * radius, -length, sin(a1) * radius)
+		V.append_array([Vector3.ZERO, b1, b0]); U.append_array([Vector2(0.5, 0), Vector2(1, 1), Vector2(0, 1)])
+		Nn.append_array([Vector3(cos(a0), 0, sin(a0)), Vector3(cos(a1), 0, sin(a1)), Vector3(cos(a0), 0, sin(a0))])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_NORMAL] = Nn
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
+
+# ======================================================================= cars
+func _build_cars() -> void:
+	var scr := tx_("scratch"); var crk := tx_("crack"); var ban := tx_("banner")
+	var grid: Array = cfg.grid
+	for k in grid.size():
+		var e: Dictionary = grid[k]
+		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1 })
+		car.weather_grip = W.grip
+		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
+		_add_lights(car)
+		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
+		var i := (T.N - int(round(back / T.ds)) + T.N) % T.N; var lat := 3.2 if k % 2 else -3.2
+		car.x = T.x[i] + T.nx[i] * lat; car.y = T.y[i] + T.ny[i] * lat; car.hd = atan2(T.ty[i], T.tx[i])
+		car.px = car.x; car.py = car.y; car.phd = car.hd
+		car.idx = i; car.laps = -1; car.prog = -T.N + i
+		car.set_meta("entry", e)
+		var body := AnimatableBody3D.new(); body.collision_layer = 4; body.collision_mask = 0; body.sync_to_physics = false
+		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(car.L2 * 2, 1.2, car.W2 * 2); cs.shape = bs; cs.position.y = 0.6
+		body.add_child(cs); add_child(body); car.collider = body
+		cars.append(car)
+		if car.is_player:
+			player = car
+			if W.lights:
+				for s: float in [-1.0, 1.0]:
+					var sp := SpotLight3D.new(); sp.light_color = Color.html("fff0d8"); sp.spot_range = 60; sp.spot_angle = 26; sp.spot_attenuation = 1.2
+					sp.position = Vector3(car.L2 + 0.1, 0.8, s * car.W2 * 0.62); sp.rotation = Vector3(-0.04, -PI / 2 - s * 0.035, 0)
+					car.root.add_child(sp); car.spot.append(sp)
+				car.spot_i = (3.0 if W.night else 1.6) * W.dark * (1.0 if W.night else 1.6)
+		else:
+			ais.append(AIDriver.new(car, T, e.get("skill", 0.9)))
+			Sound.attach_rival(car)
+
+## per-car light rig: glow on every headlamp, one beam + shaft per side, tail glows, and on a wet track mirrored
+## streaks of every lamp on the road
+func _add_lights(car: Car) -> void:
+	var L := car.L2; var Wd := car.W2; var dk: float = W.dark
+	var rig := { "tail": [], "head": [], "beams": [], "cones": [], "refl": [] }
+	for s: float in [-1.0, 1.0]:
+		var tl := sprite(tx_("glow"), Color(1, 0.12, 0.06) * 2.5, Vector2(1.4, 0.9), Vector3(-L - 0.12, 0.76, s * Wd * 0.58), true, car.root); tl.visible = false
+		rig.tail.append(tl)
+		for zz: float in [0.47, 0.77]:
+			var h := sprite(tx_("glow"), Color(1, 0.95, 0.85) * 2.3, Vector2(0.95, 0.7), Vector3(L + 0.1, 0.605, s * Wd * zz), true, car.root); h.set_meta("side", s); h.visible = false
+			rig.head.append(h)
+	if W.lights:
+		var shaft := ShaderMaterial.new(); shaft.shader = preload("res://shaders/volume.gdshader"); shaft.set_shader_parameter("k", (0.12 if W.night else 0.09) * dk)
+		for s: float in [-1.0, 1.0]:
+			var bm := sprite(tx_("beam"), Color(1, 0.95, 0.85, (0.42 if W.night else 0.34) * dk), Vector2(Wd * 1.45, 11), Vector3(L + 5.5, 0.06, s * Wd * 0.62), false, car.root)
+			bm.rotation.y = PI / 2 - s * 0.035; bm.set_meta("side", s); rig.beams.append(bm)
+			var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(1.25, 11); cone.material_override = shaft; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cone.position = Vector3(L + 0.08, 0.605, s * Wd * 0.62); cone.rotation = Vector3(0, -s * 0.035, PI / 2); cone.set_meta("side", s)
+			car.root.add_child(cone); rig.cones.append(cone)
+	if W.wet:
+		for s: float in [-1.0, 1.0]:
+			for e in [[true, -L - 0.05, s * Wd * 0.58, 3.4, 0.45, 0.25 + 0.5 * dk, Color(1, 0.1, 0.04) * 1.5], [false, L + 0.05, s * Wd * 0.62, 4.6, 0.55, 0.15 + 0.6 * dk, Color(1, 0.94, 0.82) * 1.3]]:
+				var rf := sprite(tx_("streak"), e[6], Vector2(e[4], e[3]), Vector3.ZERO, false, self)
+				rf.set_meta("tail", e[0]); rf.set_meta("lx", e[1]); rf.set_meta("lz", e[2]); rf.set_meta("len", e[3]); rf.set_meta("k", e[5]); rf.set_meta("side", s); rf.visible = false
+				rig.refl.append(rf)
+	car.rig = rig; car.lights_on = W.lights; car.night = W.night; car.dark = dk
+
+# ======================================================================= loop
+func _process(dt: float) -> void:
+	if not active: return
+	dt = minf(dt, 0.05)
+	_dyn_res(dt)
+	if not paused: _update(dt)
+	_draw(dt)
+
+func _dyn_res(dt: float) -> void:
+	perf_t += dt; perf_n += 1
+	if perf_t < 0.5: return
+	var avg := perf_t / perf_n; var vp := get_viewport(); var s := vp.scaling_3d_scale
+	var target := 1.0 / maxf(1.0, float(Engine.max_fps if Engine.max_fps > 0 else 60))
+	if avg > 0.0185 and s > 0.6: vp.scaling_3d_scale = maxf(0.6, s - 0.1); good = 0
+	elif avg < 0.0168:
+		good += 0.5
+		if good >= 4 and s < 1.0: vp.scaling_3d_scale = minf(1.0, s + 0.05); good = 0
+	perf_t = 0; perf_n = 0
+
+func _update(dt: float) -> void:
+	var h := 1.0 / 120.0
+	var inp: Dictionary = hud.read_input(dt)
+	var P := player
+	P.steer_in = inp.steer
+	var fwd := P.fwd_speed
+	if P.finished or P.retired:
+		P.throttle = 0; P.brake = 0.4
+	elif inp.brake and not inp.gas:
+		if fwd > 0.8 and not P.reverse: P.brake = 1; P.throttle = 0
+		else: P.reverse = true; P.throttle = 1; P.brake = 0
+	elif inp.gas:
+		if P.reverse and fwd < -0.6: P.brake = 1; P.throttle = 0
+		else: P.reverse = false; P.throttle = 1; P.brake = 0
+	else: P.throttle = 0; P.brake = 0
+	acc += dt
+	var steps := 0
+	while acc >= h and steps < 10:
+		acc -= h; steps += 1; time += h
+		var go := time >= 0
+		if go:
+			for ai in ais: ai.update(h, cars, time)
+		for c in cars:
+			c.px = c.x; c.py = c.y; c.phd = c.hd
+			if not go:
+				c.vx = 0; c.vy = 0; c.w = 0; continue
+			c.step(h, T)
+		if go:
+			for a in cars.size():
+				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
+			for c in cars: Car.wall_collide(c, T, h)
+			for c in cars: _track(c)
+	if steps >= 10: acc = 0
+	# effects
+	for c in cars:
+		var e: float = c.dmg.engine
+		if e < 0.6 and randf() < (0.6 - e) * 2.2 * dt * 30: fx.puff(c.x + cos(c.hd) * c.L2 * 0.6, c.y + sin(c.hd) * c.L2 * 0.6, 1.1, e < 0.3, c.vx, c.vy)
+		if W.wet and c.speed > 6:
+			for i in 4:
+				if c.dmg.wheels[i].off: continue
+				var Wh: Dictionary = c.wheels[i]; var nE: float = dt * c.speed * (0.35 if i < 2 else 1.1)
+				for k in int(nE + randf()): fx.spray_at(Wh.wx, Wh.wy, c.vx, c.vy, i >= 2 and c.speed > 22 and randf() < 0.3)
+		for i in 4:
+			var Wh: Dictionary = c.wheels[i]; var Dw: Dictionary = c.dmg.wheels[i]
+			if Wh.grass and c.speed > 6 and randf() < dt * 9: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy)
+			if Wh.slip > 0.45 and c.speed > 5:
+				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off)
+				if Wh.slip > 0.75 and randf() < dt * 14: fx.puff(Wh.wx, Wh.wy, 0.4, false, c.vx, c.vy)
+			else: Wh.last_skid = null
+			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
+		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
+	fx.update(dt, Vector2(cx, cy))
+	while P.events.size():
+		var ev: Dictionary = P.events.pop_front()
+		if ev.has("once"):
+			if seen.has(ev.once): continue
+			seen[ev.once] = true
+		hud.toast(ev.msg, ev.lvl)
+		if ev.lvl >= 2: Haptics.pulse(ev.lvl, 25)
+	rumble_t -= dt
+	if rumble_t <= 0 and P.speed > 6:
+		var off: float = absf(T.lateral_at(P.idx, P.x, P.y))
+		var kerb: bool = off > D.HW - 1 and off < D.HW + 1.6 and absf(T.curv[P.idx]) > 1.0 / 75
+		var grass := false; var hub := false
+		for Wh in P.wheels: if Wh.grass: grass = true
+		for Dw in P.dmg.wheels: if Dw.off: hub = true
+		if kerb or grass or hub:
+			Haptics.tick(8); rumble_t = 0.07 if hub else 0.11
+		elif P.slip > 0.6:
+			Haptics.tick(5); rumble_t = 0.18
+	for c in cars: if not c.is_player: c.events.clear()
+	Sound.update(self, dt)
+	if not done and (P.finished or P.wrecked):
+		done = true; end_timer = 3.0 if P.wrecked else 2.5
+		hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
+	if done:
+		end_timer -= dt
+		if end_timer <= 0: finish_race()
+	hud.update_hud(self, dt)
+
+func _track(c: Car) -> void:
+	var ni := T.nearest_idx(c.x, c.y, c.idx, 14)
+	if (T.x[ni] - c.x) * (T.x[ni] - c.x) + (T.y[ni] - c.y) * (T.y[ni] - c.y) > 400: ni = T.nearest_idx(c.x, c.y, -1, 0)
+	if c.idx > T.N * 0.75 and ni < T.N * 0.25:
+		c.laps += 1
+		if c.is_player and c.laps >= 1:
+			Sound.lap(); var lt := time - lap_start; lap_times.append(lt)
+			if best == null or lt < best: best = lt
+			if c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
+		if c.is_player: lap_start = time
+	elif c.idx < T.N * 0.25 and ni > T.N * 0.75: c.laps -= 1
+	c.idx = ni; c.prog = c.laps * T.N + ni
+	if not c.finished and c.laps >= cfg.laps:
+		c.finished = true; c.finish_time = time
+
+func order() -> Array:
+	var o := cars.duplicate()
+	o.sort_custom(func(a: Car, b: Car) -> bool:
+		var ka := 2 if (a.retired or a.wrecked) else (0 if a.finished else 1); var kb := 2 if (b.retired or b.wrecked) else (0 if b.finished else 1)
+		if ka != kb: return ka < kb
+		if ka == 0: return a.finish_time < b.finish_time
+		return a.prog > b.prog)
+	return o
+
+func _draw(dt: float) -> void:
+	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
+	for c in cars: c.render(alpha)
+	var P := player
+	var Z: float = [40.0, 50.0, 64.0][zoom]
+	var fv := 1.0 - exp(-dt * 2.2)
+	svx += (P.vx - svx) * fv; svy += (P.vy - svy) * fv
+	var tx := P.ix + svx * 0.32; var ty := P.iy + svy * 0.32
+	var w0 := 4.5; var e := exp(-w0 * dt)
+	var ex := cx - tx; var ey := cy - ty
+	var nx := (ex + (cvx + w0 * ex) * dt) * e; var ny := (ey + (cvy + w0 * ey) * dt) * e
+	cvx = (cvx - w0 * (cvx + w0 * ex) * dt) * e; cvy = (cvy - w0 * (cvy + w0 * ey) * dt) * e
+	cx = tx + nx; cy = ty + ny
+	var sh := fx.shake; var tt := Time.get_ticks_msec() / 1000.0
+	var jx := sin(tt * 47) * sh * 0.5; var jy := sin(tt * 39 + 1.3) * sh * 0.5
+	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
+	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
+	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
+	sun.directional_shadow_max_distance = Z * 1.8
+	if flood_lights.size():
+		var near := towers.duplicate()
+		near.sort_custom(func(a, b): return Vector2(a[0] - cx, a[1] - cy).length_squared() < Vector2(b[0] - cx, b[1] - cy).length_squared())
+		for k in flood_lights.size():
+			if k < near.size(): flood_lights[k].position = Vector3(near[k][0] * 0.7 + near[k][2] * 0.3, 13, near[k][1] * 0.7 + near[k][3] * 0.3)
+		var cp := camera.global_position
+		for k in flood_refl.size():
+			if k >= near.size():
+				flood_refl[k].visible = false; continue
+			var H := 16.4; var f := cp.y / (cp.y + H)
+			flood_refl[k].visible = true; flood_refl[k].global_position = Vector3(cp.x + (near[k][0] - cp.x) * f, 0.05, cp.z + (near[k][1] - cp.z) * f + 6)
+	for m in mist:
+		m[0].position.x += m[2] * dt; m[1].uv1_offset.x += dt * 0.004
+	if fx.rain_mat:
+		var f := fx.flash()
+		env.ambient_light_energy = base_amb * (1 + f * 6); sky_mat.set_shader_parameter("flash", f)
+
+func pause() -> void:
+	if not active or done: return
+	paused = true; Sound.silence(); hud.pause_menu(true)
+
+func resume() -> void:
+	paused = false; hud.pause_menu(false)
+
+func retire() -> void:
+	player.retired = true; finish_race()
+
+func finish_race() -> void:
+	if not active: return
+	var ord := order(); var res := []
+	for k in ord.size():
+		var c: Car = ord[k]
+		res.append({ "name": c.name, "isPlayer": c.is_player, "carName": c.spec.name, "color": c.color, "dnf": c.wrecked or c.retired, "pos": k + 1, "time": c.finish_time if c.finished else null })
+	var P := player
+	var out := { "results": res, "playerPos": ord.find(P) + 1, "dnf": P.wrecked or P.retired, "best": best, "dmg": P.serialize_damage(), "report": Save.damage_report(P.dmg, P.spec) }
+	active = false; Sound.stop_all()
+	finished.emit(out)

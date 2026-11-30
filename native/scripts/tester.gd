@@ -1,0 +1,117 @@
+extends Node
+## Test harness (only active with command-line user args): screenshots of menus, auto-driven races, crash tests
+## and frame-time benchmarks. Usage: godot --path . -- --shot=title | --race=harbour,day,rain,12 | --crash | --bench=...
+
+var main
+var args := {}
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		var kv := a.trim_prefix("--").split("=")
+		args[kv[0]] = kv[1] if kv.size() > 1 else ""
+	await get_tree().create_timer(0.5).timeout
+	if args.has("shot"): await _shot_menu(args.shot)
+	elif args.has("race"): await _race(args.race)
+	elif args.has("crash"): await _crash()
+	elif args.has("normals"):
+		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
+		var arr := m.surface_get_arrays(0); var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var good := 0; var bad := 0; var flip := 0
+		for f in range(0, mini(P.size(), 30000), 3):
+			var fn := (P[f + 2] - P[f]).cross(P[f + 1] - P[f]).normalized()
+			for k in 3:
+				var d := fn.dot(Nn[f + k])
+				if d > 0.7: good += 1
+				elif d < -0.7: flip += 1
+				else: bad += 1
+		var B := Geo.Builder.new(); B.add(Geo.sphere(1.0, 16, 10), Color.WHITE, "p")
+		var N2 := Geo.smooth_normals(B.pos, 40.0); var g2 := 0; var o2 := 0
+		for f in range(0, B.pos.size(), 3):
+			var fn := (B.pos[f + 1] - B.pos[f]).cross(B.pos[f + 2] - B.pos[f]).normalized()
+			for k in 3:
+				if absf(fn.dot(N2[f + k])) > 0.7: g2 += 1
+				else: o2 += 1
+		print("RAW sphere good=%d off=%d" % [g2, o2])
+		var bm := B.build(); var a2 := bm.surface_get_arrays(0); var P3: PackedVector3Array = a2[Mesh.ARRAY_VERTEX]; var N3: PackedVector3Array = a2[Mesh.ARRAY_NORMAL]
+		var g3 := 0; var o3 := 0
+		for f in range(0, P3.size(), 3):
+			var fn := (P3[f + 2] - P3[f]).cross(P3[f + 1] - P3[f]).normalized()
+			for k in 3:
+				if absf(fn.dot(N3[f + k])) > 0.7: g3 += 1
+				else: o3 += 1
+		print("BUILT sphere good=%d off=%d n=%d" % [g3, o3, P3.size()])
+		print("NORMALS good=%d flipped=%d off=%d total=%d fmt=%d" % [good, flip, bad, P.size(), m.surface_get_format(0)])
+	elif args.has("noshadow"):
+		for n in main.showroom.get_children():
+			if n is DirectionalLight3D: n.shadow_enabled = false
+		await _frames(10); await _snap("noshadow")
+	get_tree().quit()
+
+func _snap(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("/tmp/g_%s.png" % name)
+	print("SHOT /tmp/g_%s.png" % name)
+
+func _frames(n: int) -> void:
+	for i in n: await get_tree().process_frame
+
+func _shot_menu(which: String) -> void:
+	match which:
+		"garage": main.ui.garage()
+		"quick": main.ui.quick()
+		"career": main.ui.career()
+	await _frames(20)
+	for n in main.ui.get_children(): _dump(n, 0)
+	await _snap(which)
+
+func _dump(n: Node, d: int) -> void:
+	if d > 3: return
+	if n is Control: print("  ".repeat(d), n.get_class(), " ", (n as Control).get_global_rect())
+	for c in n.get_children(): _dump(c, d + 1)
+
+func _race(spec: String) -> void:
+	var p := spec.split(","); var trk := p[0]; var tod := p[1] if p.size() > 1 else "day"; var wx := p[2] if p.size() > 2 else "clear"
+	var secs := float(p[3]) if p.size() > 3 else 12.0
+	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": wx, "tm": tod }
+	main.ui.quick()
+	await _frames(2)
+	var grid := []
+	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
+	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
+	var R: Race = main.race
+	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
+	var t0 := Time.get_ticks_usec(); var n := 0
+	var steps := int(secs * 60)
+	for i in steps:
+		R._update(1.0 / 60.0); n += 1
+	var sim_ms := (Time.get_ticks_usec() - t0) / 1000.0 / n
+	R.cx = R.player.x; R.cy = R.player.y
+	var tr := Time.get_ticks_usec()
+	for i in 30:
+		R._draw(1.0 / 60.0); await get_tree().process_frame
+	var fr_ms := (Time.get_ticks_usec() - tr) / 1000.0 / 30
+	var dm := []
+	for c in R.cars: dm.append("%.2f" % c.dmg.zone.f)
+	print("RACE %s sim=%.2fms/frame frame=%.1fms laps=%d pos=%d debris=%d zoneF=%s verts=%d" % [spec, sim_ms, fr_ms, R.player.laps, R.order().find(R.player) + 1, R.fx.debris_list.size(), ",".join(dm),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	await _snap("race_%s_%s_%s" % [trk, tod, wx])
+	if args.has("close"):
+		var P: Car = R.player; R.active = false
+		R.camera.position = Vector3(P.ix + 6, 4, P.iy + 7); R.camera.look_at(Vector3(P.ix, 0.6, P.iy), Vector3.UP)
+		await _frames(3); await _snap("race_close_%s_%s" % [tod, wx])
+
+func _crash() -> void:
+	var sr = main.showroom
+	var c: Car = sr.car
+	c.dmg.parts.bonnet = 1.0
+	c.impact(c.L2 + 0.1, -0.5, -1, 0.15, 13, "car")
+	c.impact(c.L2 + 0.1, 0.4, -1, -0.1, 9, "wall")
+	c.impact(0.2, c.W2 + 0.1, 0, -1, 11, "car")
+	c.impact(-c.L2 - 0.1, 0.5, 1, 0, 8, "car")
+	sr.set_process(false); main.ui_layer.visible = false
+	for v in [["front", Vector3(4.0, 1.6, -3.6), Vector3(0.6, 0.4, 0)], ["side", Vector3(0.6, 1.2, 6.5), Vector3(0.2, 0.6, 0)], ["top", Vector3(3.4, 2.6, 1.6), Vector3(1.1, 0.5, 0)]]:
+		sr.cam.h_offset = 0; sr.cam.position = v[1]; sr.cam.look_at(v[2], Vector3.UP)
+		await _frames(4); await _snap("crash_" + v[0])
