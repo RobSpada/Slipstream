@@ -221,8 +221,14 @@ class Car {
     root.add(body); this.mesh = root; this.bodyGroup = body;
     const M = buildCarModel(this);
     this.model = M;
-    body.add(M.body); M.body.castShadow = true;
-    if (M.mech) body.add(M.mech);
+    body.add(M.body);
+    if (M.mech) { body.add(M.mech); M.mech.visible = false; }
+    // shadows come from a cheap invisible proxy (layer 1 is seen only by the sun's shadow camera), not the full mesh
+    const pg = new THREE.BoxGeometry(this.L2 * 2 - 0.1, 0.52, this.W2 * 2); pg.translate(0, 0.5, 0);
+    const cg = new THREE.BoxGeometry((this.L2 * 2) * 0.42, 0.5, this.W2 * 1.62); cg.translate(-0.15, 1.05, 0);
+    const proxyGeo = new THREE.BufferGeometry(), pa = [...pg.toNonIndexed().attributes.position.array, ...cg.toNonIndexed().attributes.position.array];
+    proxyGeo.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3));
+    const proxy = new THREE.Mesh(proxyGeo, Car.proxyMat || (Car.proxyMat = new THREE.MeshBasicMaterial())); proxy.castShadow = true; proxy.layers.set(1); body.add(proxy);
     this.deformables = [{ key: 'b', geo: M.bodyGeo, mesh: M.body }];
     M.decals.forEach((d, i) => { body.add(d); this.deformables.push({ key: 'n' + i, geo: d.geometry, mesh: d, decal: true }); });
     this.partDefs = {
@@ -239,8 +245,8 @@ class Car {
     };
     this.partMesh = M.parts; this.lightMats = M.lightMats;
     for (const [k, key, bk] of [['bonnet', 'bo', 1.7], ['bumperF', 'bf', 0.5], ['bumperR', 'br', 0.5]]) { const p = M.parts[k]; this.deformables.push({ key, geo: p.geometry, mesh: p, off: p.position.clone(), buckle: bk }); }
-    for (const k in M.parts) { const p = M.parts[k]; p.userData.home = p.position.clone(); p.traverse(o => { if (o.isMesh) o.castShadow = true; }); body.add(p); }
-    this.wheelMesh = M.wheels.map(w => { root.add(w.steer); w.spin.castShadow = true; return w.steer; });
+    for (const k in M.parts) { const p = M.parts[k]; p.userData.home = p.position.clone(); body.add(p); }
+    this.wheelMesh = M.wheels.map(w => { root.add(w.steer); return w.steer; });
     // runtime damage buffers, restored from save (sparse) when present
     this.disp = {}; this.scuffA = {};
     const sd = this.dmg.deform || {}, ss = this.dmg.scuff || {};
@@ -272,7 +278,14 @@ class Car {
     const o = e.off || { x: 0, y: 0, z: 0 }, buck = e.buckle == null ? 0.7 : e.buckle, axial = Math.abs(ux), seed = (this.impN = (this.impN || 0) + 1) * 17.31;
     const rnd = (i, k = 0) => { const v = Math.sin(base[i * 3] * 127.1 + base[i * 3 + 1] * 311.7 + base[i * 3 + 2] * 74.7 + seed + k * 19.19) * 43758.5453; return v - Math.floor(v); };
     const lam = 0.17 + (seed % 7) * 0.006;                       // fold pitch for this hit
-    for (let i = 0; i < pos.count; i++) {
+    // only visit vertices in x-slices the dent can reach (bins built once per geometry)
+    let B = g.userData.xbins;
+    if (!B) { const w = 0.25, ox = (e.off ? e.off.x : 0); let x0 = 1e9, x1 = -1e9; for (let i = 0; i < pos.count; i++) { const v = base[i * 3] + ox; x0 = Math.min(x0, v); x1 = Math.max(x1, v); }
+      const nb = Math.ceil((x1 - x0) / w) + 1, lists = Array.from({ length: nb }, () => []); for (let i = 0; i < pos.count; i++) lists[Math.floor((base[i * 3] + ox - x0) / w)].push(i);
+      B = g.userData.xbins = { x0, w, lists: lists.map(l => Int32Array.from(l)) }; }
+    const flags = e.flags || (e.flags = new Uint8Array(pos.count));
+    const b0 = Math.max(0, Math.floor((lx - rad - 0.45 - B.x0) / B.w)), b1 = Math.min(B.lists.length - 1, Math.floor((lx + rad + 0.45 - B.x0) / B.w));
+    for (let bi = b0; bi <= b1; bi++) for (const i of B.lists[bi]) {
       const x = base[i * 3] + D[i * 3] + o.x, y = base[i * 3 + 1] + D[i * 3 + 1] + o.y, z = base[i * 3 + 2] + D[i * 3 + 2] + o.z;
       const dist = Math.hypot(x - lx, z - ly);
       if (dist >= rad) continue;
@@ -289,7 +302,7 @@ class Car {
         const jit = depth * f * 0.035; ox += (rnd(i) - 0.5) * jit; oz += (rnd(i, 1) - 0.5) * jit; oy += (rnd(i, 2) - 0.5) * jit * 0.6;
         const mag = Math.hypot(ox, oz); if (mag > 0.38) { ox *= 0.38 / mag; oz *= 0.38 / mag; }
         D[i * 3] = ox; D[i * 3 + 1] = clamp(oy, -0.1, 0.12); D[i * 3 + 2] = oz;
-        pos.setXYZ(i, base[i * 3] + ox, base[i * 3 + 1] + D[i * 3 + 1], base[i * 3 + 2] + oz); moved = true;
+        pos.setXYZ(i, base[i * 3] + ox, base[i * 3 + 1] + D[i * 3 + 1], base[i * 3 + 2] + oz); moved = true; flags[i] = 1;
       }
       // paint damage concentrates at the contact height; glass only cracks on real hits
       const hs = clamp(1.3 - Math.abs(y - 0.48) * 1.5, 0.12, 1);
@@ -330,13 +343,15 @@ class Car {
       if (D.punct) { roll += (W.py > 0 ? 1 : -1) * 0.02; drop += 0.02; }
     });
     this.tilt = { roll, pitch, drop };
+    // mechanicals are only drawn once damage exposes them (bonnet open/gone, bumper or wheel gone)
+    if (this.model.mech) this.model.mech.visible = !!this.showMech || P.bonnet < 0.5 || P.bumperF <= 0 || P.bumperR <= 0 || this.dmg.wheels.some(w => w.off);
     if (this.model && this.model.litMat.userData.u) this.model.litMat.userData.u.uGlass.value = clamp((1 - P.glass) * 1.25, 0, 1);
   }
   render(alpha = 1) {
     if (!this.mesh) return;
     this.frameN = (this.frameN || 0) + 1;
     // dented panels: recompute shading a moment later, spread out so a crash never hitches a frame
-    if (this.deformables && this.frameN % 3 === 0) for (const e of this.deformables) if (e.dirty) { e.dirty = false; smoothNormals(e.geo); break; }
+    if (this.deformables && this.frameN % 2 === 0) for (const e of this.deformables) if (e.dirty) { e.dirty = false; if (e.flags) smoothNormalsPartial(e.geo, e.flags); else smoothNormals(e.geo); break; }
     if (this.pendingScuff && this.pendingScuff.length && this.frameN % 5 === 0) {
       for (const [lx, ly, a] of this.pendingScuff) for (const e of this.deformables) if (e.mesh.visible) this.deformMesh(e, lx, ly, 0, 0, 0, 0.5, a, true);
       this.pendingScuff.length = 0; for (const e of this.deformables) this.recolor(e);
@@ -355,9 +370,9 @@ class Car {
     }
     const R = this.lightRig;
     if (R) {
-      R.tail.forEach((s, i) => { const ok = P[i ? 'lightRR' : 'lightRL'] >= 0.5; s.material.opacity = !ok ? 0 : braking ? 1 : on ? 0.45 : 0; const sc = braking ? 1.8 : 1; s.scale.set(1.4 * sc, 0.9 * sc, 1); });
+      R.tail.forEach((s, i) => { const ok = P[i ? 'lightRR' : 'lightRL'] >= 0.5; s.material.opacity = !ok ? 0 : braking ? 1 : on ? 0.45 : 0; s.visible = s.material.opacity > 0; const sc = braking ? 1.8 : 1; s.scale.set(1.4 * sc, 0.9 * sc, 1); });
       const hk = side => P[side < 0 ? 'lightFL' : 'lightFR'] >= 0.5 && on, dk = this.dark ?? 1;
-      R.head.forEach(s => { s.material.opacity = hk(s.userData.side) ? 0.35 + 0.65 * dk : 0; });
+      R.head.forEach(s => { s.material.opacity = hk(s.userData.side) ? 0.35 + 0.65 * dk : 0; s.visible = s.material.opacity > 0; });
       R.beams.forEach(b => { b.visible = hk(b.userData.side); });
       R.cones.forEach(c => { c.visible = hk(c.userData.side); });
       if (R.refl.length) {

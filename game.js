@@ -36,7 +36,7 @@ const FX = {
     this.glassP = mkPts(400, new THREE.PointsMaterial({ map: dot, size: 0.16, vertexColors: true, transparent: true, depthWrite: false }));
     this.glassP.bounce = 0.25; this.glassP.rest = true;
     this.smoke = mkPts(500, softPtsMat(dot), true);
-    this.sprayP = W && W.wet ? mkPts(1400, softPtsMat(dot), true) : null;
+    this.sprayP = W && W.wet ? mkPts(700, softPtsMat(dot), true) : null;
     const sg = new THREE.PlaneGeometry(1, 1); sg.rotateX(-Math.PI / 2);
     this.skids = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 1600);
     this.skids.setColorAt(0, new THREE.Color(0x111111)); this.skids.count = 0; this.skidI = 0; this.skids.frustumCulled = false; sc.add(this.skids);
@@ -564,7 +564,7 @@ function buildScene(T, W) {
   Env.race(W);
   const sun = new THREE.DirectionalLight(W.sun[0], W.sun[1]); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024); const sc = sun.shadow.camera; sc.left = -50; sc.right = 50; sc.top = 50; sc.bottom = -50; sc.near = 10; sc.far = 300;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; scene.add(sun); scene.add(sun.target); T.sun = sun;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.camera.layers.enable(1); scene.add(sun); scene.add(sun.target); T.sun = sun;
   const d = new THREE.Vector3(...W.dir).normalize(); T.sunOff = d.multiplyScalar(110);
   let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
   for (let i = 0; i < T.N; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
@@ -575,8 +575,9 @@ function buildScene(T, W) {
   ground.rotation.x = -Math.PI / 2; ground.position.set((minX + maxX) / 2, 0, (minY + maxY) / 2); scene.add(ground);
   // road surfaces: phong so a wet track gets a real sheen from the sun
   // road: PBR so a wet track mirrors the sky and lights, with patchy standing water
-  const vc = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, map: noiseTex(238, 34, 128, 0), metalness: 0, roughness: W.wet ? 0.5 : 0.9, envMap: Env.tex, envMapIntensity: W.wet ? 1.15 : 0.3 });
-  if (W.wet) { vc.color.setScalar(0.5); vc.roughnessMap = wetTex(); }
+  const vc = W.wet ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, map: noiseTex(238, 34, 128, 0), metalness: 0, roughness: 0.5, roughnessMap: wetTex(), envMap: Env.tex, envMapIntensity: 1.15 })
+    : new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, map: noiseTex(238, 34, 128, 0), shininess: 12, specular: 0x101010 });
+  if (W.wet) vc.color.setScalar(0.5);
   const addR = (g, mat) => { const m = new THREE.Mesh(g, mat || vc); m.receiveShadow = true; scene.add(m); return m; };
   const P = (i, o) => [T.x[i] + T.nx[i] * o, T.y[i] + T.ny[i] * o];
   const L = (r, g, b) => [lin(r), lin(g), lin(b)];
@@ -725,7 +726,7 @@ function buildScene(T, W) {
     for (let k = 0; k < 60; k++) { const x = Math.random() * 256, y = Math.random() * 256, r = 30 + Math.random() * 60, gr = mg.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); mg.fillStyle = gr; mg.fillRect(0, 0, 256, 256); }
     const mt = new THREE.CanvasTexture(mc); mt.wrapS = mt.wrapT = THREE.RepeatWrapping; mt.repeat.set(gw / 160, gh / 160);
     T.mist = [];
-    for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshBasicMaterial({ map: mt.clone(), color: W.night ? 0x6d7690 : W.wet ? new THREE.Color(W.fog).multiplyScalar(1.1) : 0xffffff, transparent: true, opacity: W.mist * (0.5 + k * 0.2), depthWrite: false })); m.material.map.needsUpdate = true; m.rotation.x = -Math.PI / 2; m.position.set((minX + maxX) / 2, 1.2 + k * 1.6, (minY + maxY) / 2); m.userData.vx = 0.4 + k * 0.3; scene.add(m); T.mist.push(m); }
+    for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshBasicMaterial({ map: mt.clone(), color: W.night ? 0x6d7690 : W.wet ? new THREE.Color(W.fog).multiplyScalar(1.1) : 0xffffff, transparent: true, opacity: W.mist * (0.6 + k * 0.3), depthWrite: false })); m.material.map.needsUpdate = true; m.rotation.x = -Math.PI / 2; m.position.set((minX + maxX) / 2, 1.2 + k * 1.6, (minY + maxY) / 2); m.userData.vx = 0.4 + k * 0.3; scene.add(m); T.mist.push(m); }
   }
   // trees and buildings (seeded)
   const conifers = [], broad = [], blds = [];
@@ -779,6 +780,7 @@ const Race = {
     this.done = false; this.endTimer = 0; this.seen = {};
     this.cx = this.player.x; this.cy = this.player.y; this.perfN = 0; this.perfT = 0; this.zoom = (typeof S !== 'undefined' && S.zoom != null) ? S.zoom : 1;
     this.active = true; this.paused = false; camera.clearViewOffset();
+    renderer.setPixelRatio(Math.min(renderer.maxDpr, Race.lastPr || 1.75)); layout();
     UI.showHUD(true); HUD.init(this);
     { const gr = this.weather.grade || [1, 1]; const v = document.getElementById('view'); v.style.filter = (typeof S !== 'undefined' && S.gfx === 'max') ? '' : `saturate(${gr[0]}) contrast(${gr[1]})`; }
     renderer.shadowMap.needsUpdate = true;
@@ -788,7 +790,7 @@ const Race = {
   },
   pause() { if (!this.active || this.done) return; this.paused = true; Sound.silence(); UI.pauseMenu(true); },
   resume() { this.paused = false; this.last = performance.now(); UI.pauseMenu(false); },
-  quit() { document.getElementById('view').style.filter = ''; renderer.shadowMap.needsUpdate = true; this.active = false; this.paused = false; Sound.silence(); UI.pauseMenu(false); UI.showHUD(false); },
+  quit() { Race.lastPr = Math.max(1.25, renderer.getPixelRatio()); renderer.setPixelRatio(renderer.maxDpr); layout(); document.getElementById('view').style.filter = ''; renderer.shadowMap.needsUpdate = true; this.active = false; this.paused = false; Sound.silence(); UI.pauseMenu(false); UI.showHUD(false); },
   retire() { this.player.retired = true; this.finishRace(); },
   loop() {
     this.raf = requestAnimationFrame(() => this.loop());
@@ -797,10 +799,11 @@ const Race = {
     // dynamic resolution: trade pixel density for a steady 60fps (checked every second)
     if (!this.paused) {
       this.perfN = (this.perfN || 0) + 1; this.perfT = (this.perfT || 0) + dt;
-      if (this.perfT > 1) {
+      if (this.perfT > 0.5) {
         const avg = this.perfT / this.perfN, pr = renderer.getPixelRatio();
-        if (avg > 0.0185 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr - 0.25)); layout(); this.goodSecs = 0; }
-        else if (avg < 0.0172) { this.goodSecs = (this.goodSecs || 0) + 1; if (this.goodSecs >= 3 && pr < renderer.maxDpr) { renderer.setPixelRatio(Math.min(renderer.maxDpr, pr + 0.25)); layout(); this.goodSecs = 0; } }
+        if (avg > 0.0178 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr - (avg > 0.024 ? 0.35 : 0.2))); layout(); this.goodSecs = 0; }
+        else if (avg < 0.0168) { this.goodSecs = (this.goodSecs || 0) + 0.5; if (this.goodSecs >= 4 && pr < renderer.maxDpr) { renderer.setPixelRatio(Math.min(renderer.maxDpr, pr + 0.125)); layout(); this.goodSecs = 0; } }
+        else this.goodSecs = 0;
         this.perfN = 0; this.perfT = 0;
       }
     }
@@ -839,7 +842,7 @@ const Race = {
     for (const c of this.cars) {
       const e = c.dmg.engine;
       if (e < 0.6 && Math.random() < (0.6 - e) * 2.2 * dt * 30) { const [fx, fy] = [Math.cos(c.hd), Math.sin(c.hd)]; FX.puff(c.x + fx * c.L2 * 0.6, c.y + fy * c.L2 * 0.6, 1.1, e < 0.3, c.vx, c.vy); }
-      if (this.weather.wet && c.speed > 6) for (let i = 0; i < 4; i++) { const W = c.wheels[i]; if (c.dmg.wheels[i].off) continue; const n = dt * c.speed * (i < 2 ? 0.7 : 1.9); for (let k = Math.floor(n + Math.random()); k > 0; k--) FX.spray(W.wx, W.wy, c.vx, c.vy, i >= 2 && c.speed > 22 && Math.random() < 0.3); }
+      if (this.weather.wet && c.speed > 6) for (let i = 0; i < 4; i++) { const W = c.wheels[i]; if (c.dmg.wheels[i].off) continue; const n = dt * c.speed * (i < 2 ? 0.35 : 1.1); for (let k = Math.floor(n + Math.random()); k > 0; k--) FX.spray(W.wx, W.wy, c.vx, c.vy, i >= 2 && c.speed > 22 && Math.random() < 0.3); }
       c.wheels.forEach((W, i) => {
         const D = c.dmg.wheels[i];
         if (W.onGrass && c.speed > 6 && Math.random() < dt * 9) FX.dust(W.wx, W.wy, c.vx, c.vy);

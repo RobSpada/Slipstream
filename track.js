@@ -36,33 +36,49 @@ function buildTrack(def) {
   }
   const T = { def, N, ds, len: total, x, y, tx, ty, nx, ny };
   T.curv = curvatureOf(T, x, y, 4);
-  // racing line, built the way a driver reads each corner: turn in from the outside, clip the apex on the
-  // inside at the point of tightest curvature, let the car run out to the outside on exit. Control points
-  // are placed per corner, joined, then smoothed so the line flows.
-  const off = new Float32Array(N), lim = HW - 1.6;
-  const lx = new Float32Array(N), ly = new Float32Array(N);
-  const box = (arr, w) => { const o = new Float32Array(N); let acc = 0; for (let k = -w; k <= w; k++) acc += arr[(k + N) % N]; for (let i = 0; i < N; i++) { o[i] = acc / (2 * w + 1); acc += arr[(i + w + 1) % N] - arr[(i - w + N) % N]; } return o; };
-  const ks = box(box(T.curv, Math.round(12 / ds)), Math.round(12 / ds));
-  const ctrl = [], span = Math.round(45 / ds);
-  for (let i = 0; i < N; i++) {
-    const a = Math.abs(ks[i]); if (a < 1 / 160) continue;
-    let peak = true; for (let k = -span; k <= span && peak; k++) if (k && Math.abs(ks[(i + k + N) % N]) > a) peak = false;
-    if (!peak) continue;
-    const s = Math.sign(ks[i]), D = clampN(1.1 / a, 28, 75) / ds, depth = clampN(a * 90, 0.45, 1);
-    ctrl.push([i - D, -s * lim * depth], [i, s * lim * depth], [i + D, -s * lim * depth]);
-  }
-  if (ctrl.length) {
-    const pts = ctrl.map(([i, o]) => [((Math.round(i) % N) + N) % N, o]).sort((p, q) => p[0] - q[0]);
-    const merged = []; for (const p of pts) { const q = merged[merged.length - 1]; if (q && p[0] - q[0] < 12 / ds) { q[1] = (q[1] + p[1]) / 2; } else merged.push(p.slice()); }
-    for (let m = 0; m < merged.length; m++) {
-      const [i0, o0] = merged[m], [i1r, o1] = merged[(m + 1) % merged.length], i1 = m + 1 < merged.length ? i1r : i1r + N;
-      for (let i = i0; i < i1; i++) { const f = (i - i0) / Math.max(1, i1 - i0), e2 = f * f * (3 - 2 * f); off[i % N] = o0 + (o1 - o0) * e2; }
+  // racing line: K1999 relaxation (Coulom's algorithm, as used by TORCS robots). The line lives inside the usable
+  // band of the track; every point is pulled so its curvature becomes the distance-weighted mean of its neighbours',
+  // coarse-to-fine. The result uses the full width: outside on entry, clipping the apex, out to the edge on exit,
+  // with curvature changing as gently as the track allows (which is what makes a line fast).
+  const lim = HW - 1.15, X = new Float64Array(N), Y = new Float64Array(N), lane = new Float64Array(N).fill(0.5);
+  for (let i = 0; i < N; i++) { X[i] = x[i]; Y[i] = y[i]; }
+  const rinv = (p, px, py, n) => {
+    const x1 = X[n] - px, y1 = Y[n] - py, x2 = X[p] - px, y2 = Y[p] - py, x3 = X[n] - X[p], y3 = Y[n] - Y[p];
+    const nnn = Math.sqrt((x1 * x1 + y1 * y1) * (x2 * x2 + y2 * y2) * (x3 * x3 + y3 * y3)); return nnn > 1e-12 ? 2 * (x1 * y2 - x2 * y1) / nnn : 0;
+  };
+  const adjust = (p, i, n, target) => {
+    const ax = x[i] - nx[i] * lim, ay = y[i] - ny[i] * lim, wx = nx[i] * 2 * lim, wy = ny[i] * 2 * lim, old = lane[i];
+    const dx = X[n] - X[p], dy = Y[n] - Y[p], den = wx * dy - wy * dx;
+    let t = Math.abs(den) > 1e-9 ? ((X[p] - ax) * dy - (Y[p] - ay) * dx) / den : old;
+    const qx = ax + wx * t, qy = ay + wy * t, dR = rinv(p, qx + wx * 1e-4, qy + wy * 1e-4, n);
+    if (Math.abs(dR) > 1e-9) t += 1e-4 / dR * target;
+    t = clampN(t, 0, 1); lane[i] = t; X[i] = ax + wx * t; Y[i] = ay + wy * t;
+  };
+  const smooth = step => {
+    let prev = Math.floor((N - step) / step) * step, pp = prev - step, next = step, nn = next + step;
+    for (let i = 0; i <= N - step; i += step) {
+      const r0 = rinv(pp, X[prev], Y[prev], i), r1 = rinv(i, X[next], Y[next], nn);
+      const lp = Math.hypot(X[i] - X[prev], Y[i] - Y[prev]), ln = Math.hypot(X[i] - X[next], Y[i] - Y[next]);
+      adjust(prev, i, next, (ln * r0 + lp * r1) / (ln + lp || 1));
+      pp = prev; prev = i; next = nn; nn = next + step; if (nn > N - step) nn = 0;
     }
+  };
+  const stepInterp = (i0, i1, step) => {
+    let next = (i1 + step) % N; if (next > N - step) next = 0;
+    let prev = Math.floor(((N + i0 - step) % N) / step) * step; if (prev > N - step) prev -= step;
+    const r0 = rinv(prev, X[i0], Y[i0], i1 % N), r1 = rinv(i0, X[i1 % N], Y[i1 % N], next);
+    for (let k = i1; --k > i0;) { const f = (k - i0) / (i1 - i0); adjust(i0, k, i1 % N, f * r1 + (1 - f) * r0); }
+  };
+  for (let step = 128; (step >>= 1) > 0;) {
+    if (step * 4 > N) continue;
+    for (let it = Math.round(100 * Math.sqrt(step)); it > 0; it--) smooth(step);
+    let i = 0; for (; i + step < N; i += step) stepInterp(i, i + step, step); stepInterp(i, N, step);
   }
-  let sm = box(box(off, Math.round(8 / ds)), Math.round(8 / ds));
-  for (let i = 0; i < N; i++) off[i] = clampN(sm[i], -lim, lim);
-  for (let i = 0; i < N; i++) { lx[i] = x[i] + nx[i] * off[i]; ly[i] = y[i] + ny[i] * off[i]; }
+  const off = new Float32Array(N), lx = new Float32Array(N), ly = new Float32Array(N);
+  for (let i = 0; i < N; i++) { off[i] = -lim + lane[i] * 2 * lim; lx[i] = X[i]; ly[i] = Y[i]; }
   T.line = off; T.lx = lx; T.ly = ly;
+  T.lineK = curvatureOf(T, lx, ly, 4);
+  T.lhd = new Float32Array(N); for (let i = 0; i < N; i++) { const a = (i - 1 + N) % N, b = (i + 1) % N; T.lhd[i] = Math.atan2(ly[b] - ly[a], lx[b] - lx[a]); }
   T.lineRadius = curvatureOf(T, lx, ly, 5).map(k => 1 / Math.max(Math.abs(k), 1e-4));
   return T;
 }
