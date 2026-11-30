@@ -183,7 +183,12 @@ class Car {
       if (P[k] <= 0) { this.detachPart(k); ev.push({ msg: pd.label + (k.startsWith('light') ? ' smashed' : ' torn off'), lvl: 2 }); }
       else if (h0 >= 0.5 && P[k] < 0.5) ev.push({ msg: pd.label + (k === 'bonnet' ? ' popped open' : k.startsWith('light') ? ' cracked' : ' hanging loose'), lvl: 1 });
     }
-    if (amt > 0.12 && (wf > 0.5 || kind === 'roll')) { const g0 = P.glass; P.glass = Math.max(0, P.glass - amt * 0.9); this.recolorAll = true; if (g0 > 0.6 && P.glass <= 0.6) { ev.push({ msg: 'Windscreen cracked', lvl: 1 }); if (typeof Sound !== 'undefined') Sound.glass(this); } }
+    if (amt > 0.1 && (wf > 0.45 || kind === 'roll')) {
+      const g0 = P.glass; P.glass = Math.max(0, P.glass - amt * 0.9);
+      if (g0 > 0.75 && P.glass <= 0.75) { ev.push({ msg: 'Windscreen cracked', lvl: 1 }); if (typeof Sound !== 'undefined') Sound.glass(this); }
+      if (g0 > 0.12 && P.glass <= 0.12) { ev.push({ msg: 'Windscreen shattered', lvl: 2 }); if (typeof Sound !== 'undefined') Sound.glass(this); if (typeof FX !== 'undefined') FX.shards(this, this.a - 0.6, 0, 26); }
+    }
+    if (amt > 0.2 && typeof FX !== 'undefined') FX.shards(this, lx, ly, Math.min(18, Math.round(amt * 20)));
     // wheels & suspension
     this.wheels.forEach((W, i) => {
       const D = d.wheels[i]; if (D.off) return;
@@ -197,7 +202,7 @@ class Car {
     });
     // mesh: dents + paint scuffs on every deformable surface
     if (this.mesh) {
-      const depth = Math.min(amt * 1.6 + 0.012, 0.38), rad = 0.36 + Math.min(amt * 2.0, 0.95), sc = clamp(0.25 + amt * 4, 0, 1);
+      const depth = Math.min(amt * 1.05 + 0.008, 0.24), rad = 0.32 + Math.min(amt * 1.7, 0.8), sc = clamp(0.3 + amt * 4, 0, 1);
       for (const e of this.deformables) this.deformMesh(e, lx, ly, dx, dy, depth, rad, sc);
       if (typeof FX !== 'undefined') FX.spark(wx, wy, 0.6, Math.min(40, 4 + sev * 3), this.vx, this.vy);
     }
@@ -217,6 +222,7 @@ class Car {
     const M = buildCarModel(this);
     this.model = M;
     body.add(M.body); M.body.castShadow = true;
+    if (M.mech) body.add(M.mech);
     this.deformables = [{ key: 'b', geo: M.bodyGeo, mesh: M.body }];
     M.decals.forEach((d, i) => { body.add(d); this.deformables.push({ key: 'n' + i, geo: d.geometry, mesh: d, decal: true }); });
     this.partDefs = {
@@ -264,52 +270,39 @@ class Car {
     const dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uz = dy / dl;
     let moved = false;
     const o = e.off || { x: 0, y: 0, z: 0 }, buck = e.buckle == null ? 0.7 : e.buckle, axial = Math.abs(ux), seed = (this.impN = (this.impN || 0) + 1) * 17.31;
-    const rnd = i => { const v = Math.sin(base[i * 3] * 127.1 + base[i * 3 + 1] * 311.7 + base[i * 3 + 2] * 74.7 + seed) * 43758.5453; return v - Math.floor(v); };
+    const rnd = (i, k = 0) => { const v = Math.sin(base[i * 3] * 127.1 + base[i * 3 + 1] * 311.7 + base[i * 3 + 2] * 74.7 + seed + k * 19.19) * 43758.5453; return v - Math.floor(v); };
+    const lam = 0.17 + (seed % 7) * 0.006;                       // fold pitch for this hit
     for (let i = 0; i < pos.count; i++) {
       const x = base[i * 3] + D[i * 3] + o.x, y = base[i * 3 + 1] + D[i * 3 + 1] + o.y, z = base[i * 3 + 2] + D[i * 3 + 2] + o.z;
       const dist = Math.hypot(x - lx, z - ly);
       if (dist >= rad) continue;
-      // sheet metal: the panel is pushed in as a near-flat plate with a crisp crease at its edge (not a soft clay bowl)
-      const q = dist / rad, plate = clamp((1 - q) / 0.42, 0, 1), f = plate * clamp(1.1 - Math.abs(y - 0.55) * 0.75, 0.35, 1.1);
+      const q = dist / rad, plate = clamp((1 - q) / 0.45, 0, 1), hf = clamp(1.1 - Math.abs(y - 0.5) * 0.8, 0.3, 1.1), f = plate * hf;
       if (depth > 0) {
+        // sheet steel: pushed back as a stiff plate, the excess length buckling into sharp folds (not a soft clay bowl)
+        const u = (x - lx) * ux + (z - ly) * uz, tri = 1 - Math.abs(2 * (((u / lam) % 1 + 1) % 1) - 1);
         let ox = D[i * 3] + ux * depth * f, oz = D[i * 3 + 2] + uz * depth * f, oy = D[i * 3 + 1];
-        if (y > 0.62 && axial > 0.35) {
-          // bonnet / boot / roof fold into a sharp tent-shaped ridge behind the impact
-          const t = Math.min(1, q * 1.25), ridge = 1 - Math.abs(2 * t - 1);
-          oy += depth * buck * axial * ridge * (0.9 + 0.2 * rnd(i));
-        } else oy -= depth * f * 0.08;
-        // side panels near a nose/tail hit concertina into angular folds
-        if (axial > 0.5 && Math.abs(z) > this.W2 * 0.75 && y < 0.95) {
-          const u = x * 4.2, tri = 1 - 4 * Math.abs(u - Math.floor(u) - 0.5);
-          oz += Math.sign(z) * depth * 0.35 * f * tri;
-        }
-        const jit = 0.03; ox += (rnd(i) - 0.5) * depth * f * jit; oz += ((rnd(i) * 7.13) % 1 - 0.5) * depth * f * jit;
-        const mag = Math.hypot(ox, oz); if (mag > 0.55) { ox *= 0.55 / mag; oz *= 0.55 / mag; }
-        D[i * 3] = ox; D[i * 3 + 1] = clamp(oy, -0.18, 0.32); D[i * 3 + 2] = oz;
+        if (y > 0.62 && axial > 0.35) oy += depth * buck * 0.45 * axial * plate * (0.2 + 0.8 * tri) * (0.85 + 0.3 * rnd(i));          // bonnet / boot ridges
+        else oy -= depth * f * 0.06;
+        if (axial > 0.45 && Math.abs(z) > this.W2 * 0.7 && y < 0.98) oz += Math.sign(z) * depth * 0.32 * f * (tri * 2 - 1);      // concertina sides
+        if (axial < 0.45 && Math.abs(z) > this.W2 * 0.7) ox += depth * 0.18 * f * (tri * 2 - 1) * Math.sign(ux || 1);            // side hit: panel creases
+        // crumpled-metal facets: small deterministic kinks, identical for coincident vertices so the skin never tears
+        const jit = depth * f * 0.035; ox += (rnd(i) - 0.5) * jit; oz += (rnd(i, 1) - 0.5) * jit; oy += (rnd(i, 2) - 0.5) * jit * 0.6;
+        const mag = Math.hypot(ox, oz); if (mag > 0.38) { ox *= 0.38 / mag; oz *= 0.38 / mag; }
+        D[i * 3] = ox; D[i * 3 + 1] = clamp(oy, -0.1, 0.12); D[i * 3 + 2] = oz;
         pos.setXYZ(i, base[i * 3] + ox, base[i * 3 + 1] + D[i * 3 + 1], base[i * 3 + 2] + oz); moved = true;
       }
-      S[i] = Math.min(1, S[i] + scuffAmt * f);
+      // paint damage concentrates at the contact height; glass only cracks on real hits
+      const hs = clamp(1.3 - Math.abs(y - 0.48) * 1.5, 0.12, 1);
+      S[i] = Math.min(1, S[i] + scuffAmt * 0.75 * plate * plate * hs * (0.8 + 0.4 * rnd(i, 3)));
     }
     if (moved) { pos.needsUpdate = true; e.dirty = true; }
     if (!noRecolor) this.recolor(e);
   }
+  // damage mask for the shader (scratches, primer, bare metal, cracked glass); paint colours stay untouched
   recolor(e) {
-    if (e.decal) { const s = this.scuffA[e.key]; let m = 0; for (let i = 0; i < s.length; i++) m = Math.max(m, s[i]); e.mesh.material.color.setScalar(1 - m * 0.3); return; }
-    const g = e.geo, col = g.attributes.color, S = this.scuffA[e.key], bc = g.userData.baseCol, tags = g.userData.tags, glass = this.dmg.parts.glass;
-    const crack = (1 - glass) * 0.75;
-    for (let i = 0; i < col.count; i++) {
-      let r = bc[i * 3], gg = bc[i * 3 + 1], b = bc[i * 3 + 2];
-      const t = tags[i], s = S[i];
-      if (t === 'g') { if (crack > 0) { r += (0.6 - r) * crack; gg += (0.66 - gg) * crack; b += (0.72 - b) * crack; } }
-      else if (s > 0) {
-        // paint scrapes through to grey primer, deep hits go dark
-        const k = s * (t === 'p' ? 0.85 : 0.5);
-        r += (0.17 - r) * k; gg += (0.18 - gg) * k; b += (0.2 - b) * k;
-        if (s > 0.7) { const d = (s - 0.7) * 1.2; r *= 1 - d; gg *= 1 - d; b *= 1 - d; }
-      }
-      col.setXYZ(i, r, gg, b);
-    }
-    col.needsUpdate = true;
+    if (e.decal) { const s = this.scuffA[e.key]; let m = 0; for (let i = 0; i < s.length; i++) m = Math.max(m, s[i]); e.mesh.material.color.setScalar(1 - m * 0.12); return; }
+    const a = e.geo.attributes.aDmg; if (!a) return;
+    a.array.set(this.scuffA[e.key]); a.needsUpdate = true;
   }
   detachPart(k) {
     const m = this.partMesh && this.partMesh[k]; if (!m || !m.visible) return;
@@ -337,7 +330,7 @@ class Car {
       if (D.punct) { roll += (W.py > 0 ? 1 : -1) * 0.02; drop += 0.02; }
     });
     this.tilt = { roll, pitch, drop };
-    if (this.recolorAll) { this.recolorAll = false; for (const e of this.deformables) this.recolor(e); }
+    if (this.model && this.model.litMat.userData.u) this.model.litMat.userData.u.uGlass.value = clamp((1 - P.glass) * 1.25, 0, 1);
   }
   render(alpha = 1) {
     if (!this.mesh) return;
@@ -363,9 +356,21 @@ class Car {
     const R = this.lightRig;
     if (R) {
       R.tail.forEach((s, i) => { const ok = P[i ? 'lightRR' : 'lightRL'] >= 0.5; s.material.opacity = !ok ? 0 : braking ? 1 : on ? 0.45 : 0; const sc = braking ? 1.8 : 1; s.scale.set(1.4 * sc, 0.9 * sc, 1); });
-      R.head.forEach((s, i) => { const ok = P[i ? 'lightFR' : 'lightFL'] >= 0.5; s.material.opacity = ok && on ? (this.night ? 1 : 0.6) : 0; });
-      R.refl.forEach((m, i) => { const tail = i % 2 === 0, side = i < 2 ? 'L' : 'R', ok = P[(tail ? 'lightR' : 'lightF') + side] >= 0.5; m.material.opacity = !ok ? 0 : tail ? (braking ? 0.9 : on ? 0.4 : 0) : (on ? 0.55 : 0); });
-      if (R.cone) R.cone.visible = on && (P.lightFL >= 0.5 || P.lightFR >= 0.5);
+      const hk = side => P[side < 0 ? 'lightFL' : 'lightFR'] >= 0.5 && on, dk = this.dark ?? 1;
+      R.head.forEach(s => { s.material.opacity = hk(s.userData.side) ? 0.35 + 0.65 * dk : 0; });
+      R.beams.forEach(b => { b.visible = hk(b.userData.side); });
+      R.cones.forEach(c => { c.visible = hk(c.userData.side); });
+      if (R.refl.length) {
+        // wet road: each lamp mirrored as a streak that stretches towards the (fixed) camera
+        const hd = this.phd != null ? this.phd + (this.hd - this.phd) * alpha : this.hd, cs = Math.cos(hd), sn = Math.sin(hd);
+        for (const r of R.refl) {
+          const lit = r.userData.tail ? (P[r.userData.side < 0 ? 'lightRL' : 'lightRR'] >= 0.5 && (braking || on)) : hk(r.userData.side);
+          r.visible = lit; if (!lit) continue;
+          const lx = r.userData.lx, lz = r.userData.lz, wx = this.ix + cs * lx - sn * lz, wz = this.iy + sn * lx + cs * lz, len = r.userData.len;
+          r.position.set(wx, 0.04, wz + len * 0.42); r.material.opacity = r.userData.k * (r.userData.tail && braking ? 1.6 : 1);
+        }
+      }
+      if (this.spot) this.spot.intensity = this.spotI * ((P.lightFL >= 0.5) + (P.lightFR >= 0.5)) / 2 * (on ? 1 : 0);
     }
     const t = this.tilt || { roll: 0, pitch: 0, drop: 0 };
     this.bodyGroup.rotation.x = t.roll - clamp(this.ayL, -14, 14) * 0.005;

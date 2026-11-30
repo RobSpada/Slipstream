@@ -49,7 +49,7 @@ const upCost = (id, lvl) => Math.max(600, Math.round(carById(id).price * 0.1 * (
 const Show = {
   scene: null, car: null, active: false, ang: 0.6,
   start() {
-    initRenderer();
+    initRenderer(); Env.studio();
     if (!this.scene) {
       const s = this.scene = new THREE.Scene(); s.background = new THREE.Color(0xe7ebee);
       s.add(new THREE.HemisphereLight(0xffffff, 0x9aa3ab, 0.6)); const d = new THREE.DirectionalLight(0xffffff, 0.6); d.position.set(4, 10, 6); s.add(d);

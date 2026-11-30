@@ -218,6 +218,13 @@ const Sound = {
     this.burst(this.white, 'highpass', 3500, 0.7, 0.35 * k, 0.001, 0.25, t);
     for (let i = 0; i < 14; i++) this.tone('sine', 3000 + Math.random() * 5000, 2500 + Math.random() * 4000, 0.04 * k, 0.001, 0.05 + Math.random() * 0.12, t + Math.random() * 0.4);
   },
+  // thunder: a sharp crack when close, then a long rolling low rumble through the reverb
+  thunder(dist) {
+    if (!this.ctx || this.muted) return; const ctx = this.ctx, t = ctx.currentTime, k = 1 - dist * 0.55;
+    const bus = ctx.createGain(); bus.gain.value = 1; bus.connect(this.master); const sg = ctx.createGain(); sg.gain.value = 0.9; bus.connect(sg); sg.connect(this.verbIn);
+    if (dist < 0.45) { this.burst(this.white, 'lowpass', 2600, 0.6, 0.32 * k, 0.002, 0.3, t, bus); this.burst(this.brown, 'lowpass', 600, 0.7, 0.6 * k, 0.004, 0.5, t + 0.02, bus); }
+    for (let i = 0; i < 8; i++) this.burst(this.brown, 'lowpass', 90 + Math.random() * 170, 0.8, (0.45 + Math.random() * 0.55) * 0.75 * k, 0.08 + Math.random() * 0.35, 0.7 + Math.random() * 1.4, t + 0.1 + i * 0.32 + Math.random() * 0.3, bus);
+  },
   pop(car) { if (!this.ctx || this.muted) return; const k = this.near(car); this.burst(this.white, 'lowpass', 1800, 0.8, 0.6 * k, 0.001, 0.09); this.tone('sine', 140, 60, 0.4 * k, 0.002, 0.12); },
   clank(car) {
     if (!this.ctx || this.muted) return; const k = this.near(car), t = this.ctx.currentTime;
