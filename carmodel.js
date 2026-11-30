@@ -176,6 +176,17 @@ function buildCarModel(car) {
   const quarter = [[xB - 0.03, yt(xB) + 0.035], [xC - 0.14, yt(xC - 0.14) + 0.035], [xC + 0.08, wTop], [xB - 0.03, wTop]];
   void yWb;
   for (const s of [-1, 1]) for (const w of [door, quarter]) { B.add(sideWin(w, s, 0.006, 0.035), TRIM, 't'); B.add(sideWin(w, s, 0.012, 0), GLASS, 'g'); }
+  // ---- racing side skirts: run arch to arch at bumper height and flare width, so the kit reads as one piece
+  {
+    const k0 = -b + rA - 0.02, k1 = a - rA + 0.02, so = W2 + FL + 0.004, si = W2 - 0.04;
+    const sec = [[si, 0.17], [so - 0.02, 0.175], [so, 0.2], [so + 0.004, 0.42], [so - 0.01, 0.44], [si, 0.45]];
+    for (const s of [-1, 1]) {
+      const rings = [];
+      for (let x = k0; x <= k1 + 1e-6; x += (k1 - k0) / 16) { const r2 = sec.map(([z, y]) => [x, y, s * z]); rings.push(s > 0 ? r2 : r2.reverse()); }
+      B.add(loftGeo(rings), paint, 'p');
+      B.box(k1 - k0 - 0.02, 0.02, 0.03, (k0 + k1) / 2, 0.175, s * (so - 0.005), TRIM, 't');
+    }
+  }
   // ---- front: black lamp panel and slatted grille (nose leans forward)
   const tilt = -Math.atan(0.12), nose = y => L2 + (y - 0.5) * 0.12;
   B.box(0.02, 0.2, (wOf(L2) - 0.02) * 2, nose(0.6) + 0.012, 0.6, 0, TRIM, 't', 0, 0, tilt);
@@ -186,8 +197,7 @@ function buildCarModel(car) {
   // ---- sides: rub strips, sills, door shut lines, handles, repeaters, fuel flap
   const xs0 = -b + rA + 0.15, xs1 = a - rA - 0.15;
   for (const s of [-1, 1]) {
-    B.box(xs1 - xs0, 0.055, 0.022, (xs0 + xs1) / 2, 0.45, s * (W2 + 0.009), TRIM, 't');
-    B.box(xs1 - xs0, 0.06, 0.02, (xs0 + xs1) / 2, 0.3, s * (W2 + 0.006), TRIM, 't');
+    B.box(xs1 - xs0 + 0.24, 0.05, 0.022, (xs0 + xs1) / 2, 0.4, s * (W2 + FL + 0.012), TRIM, 't');
     B.box(0.012, yt(xws) - 0.32, 0.01, xws + 0.04, (yt(xws) + 0.32) / 2, s * (W2 + 0.004), TRIM, 't');
     B.box(0.012, yt(xB) - 0.32, 0.01, xB - 0.05, (yt(xB) + 0.32) / 2, s * (W2 + 0.004), TRIM, 't');
     B.box(0.13, 0.025, 0.022, xB - 0.22, 0.79, s * (W2 - 0.006), CHROME, 'c');
@@ -214,10 +224,10 @@ function buildCarModel(car) {
   // ---- detachable parts (each one draw call, pivot at its mounting point)
   const part = (build, px, py, pz) => { const gb = new GeoBuilder(); build(gb); const m = new THREE.Mesh(gb.build(px, py, pz), litMat); m.position.set(px, py, pz); return m; };
   out.parts.bumperF = part(gb => {
-    gb.add(CM.extrude(CM.densify([[L2 - 0.1, 0.17], [L2 + 0.045, 0.17], [L2 + 0.07, 0.24], [L2 + 0.06, 0.45], [L2 - 0.04, 0.48], [L2 - 0.1, 0.46]], 0.05), (W2 + 0.03) * 2, 0.035, 12, 3), paint, 'p');
+    gb.add(CM.extrude(CM.densify([[L2 - 0.1, 0.17], [L2 + 0.045, 0.17], [L2 + 0.07, 0.24], [L2 + 0.06, 0.45], [L2 - 0.04, 0.48], [L2 - 0.1, 0.46]], 0.05), (W2 + FL + 0.01) * 2, 0.035, 12, 3), paint, 'p');
     gb.box(0.12, 0.02, W2 * 1.9, L2 + 0.07, 0.165, 0, TRIM, 't');
     gb.box(0.02, 0.06, W2 * 0.9, L2 + 0.07, 0.27, 0, TRIM, 't');
-    gb.box(0.02, 0.055, (W2 + 0.01) * 2, L2 + 0.066, 0.43, 0, TRIM, 't');
+    gb.box(0.02, 0.05, (W2 + FL) * 2, L2 + 0.066, 0.4, 0, TRIM, 't');
     for (const s of [-1, 1]) {
       gb.box(0.02, 0.06, W2 * 0.3, L2 + 0.068, 0.27, s * W2 * 0.72, TRIM, 't');
       gb.box(0.02, 0.055, 0.14, L2 + 0.07, 0.34, s * W2 * 0.7, 0xfff1b8, 't');
@@ -226,8 +236,8 @@ function buildCarModel(car) {
     gb.box(0.01, 0.09, 0.44, L2 + 0.071, 0.345, 0, 0xf4f4f4, 't');
   }, L2, 0.32, 0);
   out.parts.bumperR = part(gb => {
-    gb.add(CM.extrude(CM.densify([[-L2 + 0.1, 0.2], [-L2 - 0.045, 0.2], [-L2 - 0.07, 0.27], [-L2 - 0.06, 0.46], [-L2 + 0.04, 0.49], [-L2 + 0.1, 0.47]], 0.05), (W2 + 0.02) * 2, 0.035, 12, 3), paint, 'p');
-    gb.box(0.02, 0.055, (W2 + 0.01) * 2, -L2 - 0.066, 0.43, 0, TRIM, 't');
+    gb.add(CM.extrude(CM.densify([[-L2 + 0.1, 0.2], [-L2 - 0.045, 0.2], [-L2 - 0.07, 0.27], [-L2 - 0.06, 0.46], [-L2 + 0.04, 0.49], [-L2 + 0.1, 0.47]], 0.05), (W2 + FL + 0.01) * 2, 0.035, 12, 3), paint, 'p');
+    gb.box(0.02, 0.05, (W2 + FL) * 2, -L2 - 0.066, 0.4, 0, TRIM, 't');
     gb.box(0.16, 0.04, W2 * 1.4, -L2 - 0.02, 0.2, 0, TRIM, 't');
     gb.box(0.01, 0.09, 0.44, -L2 - 0.071, 0.33, 0, 0xf4f4f4, 't');
     for (const s of [-1, 1]) gb.box(0.012, 0.03, 0.12, -L2 - 0.068, 0.33, s * W2 * 0.72, 0xc0262b, 't');
