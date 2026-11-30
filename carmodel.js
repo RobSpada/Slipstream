@@ -223,25 +223,40 @@ function buildCarModel(car) {
 
   // ---- detachable parts (each one draw call, pivot at its mounting point)
   const part = (build, px, py, pz) => { const gb = new GeoBuilder(); build(gb); const m = new THREE.Mesh(gb.build(px, py, pz), litMat); m.position.set(px, py, pz); return m; };
+  // wrap-around bumpers: a rounded profile swept along a path that runs across the nose/tail, curves round
+  // the corner and continues back along the side to meet the flare at the wheel arch
+  const bumperPath = front => {
+    const sx = front ? 1 : -1, W = W2 + FL + 0.012, Rc = 0.32, xF = L2 + 0.05, xEnd = (front ? a : b) + rA + 0.08, cx = xF - Rc;
+    const half = [];
+    for (let x = xEnd; x < cx - 0.01; x += 0.05) half.push([x, W, 0, 1]);
+    for (let k = 0; k <= 10; k++) { const t = k / 10 * Math.PI / 2; half.push([cx + Math.sin(t) * Rc, W - Rc + Math.cos(t) * Rc, Math.sin(t), Math.cos(t)]); }
+    for (let z = W - Rc - 0.07; z > 0.01; z -= 0.08) half.push([xF, z, 1, 0]);
+    const path = [...half, [xF, 0, 1, 0], ...half.slice().reverse().map(([x, z, nx, nz]) => [x, -z, nx, -nz])];
+    return path.map(([x, z, nx, nz]) => [sx * x, z, sx * nx, nz]);
+  };
+  const sweep = (path, prof) => loftGeo(path.map(([x, z, nx, nz]) => prof.map(([o, y]) => [x + nx * o, y, z + nz * o])));
+  const bumper = (front, gb) => {
+    const p = bumperPath(front), lo = front ? 0.17 : 0.19;
+    gb.add(sweep(p, [[-0.17, lo], [0, lo], [0.028, lo + 0.05], [0.034, 0.41], [0.004, 0.465], [-0.09, 0.49], [-0.17, 0.47]]), paint, 'p');
+    gb.add(sweep(p, [[0.026, 0.375], [0.046, 0.38], [0.046, 0.42], [0.03, 0.425]]), TRIM, 't');                          // rub strip
+    gb.add(sweep(p, [[-0.06, lo - 0.012], [0.06, lo - 0.008], [0.06, lo + 0.008], [-0.06, lo + 0.006]]), TRIM, 't');      // splitter / lip
+  };
+  const fx = L2 + 0.05;
   out.parts.bumperF = part(gb => {
-    gb.add(CM.extrude(CM.densify([[L2 - 0.1, 0.17], [L2 + 0.045, 0.17], [L2 + 0.07, 0.24], [L2 + 0.06, 0.45], [L2 - 0.04, 0.48], [L2 - 0.1, 0.46]], 0.05), (W2 + FL + 0.01) * 2, 0.035, 12, 3), paint, 'p');
-    gb.box(0.12, 0.02, W2 * 1.9, L2 + 0.07, 0.165, 0, TRIM, 't');
-    gb.box(0.02, 0.06, W2 * 0.9, L2 + 0.07, 0.27, 0, TRIM, 't');
-    gb.box(0.02, 0.05, (W2 + FL) * 2, L2 + 0.066, 0.4, 0, TRIM, 't');
+    bumper(true, gb);
+    gb.box(0.02, 0.06, W2 * 0.8, fx + 0.034, 0.27, 0, TRIM, 't');                                         // lower intake
     for (const s of [-1, 1]) {
-      gb.box(0.02, 0.06, W2 * 0.3, L2 + 0.068, 0.27, s * W2 * 0.72, TRIM, 't');
-      gb.box(0.02, 0.055, 0.14, L2 + 0.07, 0.34, s * W2 * 0.7, 0xfff1b8, 't');
-      gb.box(0.03, 0.04, 0.11, L2 + 0.05, 0.38, s * W2 * 0.93, 0xff8a1e, 't');
+      gb.box(0.02, 0.055, 0.13, fx + 0.035, 0.31, s * W2 * 0.58, 0xfff1b8, 't');                         // fog lamps
+      gb.box(0.02, 0.04, 0.1, fx + 0.03, 0.44, s * W2 * 0.7, 0xff8a1e, 't');                             // indicators
     }
-    gb.box(0.01, 0.09, 0.44, L2 + 0.071, 0.345, 0, 0xf4f4f4, 't');
+    gb.box(0.01, 0.08, 0.4, fx + 0.036, 0.315, 0, 0xf4f4f4, 't');                                         // plate
   }, L2, 0.32, 0);
   out.parts.bumperR = part(gb => {
-    gb.add(CM.extrude(CM.densify([[-L2 + 0.1, 0.2], [-L2 - 0.045, 0.2], [-L2 - 0.07, 0.27], [-L2 - 0.06, 0.46], [-L2 + 0.04, 0.49], [-L2 + 0.1, 0.47]], 0.05), (W2 + FL + 0.01) * 2, 0.035, 12, 3), paint, 'p');
-    gb.box(0.02, 0.05, (W2 + FL) * 2, -L2 - 0.066, 0.4, 0, TRIM, 't');
-    gb.box(0.16, 0.04, W2 * 1.4, -L2 - 0.02, 0.2, 0, TRIM, 't');
-    gb.box(0.01, 0.09, 0.44, -L2 - 0.071, 0.33, 0, 0xf4f4f4, 't');
-    for (const s of [-1, 1]) gb.box(0.012, 0.03, 0.12, -L2 - 0.068, 0.33, s * W2 * 0.72, 0xc0262b, 't');
-    for (const z of [-W2 * 0.62, -W2 * 0.46]) gb.add(new THREE.CylinderGeometry(0.032, 0.032, 0.16, 14), CHROME, 'c', CM.M(-L2 - 0.07, 0.23, z, 0, 0, Math.PI / 2));
+    bumper(false, gb);
+    gb.box(0.16, 0.04, W2 * 1.3, -L2 - 0.02, 0.19, 0, TRIM, 't');                                         // diffuser
+    gb.box(0.01, 0.08, 0.4, -fx - 0.036, 0.3, 0, 0xf4f4f4, 't');                                           // plate
+    for (const s of [-1, 1]) gb.box(0.012, 0.03, 0.12, -fx - 0.034, 0.3, s * W2 * 0.62, 0xc0262b, 't');  // reflectors
+    for (const z of [-W2 * 0.62, -W2 * 0.46]) gb.add(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 14), CHROME, 'c', CM.M(-fx - 0.02, 0.23, z, 0, 0, Math.PI / 2));
   }, -L2, 0.34, 0);
   // bonnet: a thin lofted panel sitting proud of the shell so its shut lines show
   const bx0 = xws + 0.03, bonRings = [];
