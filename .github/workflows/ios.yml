@@ -1,7 +1,11 @@
 name: iOS build
 
-# Builds the native (Godot) game into an unsigned .ipa on a GitHub-hosted Mac and publishes it on the
-# "ios-latest" release. Install it on an iPhone with Sideloadly (it signs the app with your Apple ID).
+# Builds the native (Godot) game on a GitHub-hosted Mac.
+#
+# With the App Store Connect secrets set (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) it signs the
+# app in the cloud (Xcode automatic signing via the API key, no Mac needed) and uploads it to TestFlight, so
+# the iPhone gets it through Apple's TestFlight app with automatic updates.
+# Without those secrets it still compiles an unsigned build, as a check that the project builds.
 on:
   push:
     branches: [main]
@@ -11,14 +15,31 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
 jobs:
   ios:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       GODOT_VERSION: "4.7.2"
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Decide build mode
+        id: mode
+        run: |
+          if [ -n "$TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"; echo "Mode: signed build + TestFlight upload"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"; echo "Mode: unsigned compile check (App Store Connect secrets not set)"
+          fi
 
       - name: Download Godot editor and export templates
         run: |
@@ -31,6 +52,18 @@ jobs:
           mkdir -p "$dest" && unzip -q tpl.tpz -d tpl && cp -R tpl/templates/* "$dest/"
           ls "$dest" | head
 
+      - name: Set team, build number and App Store export
+        run: |
+          set -e
+          cfg=native/export_presets.cfg
+          build=$((100 + GITHUB_RUN_NUMBER))
+          sed -i '' "s/^application\/version=.*/application\/version=\"$build\"/" $cfg
+          if [ "${{ steps.mode.outputs.signed }}" = "true" ]; then
+            sed -i '' "s/^application\/app_store_team_id=.*/application\/app_store_team_id=\"$TEAM_ID\"/" $cfg
+          fi
+          sed -i '' 's/^application\/export_method_release=.*/application\/export_method_release=0/' $cfg
+          grep -E "team_id|version|export_method" $cfg
+
       - name: Import assets and export the Xcode project
         run: |
           set -e
@@ -41,27 +74,42 @@ jobs:
           "$GD" --headless --export-release "iOS" ../build/ios/Slipstream.ipa 2>&1 | tail -40
           ls -la ../build/ios
 
-      - name: Compile (unsigned) and package .ipa
+      - name: Compile unsigned (check only)
+        if: steps.mode.outputs.signed != 'true'
         run: |
           set -e
           cd build/ios
           proj=$(ls -d *.xcodeproj | head -1); scheme="${proj%.xcodeproj}"
           xcodebuild -project "$proj" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -30
-          app=$(find dd/Build/Products -maxdepth 3 -name "*.app" | head -1)
-          rm -rf Payload && mkdir Payload && cp -R "$app" Payload/
-          zip -qry "$GITHUB_WORKSPACE/Slipstream.ipa" Payload
-          ls -la "$GITHUB_WORKSPACE/Slipstream.ipa"
+          echo "Unsigned build compiled. Add the App Store Connect secrets to get TestFlight builds." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Slipstream-ipa
-          path: Slipstream.ipa
-
-      - name: Publish to the ios-latest release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Archive, sign and upload to TestFlight
+        if: steps.mode.outputs.signed == 'true'
         run: |
-          gh release delete ios-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create ios-latest Slipstream.ipa --title "Slipstream for iPhone (latest build)" \
-            --notes "Unsigned build from ${GITHUB_SHA::7}. Install with Sideloadly using your Apple ID." --latest
+          set -e
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          cd build/ios
+          proj=$(ls -d *.xcodeproj | head -1); scheme="${proj%.xcodeproj}"
+          xcodebuild -project "$proj" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Slipstream.xcarchive" "${AUTH[@]}" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
+            PROVISIONING_PROFILE="" PROVISIONING_PROFILE_SPECIFIER="" archive | tail -40
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Slipstream.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -40
+          rm -f "$key"
+          echo "Uploaded build $((100 + GITHUB_RUN_NUMBER)) to App Store Connect. It appears in TestFlight once Apple finishes processing (usually 5-30 min)." >> "$GITHUB_STEP_SUMMARY"
