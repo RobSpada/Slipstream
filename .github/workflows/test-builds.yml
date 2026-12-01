@@ -51,6 +51,11 @@ jobs:
           ls -la build/web build/windows
           test -f build/web/index.html && test -f build/windows/Slipstream.exe
           (cd build/windows && zip -q ../../Slipstream-Windows.zip *)
+          v="${GITHUB_SHA::10}"
+          mv build/web/index.pck "build/web/index-$v.pck"
+          sed -i "s/__BUILD__/$v/g; s/\"index.pck\"/\"index-$v.pck\"/g; s/\"executable\":\"index\"/\"executable\":\"index\",\"mainPack\":\"index-$v.pck\"/" build/web/index.html
+          echo "$v" > build/web/version.txt
+          grep -o '"mainPack":"[^"]*"' build/web/index.html
           touch build/web/.nojekyll
 
       - name: Publish Windows build to the windows-latest release

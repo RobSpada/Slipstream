@@ -6,6 +6,17 @@ html,body{margin:0;padding:0;background:#111216;overflow:hidden;overscroll-behav
 #slip-box>#canvas{position:absolute!important;left:0!important;top:0!important;display:block;outline:none;touch-action:none;transform-origin:0 0}
 </style>
 <script>
+// Always run the newest build: a home-screen web app can hold on to an old copy of the page for a while.
+window.__SLIP_BUILD = "__BUILD__";
+(function () {
+	if (window.__SLIP_BUILD.indexOf("BUILD") >= 0) return;
+	fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(v => {
+		v = (v || "").trim();
+		if (v && v !== window.__SLIP_BUILD) location.replace(location.pathname + "?v=" + v);
+	}).catch(() => {});
+})();
+</script>
+<script>
 // Slipstream web shell: the game is landscape-only. The canvas fills whatever box it is given; when that box is
 // portrait (a phone held upright, or an app that stays portrait) the canvas is rotated 90deg so the game shows in
 // landscape, and pointer/touch coordinates are remapped so taps land where they look like they land.

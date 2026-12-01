@@ -601,7 +601,7 @@ func _draw(dt: float) -> void:
 	var w0 := 4.5
 	var want_x := 0.0; var want_y := 0.0
 	if P.idx >= 0 and P.fwd_speed > 2.0 and absf(T.lateral_at(P.idx, P.x, P.y)) < D.HW + 14.0:
-		var la := clampf(P.speed * 1.05, 12.0, 46.0)
+		var la := clampf(P.speed * 1.3, 16.0, 60.0)
 		var ax := 0.0; var ay := 0.0; var wsum := 0.0
 		for q in [[0.6, 0.3], [1.0, 0.4], [1.5, 0.3]]:
 			var j := (P.idx + int(la * q[0] / T.ds)) % T.N
@@ -609,8 +609,8 @@ func _draw(dt: float) -> void:
 		ax /= wsum; ay /= wsum
 		var halfH := Z * 0.4; var halfW := halfH * get_viewport().get_visible_rect().size.aspect()
 		var k := clampf((P.fwd_speed - 2.0) / 8.0, 0.0, 1.0)
-		want_x = clampf((ax - P.x) * 0.8, -halfW * 0.55, halfW * 0.55) * k
-		want_y = clampf((ay - P.y) * 0.8, -halfH * 0.5, halfH * 0.5) * k
+		want_x = clampf(ax - P.x, -halfW * 0.7, halfW * 0.7) * k
+		want_y = clampf(ay - P.y, -halfH * 0.8, halfH * 0.8) * k
 	var fo := minf(1.0, dt * 3.0)
 	look_x += (want_x - look_x) * fo; look_y += (want_y - look_y) * fo
 	var tx := P.ix + look_x + svx * (2.0 / w0); var ty := P.iy + look_y + svy * (2.0 / w0)

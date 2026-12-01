@@ -190,6 +190,7 @@ func _camtest(trk: String) -> void:
 	var R: Race = main.race; R.active = false
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
 	var s_all := 0.0; var s_corner := 0.0; var n_all := 0; var n_corner := 0; var behind := 0
+	var scr_sum := 0.0; var scr_n := 0; var scr_bad := 0; var worst := 0.0
 	for f in 60 * 70:
 		R._update(1.0 / 60.0); R._draw(1.0 / 60.0)
 		var P := R.player
@@ -202,4 +203,24 @@ func _camtest(trk: String) -> void:
 			var kmax := 0.0
 			for o in range(10, 30): kmax = maxf(kmax, absf(R.T.curv[(P.idx + o) % R.T.N]))
 			if kmax > 1.0 / 60.0: s_corner += d; n_corner += 1
+			if kmax > 1.0 / 45.0 and f > 1500 and not args.has("_snapped"):
+				args["_snapped"] = true
+				for k2 in 3: await get_tree().process_frame
+				await _snap("cam_corner")
+			# screen space: where is the car vs the screen centre, along the on-screen direction of travel?
+			var vs: Vector2 = R.get_viewport().get_visible_rect().size
+			var cp := R.camera.unproject_position(Vector3(P.x, 0.5, P.y)); var ap := R.camera.unproject_position(Vector3(R.T.lx[j], 0, R.T.ly[j]))
+			var dirs := (ap - cp).normalized()
+			# how much road is visible ahead of the car along that direction, as a fraction of the screen
+			var tmax := INF
+			if absf(dirs.x) > 1e-4: tmax = minf(tmax, ((vs.x if dirs.x > 0 else 0.0) - cp.x) / dirs.x)
+			if absf(dirs.y) > 1e-4: tmax = minf(tmax, ((vs.y if dirs.y > 0 else 0.0) - cp.y) / dirs.y)
+			var tback := INF
+			if absf(dirs.x) > 1e-4: tback = minf(tback, ((0.0 if dirs.x > 0 else vs.x) - cp.x) / -dirs.x)
+			if absf(dirs.y) > 1e-4: tback = minf(tback, ((0.0 if dirs.y > 0 else vs.y) - cp.y) / -dirs.y)
+			var frac := tmax / maxf(1.0, tmax + tback)
+			scr_sum += frac; scr_n += 1
+			if frac < 0.5: scr_bad += 1
+			worst = maxf(worst, 1.0 - frac)
+	print("SCREEN ahead_share avg=%.2f frames_more_behind_than_ahead=%d/%d worst_behind_share=%.2f" % [scr_sum / maxf(1, scr_n), scr_bad, scr_n, worst])
 	print("CAMERA_AHEAD all=%.1fm corners=%.1fm behind_frames=%d/%d laps=%d" % [s_all / maxf(1, n_all), s_corner / maxf(1, n_corner), behind, n_all, R.player.laps])
