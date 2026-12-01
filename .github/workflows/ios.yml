@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 75
     env:
       GODOT_VERSION: "4.7.2"
@@ -31,6 +31,12 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$x" ] && sudo xcode-select -s "$x"
+          xcodebuild -version
 
       - name: Decide build mode
         id: mode
@@ -43,7 +49,7 @@ jobs:
 
       - name: Download Godot editor and export templates
         run: |
-          set -e
+          set -eo pipefail
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
           curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
           unzip -q godot.zip
@@ -54,7 +60,7 @@ jobs:
 
       - name: Set team, build number and App Store export
         run: |
-          set -e
+          set -eo pipefail
           cfg=native/export_presets.cfg
           build=$((100 + GITHUB_RUN_NUMBER))
           sed -i '' "s/^application\/version=.*/application\/version=\"$build\"/" $cfg
@@ -66,7 +72,7 @@ jobs:
 
       - name: Import assets and export the Xcode project
         run: |
-          set -e
+          set -eo pipefail
           GD="$PWD/Godot.app/Contents/MacOS/Godot"
           mkdir -p build/ios
           cd native
@@ -77,7 +83,7 @@ jobs:
       - name: Compile unsigned (check only)
         if: steps.mode.outputs.signed != 'true'
         run: |
-          set -e
+          set -eo pipefail
           cd build/ios
           proj=$(ls -d *.xcodeproj | head -1); scheme="${proj%.xcodeproj}"
           xcodebuild -project "$proj" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
@@ -87,7 +93,7 @@ jobs:
       - name: Archive, sign and upload to TestFlight
         if: steps.mode.outputs.signed == 'true'
         run: |
-          set -e
+          set -eo pipefail
           key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$key"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
