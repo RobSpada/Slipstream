@@ -56,14 +56,14 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 1.1; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = W.exp * 0.95; env.tonemap_white = 6.0
-	env.glow_enabled = true; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
+	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0]; env.adjustment_contrast = W.grade[1]
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
 	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.85; sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
-	sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 1.2
+	sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
 	var dir: Vector3 = W.dir
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
@@ -292,7 +292,7 @@ func _build_track() -> void:
 			add_child(cone); cone.global_position = lamp
 			cone.global_basis = Basis(Quaternion(Vector3.DOWN, dirv.normalized()))
 			sprite(tx_("glow"), Color(1, 0.92, 0.75, 1.0) * (1.6 * W.flood), Vector2(9, 9), lamp, true, self)
-		for k in 2:
+		for k in (0 if Q.low else 2):
 			var ol := OmniLight3D.new(); ol.light_color = Color.html("ffe2b8"); ol.light_energy = 2.4 * W.flood; ol.omni_range = 52; ol.omni_attenuation = 1.3; add_child(ol); flood_lights.append(ol)
 		if W.wet:
 			for k in 4:
@@ -435,10 +435,10 @@ func _dyn_res(dt: float) -> void:
 	if perf_t < 0.5: return
 	var avg := perf_t / perf_n; var vp := get_viewport(); var s := vp.scaling_3d_scale
 	var target := 1.0 / maxf(1.0, float(Engine.max_fps if Engine.max_fps > 0 else 60))
-	if avg > 0.0185 and s > 0.6: vp.scaling_3d_scale = maxf(0.6, s - 0.1); good = 0
+	if avg > 0.0185 and s > Q.res_lo: vp.scaling_3d_scale = maxf(Q.res_lo, s - 0.1); good = 0
 	elif avg < 0.0168:
 		good += 0.5
-		if good >= 4 and s < 1.0: vp.scaling_3d_scale = minf(1.0, s + 0.05); good = 0
+		if good >= 4 and s < Q.res_hi: vp.scaling_3d_scale = minf(Q.res_hi, s + 0.05); good = 0
 	perf_t = 0; perf_n = 0
 
 func _update(dt: float) -> void:
@@ -563,7 +563,7 @@ func _draw(dt: float) -> void:
 	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
 	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
-	sun.directional_shadow_max_distance = Z * 1.8
+	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)
 	if flood_lights.size():
 		var near := towers.duplicate()
 		near.sort_custom(func(a, b): return Vector2(a[0] - cx, a[1] - cy).length_squared() < Vector2(b[0] - cx, b[1] - cy).length_squared())

@@ -14,6 +14,58 @@ var screen := ""
 var panel: PanelContainer; var body: VBoxContainer
 var main_ref
 
+# ---------------- touch drag scrolling ----------------
+# Lists scroll by dragging anywhere on them, buttons included: a press only becomes a tap if the finger hasn't moved;
+# once it moves past a few pixels the list scrolls (with momentum) and the button press is cancelled.
+var _ds: ScrollContainer = null; var _d0 := Vector2(); var _dv0 := 0.0; var _dragging := false
+var _fling: ScrollContainer = null; var _fv := 0.0; var _last_y := 0.0; var _last_t := 0
+
+func _scroll_at(p: Vector2) -> ScrollContainer:
+	if not visible or not is_visible_in_tree(): return null
+	for n in find_children("*", "ScrollContainer", true, false):
+		var sc := n as ScrollContainer
+		if sc.is_visible_in_tree() and sc.get_global_rect().has_point(p) and sc.get_v_scroll_bar().max_value > sc.size.y + 1.0: return sc
+	return null
+
+func _input(e: InputEvent) -> void:
+	var pressed := false; var released := false; var moved := false; var pos := Vector2()
+	if e is InputEventScreenTouch and (e as InputEventScreenTouch).index == 0:
+		pos = (e as InputEventScreenTouch).position; pressed = e.pressed; released = not e.pressed
+	elif e is InputEventScreenDrag and (e as InputEventScreenDrag).index == 0:
+		pos = (e as InputEventScreenDrag).position; moved = true
+	elif e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not DisplayServer.is_touchscreen_available():
+		pos = (e as InputEventMouseButton).position; pressed = e.pressed; released = not e.pressed
+	elif e is InputEventMouseMotion and _ds != null and not DisplayServer.is_touchscreen_available():
+		pos = (e as InputEventMouseMotion).position; moved = true
+	else:
+		return
+	if pressed:
+		_fling = null; _fv = 0.0
+		_ds = _scroll_at(pos); _d0 = pos; _dragging = false
+		if _ds: _dv0 = _ds.scroll_vertical; _last_y = pos.y; _last_t = Time.get_ticks_msec()
+	elif moved and _ds:
+		var dy := pos.y - _d0.y
+		if not _dragging and absf(dy) > 10.0:
+			_dragging = true; _d0 = pos; _dv0 = _ds.scroll_vertical
+			_ds.propagate_notification(NOTIFICATION_SCROLL_BEGIN)
+		if _dragging:
+			_ds.scroll_vertical = int(round(_dv0 - (pos.y - _d0.y)))
+			var t := Time.get_ticks_msec(); var dt := maxf(1.0, float(t - _last_t)) / 1000.0
+			_fv = lerpf(_fv, -(pos.y - _last_y) / dt, 0.5); _last_y = pos.y; _last_t = t
+			get_viewport().set_input_as_handled()
+	elif released and _ds:
+		if _dragging:
+			get_viewport().set_input_as_handled()
+			if Time.get_ticks_msec() - _last_t < 80: _fling = _ds
+			else: _fv = 0.0
+		_ds = null; _dragging = false
+
+func _process(dt: float) -> void:
+	if _fling == null: return
+	if not is_instance_valid(_fling) or absf(_fv) < 20.0: _fling = null; return
+	_fling.scroll_vertical = int(round(_fling.scroll_vertical + _fv * dt))
+	_fv *= pow(0.04, dt)
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var base: Font = load("res://fonts/Saira.ttf"); var it: Font = load("res://fonts/Saira-Italic.ttf")

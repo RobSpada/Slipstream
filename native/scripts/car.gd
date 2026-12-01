@@ -335,7 +335,8 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
 		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
-		var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
+		if not (Q.low and not is_player):
+			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
 		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })
 	_push_dents()
 	for k in part_nodes:

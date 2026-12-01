@@ -95,6 +95,9 @@ func _race(spec: String) -> void:
 	var fr_ms := (Time.get_ticks_usec() - tr) / 1000.0 / 30
 	var dm := []
 	for c in R.cars: dm.append("%.2f" % c.dmg.zone.f)
+	print("PERF draws=%d objs=%d proc=%.2fms phys=%.2fms nodes=%d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	print("RACE %s sim=%.2fms/frame frame=%.1fms laps=%d pos=%d debris=%d zoneF=%s verts=%d" % [spec, sim_ms, fr_ms, R.player.laps, R.order().find(R.player) + 1, R.fx.debris_list.size(), ",".join(dm),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	await _snap("race_%s_%s_%s" % [trk, tod, wx])

@@ -7,6 +7,7 @@ var race: Race; var hud_layer: CanvasLayer; var hud
 
 func _ready() -> void:
 	Engine.max_fps = 60
+	Q.apply(get_viewport())
 	Sound.set_muted(Save.S.muted); Haptics.on = Save.S.get("haptics", true)
 	showroom = preload("res://scripts/showroom.gd").new(); add_child(showroom)
 	ui_layer = CanvasLayer.new(); add_child(ui_layer)

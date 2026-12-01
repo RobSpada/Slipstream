@@ -56,7 +56,7 @@ func _psys(n: int, sh: Shader, tex: Texture2D, params: Dictionary) -> PSys:
 	return s
 
 func _make_rain(C: Dictionary) -> void:
-	var n := 6500
+	var n := 2600 if Q.low else 6500
 	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
 	for k in n:
 		var sd := Vector3(randf(), randf(), randf()); var w := randf(); var base := verts.size()
@@ -163,7 +163,7 @@ func debris(node: Node3D, car: Car, power: float, is_wheel: bool) -> void:
 	if is_wheel: av += Vector3.UP.cross(Vector3(v.x, 0, v.z)) / car.r
 	rb.angular_velocity = av
 	debris_list.append(rb)
-	if debris_list.size() > 40:
+	if debris_list.size() > (16 if Q.low else 40):
 		var old: RigidBody3D = debris_list.pop_front(); old.queue_free()
 
 func _aabb(n: Node3D) -> AABB:
