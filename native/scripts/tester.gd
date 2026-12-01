@@ -14,6 +14,7 @@ func _ready() -> void:
 	elif args.has("race"): await _race(args.race)
 	elif args.has("live"): await _live(args.live)
 	elif args.has("overview"): await _overview(args.overview)
+	elif args.has("camtest"): await _camtest(args.camtest)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -132,7 +133,15 @@ func _live(spec: String) -> void:
 	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
-	await get_tree().create_timer(secs).timeout
+	var ahead_sum := 0.0; var ahead_n := 0; var t_end := Time.get_ticks_msec() + int(secs * 1000)
+	while Time.get_ticks_msec() < t_end:
+		await get_tree().process_frame
+		var P := R.player
+		if P.speed > 15 and R.time > 3:
+			var j := (P.idx + int(30.0 / R.T.ds)) % R.T.N
+			var fwd := Vector2(R.T.lx[j] - P.x, R.T.ly[j] - P.y).normalized()
+			ahead_sum += Vector2(R.cx - P.x, R.cy - P.y).dot(fwd); ahead_n += 1
+	print("CAMERA_AHEAD avg_m=%.1f samples=%d (positive = camera centre is ahead of the car, towards the road 30 m on)" % [ahead_sum / maxf(1, ahead_n), ahead_n])
 	var cnt := {}
 	for n in R.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
@@ -172,3 +181,25 @@ func _overview(trk: String) -> void:
 	var mk := 0.0
 	for v in R.T.curv: mk = maxf(mk, absf(v))
 	print("TIGHT ", trk, " n=", tight.size(), " minR=", 1.0 / mk)
+
+func _camtest(trk: String) -> void:
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
+	var s_all := 0.0; var s_corner := 0.0; var n_all := 0; var n_corner := 0; var behind := 0
+	for f in 60 * 70:
+		R._update(1.0 / 60.0); R._draw(1.0 / 60.0)
+		var P := R.player
+		if P.speed > 15 and R.time > 3:
+			var j := (P.idx + int(30.0 / R.T.ds)) % R.T.N
+			var fwd := Vector2(R.T.lx[j] - P.x, R.T.ly[j] - P.y).normalized()
+			var d := Vector2(R.cx - P.x, R.cy - P.y).dot(fwd)
+			s_all += d; n_all += 1
+			if d < 0: behind += 1
+			var kmax := 0.0
+			for o in range(10, 30): kmax = maxf(kmax, absf(R.T.curv[(P.idx + o) % R.T.N]))
+			if kmax > 1.0 / 60.0: s_corner += d; n_corner += 1
+	print("CAMERA_AHEAD all=%.1fm corners=%.1fm behind_frames=%d/%d laps=%d" % [s_all / maxf(1, n_all), s_corner / maxf(1, n_corner), behind, n_all, R.player.laps])

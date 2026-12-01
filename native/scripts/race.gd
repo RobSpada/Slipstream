@@ -595,26 +595,26 @@ func _draw(dt: float) -> void:
 	var Z: float = [40.0, 50.0, 64.0][zoom]
 	var fv := 1.0 - exp(-dt * 2.2)
 	svx += (P.vx - svx) * fv; svy += (P.vy - svy) * fv
-	var tx := P.ix + svx * 0.32; var ty := P.iy + svy * 0.32
-	# look-ahead: frame the road the car is about to drive, so the camera swings into upcoming corners.
-	# Sample the racing line ahead (about one second out at speed) and lean the view towards it.
-	var lat_off := absf(T.lateral_at(P.idx, P.x, P.y))
-	if P.idx >= 0 and P.fwd_speed > 2.0 and lat_off < D.HW + 14.0:
-		var la := clampf(P.speed * 1.0, 10.0, 42.0)
+	# Look-ahead framing: aim at the road the car is about to drive (about a second out along the racing line),
+	# so the view swings INTO the coming corner. The offset is kept relative to the car (never lags behind it),
+	# and the follow spring's own lag is cancelled with a velocity lead of 2/w0 seconds.
+	var w0 := 4.5
+	var want_x := 0.0; var want_y := 0.0
+	if P.idx >= 0 and P.fwd_speed > 2.0 and absf(T.lateral_at(P.idx, P.x, P.y)) < D.HW + 14.0:
+		var la := clampf(P.speed * 1.05, 12.0, 46.0)
 		var ax := 0.0; var ay := 0.0; var wsum := 0.0
-		for q in [[0.5, 0.25], [1.0, 0.4], [1.6, 0.35]]:
+		for q in [[0.6, 0.3], [1.0, 0.4], [1.5, 0.3]]:
 			var j := (P.idx + int(la * q[0] / T.ds)) % T.N
 			ax += T.lx[j] * q[1]; ay += T.ly[j] * q[1]; wsum += q[1]
 		ax /= wsum; ay /= wsum
-		var halfH := Z * 0.4; var halfW := halfH * (get_viewport().get_visible_rect().size.aspect())
-		var ox := clampf((ax - P.ix) * 0.75, -halfW * 0.5, halfW * 0.5)
-		var oy := clampf((ay - P.iy) * 0.75, -halfH * 0.45, halfH * 0.45)
+		var halfH := Z * 0.4; var halfW := halfH * get_viewport().get_visible_rect().size.aspect()
 		var k := clampf((P.fwd_speed - 2.0) / 8.0, 0.0, 1.0)
-		look_x += ((P.ix + ox) - look_x) * minf(1.0, dt * 2.5); look_y += ((P.iy + oy) - look_y) * minf(1.0, dt * 2.5)
-		tx = lerpf(tx, look_x, k); ty = lerpf(ty, look_y, k)
-	else:
-		look_x = tx; look_y = ty
-	var w0 := 4.5; var e := exp(-w0 * dt)
+		want_x = clampf((ax - P.x) * 0.8, -halfW * 0.55, halfW * 0.55) * k
+		want_y = clampf((ay - P.y) * 0.8, -halfH * 0.5, halfH * 0.5) * k
+	var fo := minf(1.0, dt * 3.0)
+	look_x += (want_x - look_x) * fo; look_y += (want_y - look_y) * fo
+	var tx := P.ix + look_x + svx * (2.0 / w0); var ty := P.iy + look_y + svy * (2.0 / w0)
+	var e := exp(-w0 * dt)
 	var ex := cx - tx; var ey := cy - ty
 	var nx := (ex + (cvx + w0 * ex) * dt) * e; var ny := (ey + (cvy + w0 * ey) * dt) * e
 	cvx = (cvx - w0 * (cvx + w0 * ex) * dt) * e; cvy = (cvy - w0 * (cvy + w0 * ey) * dt) * e
