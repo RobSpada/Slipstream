@@ -406,7 +406,11 @@ func render(alpha: float) -> void:
 				rf.global_position = Vector3(ix + cs * lxx - sn * lzz, 0.04, iy + sn * lxx + cs * lzz + ln * 0.42)
 				rf.modulate.a = rf.get_meta("k") * (1.6 if (tail and braking) else 1.0)
 	if spot.size() > 0:
-		for i in 2: spot[i].light_energy = spot_i * (1.0 if (P["lightFL" if i == 0 else "lightFR"] >= 0.5 and on) else 0.0)
+		if spot.size() == 1:
+			var lit := (0.5 if P["lightFL"] >= 0.5 else 0.0) + (0.5 if P["lightFR"] >= 0.5 else 0.0)
+			spot[0].light_energy = spot_i * 1.6 * lit * (1.0 if on else 0.0)
+		else:
+			for i in 2: spot[i].light_energy = spot_i * (1.0 if (P["lightFL" if i == 0 else "lightFR"] >= 0.5 and on) else 0.0)
 	body.rotation = Vector3(tilt.x - clampf(ayL, -14, 14) * 0.005, 0, tilt.y + clampf(axL, -14, 14) * 0.0035)
 	body.position.y = -tilt.z
 	for i in 4:

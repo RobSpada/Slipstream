@@ -386,8 +386,8 @@ func _build_cars() -> void:
 		if car.is_player:
 			player = car
 			if W.lights:
-				for s: float in [-1.0, 1.0]:
-					var sp := SpotLight3D.new(); sp.light_color = Color.html("fff0d8"); sp.spot_range = 60; sp.spot_angle = 26; sp.spot_attenuation = 1.2
+				for s: float in ([0.0] if Q.low else [-1.0, 1.0]):
+					var sp := SpotLight3D.new(); sp.light_color = Color.html("fff0d8"); sp.spot_range = 60; sp.spot_angle = 32 if Q.low else 26; sp.spot_attenuation = 1.2
 					sp.position = Vector3(car.L2 + 0.1, 0.8, s * car.W2 * 0.62); sp.rotation = Vector3(-0.04, -PI / 2 - s * 0.035, 0)
 					car.root.add_child(sp); car.spot.append(sp)
 				car.spot_i = (3.0 if W.night else 1.6) * W.dark * (1.0 if W.night else 1.6)
