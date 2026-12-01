@@ -1,0 +1,82 @@
+name: Test builds (web + Windows)
+
+# Playable test builds that need no Apple account:
+#  - Web: uploaded as the "Slipstream-Web" artifact and deployed to GitHub Pages
+#    (Pages needs Settings -> Pages -> Source: "GitHub Actions" turned on once)
+#  - Windows: Slipstream-Windows.zip on the "windows-latest" release
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/test-builds.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: test-builds
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: "4.7.2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot and export templates
+        run: |
+          set -eo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot && chmod +x godot
+          curl -fsSL -o tpl.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q tpl.tpz -d tpl && cp -R tpl/templates/* "$dest/"
+
+      - name: Export web and Windows
+        run: |
+          set -eo pipefail
+          GD="$PWD/godot"
+          mkdir -p build/web build/windows
+          cd native
+          "$GD" --headless --import 2>&1 | tail -5
+          "$GD" --headless --export-release "Web" ../build/web/index.html 2>&1 | tail -20
+          "$GD" --headless --export-release "Windows" ../build/windows/Slipstream.exe 2>&1 | tail -20
+          cd ..
+          ls -la build/web build/windows
+          test -f build/web/index.html && test -f build/windows/Slipstream.exe
+          (cd build/windows && zip -q ../../Slipstream-Windows.zip *)
+          touch build/web/.nojekyll
+
+      - name: Publish Windows build to the windows-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create windows-latest Slipstream-Windows.zip --title "Slipstream for Windows (test build)" \
+            --notes "Test build from ${GITHUB_SHA::7}. Unzip and run Slipstream.exe. Keyboard: arrows/WASD to drive, Esc to pause." --prerelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Slipstream-Web
+          path: build/web
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
