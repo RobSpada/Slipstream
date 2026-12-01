@@ -14,58 +14,6 @@ var screen := ""
 var panel: PanelContainer; var body: VBoxContainer
 var main_ref
 
-# ---------------- touch drag scrolling ----------------
-# Lists scroll by dragging anywhere on them, buttons included: a press only becomes a tap if the finger hasn't moved;
-# once it moves past a few pixels the list scrolls (with momentum) and the button press is cancelled.
-var _ds: ScrollContainer = null; var _d0 := Vector2(); var _dv0 := 0.0; var _dragging := false
-var _fling: ScrollContainer = null; var _fv := 0.0; var _last_y := 0.0; var _last_t := 0
-
-func _scroll_at(p: Vector2) -> ScrollContainer:
-	if not visible or not is_visible_in_tree(): return null
-	for n in find_children("*", "ScrollContainer", true, false):
-		var sc := n as ScrollContainer
-		if sc.is_visible_in_tree() and sc.get_global_rect().has_point(p) and sc.get_v_scroll_bar().max_value > sc.size.y + 1.0: return sc
-	return null
-
-func _input(e: InputEvent) -> void:
-	var pressed := false; var released := false; var moved := false; var pos := Vector2()
-	if e is InputEventScreenTouch and (e as InputEventScreenTouch).index == 0:
-		pos = (e as InputEventScreenTouch).position; pressed = e.pressed; released = not e.pressed
-	elif e is InputEventScreenDrag and (e as InputEventScreenDrag).index == 0:
-		pos = (e as InputEventScreenDrag).position; moved = true
-	elif e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not DisplayServer.is_touchscreen_available():
-		pos = (e as InputEventMouseButton).position; pressed = e.pressed; released = not e.pressed
-	elif e is InputEventMouseMotion and _ds != null and not DisplayServer.is_touchscreen_available():
-		pos = (e as InputEventMouseMotion).position; moved = true
-	else:
-		return
-	if pressed:
-		_fling = null; _fv = 0.0
-		_ds = _scroll_at(pos); _d0 = pos; _dragging = false
-		if _ds: _dv0 = _ds.scroll_vertical; _last_y = pos.y; _last_t = Time.get_ticks_msec()
-	elif moved and _ds:
-		var dy := pos.y - _d0.y
-		if not _dragging and absf(dy) > 10.0:
-			_dragging = true; _d0 = pos; _dv0 = _ds.scroll_vertical
-			_ds.propagate_notification(NOTIFICATION_SCROLL_BEGIN)
-		if _dragging:
-			_ds.scroll_vertical = int(round(_dv0 - (pos.y - _d0.y)))
-			var t := Time.get_ticks_msec(); var dt := maxf(1.0, float(t - _last_t)) / 1000.0
-			_fv = lerpf(_fv, -(pos.y - _last_y) / dt, 0.5); _last_y = pos.y; _last_t = t
-			get_viewport().set_input_as_handled()
-	elif released and _ds:
-		if _dragging:
-			get_viewport().set_input_as_handled()
-			if Time.get_ticks_msec() - _last_t < 80: _fling = _ds
-			else: _fv = 0.0
-		_ds = null; _dragging = false
-
-func _process(dt: float) -> void:
-	if _fling == null: return
-	if not is_instance_valid(_fling) or absf(_fv) < 20.0: _fling = null; return
-	_fling.scroll_vertical = int(round(_fling.scroll_vertical + _fv * dt))
-	_fv *= pow(0.04, dt)
-
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var base: Font = load("res://fonts/Saira.ttf"); var it: Font = load("res://fonts/Saira-Italic.ttf")
@@ -132,9 +80,19 @@ func meter(name: String, v: float, col := MAG, pct := "") -> Control:
 	if pct != "": h.add_child(lbl(pct, 14, MUTED))
 	return h
 
+# ---------------- paged panel ----------------
+# Menus never scroll: after a screen is built its content is measured and split into pages that fit the panel,
+# with Back / Next underneath. Headings stay with what follows them; the screen's main action is pinned below the
+# pages so it is always on screen.
+var pinbox: VBoxContainer; var nav: HBoxContainer; var nav_lbl: Label; var nav_prev: Button; var nav_next: Button
+var pages: Array = []; var page_i := 0; var _layout_id := 0; var _last_screen := ""
+var page_of := {}
+
 func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	clear_screen()
 	if main_ref: main_ref.showroom.menu_side = true
+	if screen != _last_screen: page_of[screen] = 0
+	_last_screen = screen; _layout_id += 1
 	var root := MarginContainer.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 18)
 	add_child(root)
@@ -144,16 +102,63 @@ func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	if back != "":
 		var bb := btn("‹", func(): go(back), "", false, 30); bb.custom_minimum_size = Vector2(56, 56); top.add_child(bb)
 	top.add_child(lbl(title, 34, INK, fi))
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(sp)
+	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; left.add_child(sp); sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var cash := lbl(D.money(Save.S.money), 24, INK, fi); left.add_child(cash)
 	panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(560, 0); panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; row.add_child(panel)
-	var sc := ScrollContainer.new(); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; panel.add_child(sc)
-	body = VBoxContainer.new(); body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; body.add_theme_constant_override("separation", 10); sc.add_child(body)
-	var cash := lbl(D.money(Save.S.money), 22, INK, fi); cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	body.add_child(cash)
+	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10); panel.add_child(pv)
+	body = VBoxContainer.new(); body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10); body.clip_contents = true; pv.add_child(body)
+	pinbox = VBoxContainer.new(); pinbox.add_theme_constant_override("separation", 8); pv.add_child(pinbox)
+	nav = hbox(10); nav.visible = false; pv.add_child(nav)
+	nav_prev = btn("‹  Back", func(): _show_page(page_i - 1), "", false, 17); nav_prev.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_prev)
+	nav_lbl = lbl("", 15, MUTED, fb); nav_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; nav_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; nav.add_child(nav_lbl)
+	nav_next = btn("Next  ›", func(): _show_page(page_i + 1), "dark", false, 17); nav_next.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_next)
+	body.modulate.a = 0.0; pinbox.modulate.a = 0.0
+	_paginate.call_deferred(_layout_id)
 	return body
 
+func pin(n: Control) -> Control:
+	n.set_meta("pin", true); return n
+
+func _paginate(id: int) -> void:
+	for k in 3: await get_tree().process_frame
+	if id != _layout_id or not is_instance_valid(body): return
+	for c in body.get_children():
+		if c.has_meta("pin"): c.reparent(pinbox)
+	await get_tree().process_frame
+	if id != _layout_id or not is_instance_valid(body): return
+	var sb := panel.get_theme_stylebox("panel")
+	var avail := size.y - 36.0 - (sb.get_minimum_size().y if sb else 0.0) - 20.0
+	if pinbox.get_child_count() > 0: avail -= pinbox.get_combined_minimum_size().y + 10.0
+	var items := body.get_children()
+	var total := 0.0
+	for c in items: total += (c as Control).get_combined_minimum_size().y + 10.0
+	if total > avail: avail -= 60.0   # room for the Back / Next bar
+	pages = []; var cur: Array = []; var h := 0.0
+	for c in items:
+		var ch := (c as Control).get_combined_minimum_size().y
+		if cur.size() > 0 and h + ch > avail:
+			var carry: Array = []
+			while cur.size() > 1 and (cur[cur.size() - 1] as Node).has_meta("hdr"): carry.push_front(cur.pop_back())
+			pages.append(cur); cur = carry; h = 0.0
+			for k in carry: h += (k as Control).get_combined_minimum_size().y + 10.0
+		cur.append(c); h += ch + 10.0
+	if cur.size() > 0: pages.append(cur)
+	if pages.is_empty(): pages = [[]]
+	_show_page(clampi(page_of.get(screen, 0), 0, pages.size() - 1))
+	body.modulate.a = 1.0; pinbox.modulate.a = 1.0
+
+func _show_page(i: int) -> void:
+	if pages.is_empty(): return
+	page_i = clampi(i, 0, pages.size() - 1); page_of[screen] = page_i
+	for k in pages.size():
+		for c in pages[k]: (c as Control).visible = k == page_i
+	nav.visible = pages.size() > 1
+	nav_lbl.text = "%d / %d" % [page_i + 1, pages.size()]
+	nav_prev.disabled = page_i == 0; nav_next.disabled = page_i >= pages.size() - 1
+
 func h4(t: String) -> void:
-	var l := lbl(t.to_upper(), 13, MUTED, fb); body.add_child(l)
+	var l := lbl(t.to_upper(), 13, MUTED, fb); l.set_meta("hdr", true); body.add_child(l)
 
 func go(where: String) -> void:
 	call(where)
@@ -320,9 +325,9 @@ func champ(ti: int) -> void:
 		body.add_child(btn("Abandon it and start this one", func():
 			Save.S.champ = null; Save.save(); champ(ti)))
 	else:
-		body.add_child(big("Race round %d" % (ch.round + 1) if in_this else "Start championship", func():
+		body.add_child(pin(big("Race round %d" % (ch.round + 1) if in_this else "Start championship", func():
 			if not in_this: new_champ(ti)
-			race_champ(), true, not Save.driveable(Save.S.cars[id].dmg)))
+			race_champ(), true, not Save.driveable(Save.S.cars[id].dmg))))
 
 func race_champ() -> void:
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var rd: Dictionary = t.rounds[ch.round]; var c: Dictionary = Save.S.cars[Save.S.current]
@@ -391,7 +396,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		if f.unlock: body.add_child(lbl("New series unlocked: " + D.TIERS[Save.S.unlocked].name, 16, Color("16a36a"), fb))
 		elif f.place > 3: body.add_child(lbl("Finish top 3 to unlock the next series.", 15, MUTED))
 		standings(f.ch)
-	var act := hbox(10); body.add_child(act)
+	var act := hbox(10); body.add_child(pin(act))
 	if info.mode == "career":
 		var nb := big("Next round" if Save.S.champ != null else "Career", func():
 			if Save.S.champ != null: champ(Save.S.champ.tier)
@@ -428,7 +433,7 @@ func quick() -> void:
 	h4("Weather"); chips(wxs, q.wx, func(v):
 		q.wx = v; quick())
 	body.add_child(lbl("You drive your %s in fresh condition. 8 AI rivals. Damage doesn't carry over." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
-	body.add_child(big("Race", func():
+	body.add_child(pin(big("Race", func():
 		var t: Dictionary = D.TIERS[q.lvl]; var c: Dictionary = Save.S.cars[Save.S.current]
 		var up := { "engine": t.aiUp, "tyres": t.aiUp, "brakes": t.aiUp, "aero": t.aiUp, "chassis": t.aiUp }
 		var names := D.DRIVERS.duplicate(); names.shuffle(); var cols := D.AI_COLORS.duplicate(); cols.shuffle()
@@ -436,4 +441,4 @@ func quick() -> void:
 		for k in 8: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
 		grid.insert(4, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null })
 		start_race.emit({ "mode": "quick", "trackId": q.track, "laps": q.laps, "grid": grid,
-			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm }), true))
+			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm }), true)))

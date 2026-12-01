@@ -178,8 +178,11 @@ func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Stri
 	if spd > 3: spin_t = maxf(spin_t, minf(1.0, spd * 0.06))
 	var lp := to_local(wx, wy); var lx := lp.x; var ly := lp.y
 	var dl := dir_local(fdx, fdy)
-	var sev: float = maxf(0.0, spd - 0.6) / dur
-	var amt := 0.0095 * pow(sev, 1.5)
+	# Gentler damage: contacts under ~2 m/s (7 km/h) only scuff the paint, and each hit does ~40% of the old damage.
+	if spd < 2.0:
+		scuff(wx, wy, clampf(spd * 0.15, 0.05, 0.3)); return
+	var sev: float = maxf(0.0, spd - 2.0) / dur
+	var amt := 0.0042 * pow(sev, 1.5)
 	var d := dmg; var P: Dictionary = d.parts
 	var wf: float = maxf(0.0, lx / L2); var wr: float = maxf(0.0, -lx / L2); var wrt: float = maxf(0.0, ly / W2); var wl: float = maxf(0.0, -ly / W2)
 	var sw := wf + wr + wrt + wl
@@ -229,7 +232,7 @@ func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Stri
 		elif absf(Dw.toe) > 0.03 and hit > 0.03:
 			events.append({ "msg": "Suspension bent — car pulling", "lvl": 1, "once": "toe%d" % i })
 	# body: one GPU dent per impact
-	var depth: float = minf(amt * 1.05 + 0.008, 0.24); var rad: float = 0.32 + minf(amt * 1.7, 0.8)
+	var depth: float = minf(amt * 1.3 + 0.008, 0.24); var rad: float = 0.32 + minf(amt * 1.7, 0.8)
 	var dn := dl.normalized() if dl.length() > 0 else Vector2(1, 0)
 	add_dent(lx, ly, depth, rad, dn.x, dn.y, clampf(0.3 + amt * 4.0, 0, 1))
 	if Fx.i:
@@ -306,7 +309,13 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	mat_body = mk.call(Vector3.ZERO, 0.7)
 	var bm := MeshInstance3D.new(); bm.mesh = model.body; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
 	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
-	var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
+	if Q.low:
+		# browser build: no shadow maps, a soft contact shadow quad under the car instead
+		var blob := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(L2 * 2.35, W2 * 2.5); blob.mesh = qm
+		blob.material_override = _blob_mat(); blob.rotation.x = -PI / 2; blob.position.y = 0.04
+		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(blob)
+	else:
+		var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
 	var dsh: Shader = preload("res://shaders/decal.gdshader")
 	for e in [[model.decal, num_tex], [model.banner, banner_tex]]:
 		var m := ShaderMaterial.new(); m.shader = dsh; m.set_shader_parameter("tex", e[1]); m.set_shader_parameter("half_w", W2); mats.append(m)
@@ -495,6 +504,17 @@ static func car_collide(A: Car, B: Car) -> void:
 	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
 	var sp := -vn
 	if sp > 1.0:
-		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.82, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.82, "car")
+		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.72, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.72, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
+
+static var _blob: StandardMaterial3D
+static func _blob_mat() -> StandardMaterial3D:
+	if _blob: return _blob
+	var g := Gradient.new(); g.set_color(0, Color(0, 0, 0, 0.62)); g.set_color(1, Color(0, 0, 0, 0)); g.add_point(0.55, Color(0, 0, 0, 0.45))
+	var gt := GradientTexture2D.new(); gt.gradient = g; gt.fill = GradientTexture2D.FILL_RADIAL; gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64; gt.height = 64
+	_blob = StandardMaterial3D.new(); _blob.albedo_texture = gt; _blob.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_blob.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; _blob.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_blob.render_priority = -1
+	return _blob

@@ -12,6 +12,7 @@ func _ready() -> void:
 	await get_tree().create_timer(0.5).timeout
 	if args.has("shot"): await _shot_menu(args.shot)
 	elif args.has("race"): await _race(args.race)
+	elif args.has("live"): await _live(args.live)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -118,3 +119,25 @@ func _crash() -> void:
 	for v in [["front", Vector3(4.0, 1.6, -3.6), Vector3(0.6, 0.4, 0)], ["side", Vector3(0.6, 1.2, 6.5), Vector3(0.2, 0.6, 0)], ["top", Vector3(3.4, 2.6, 1.6), Vector3(1.1, 0.5, 0)]]:
 		sr.cam.h_offset = 0; sr.cam.position = v[1]; sr.cam.look_at(v[2], Vector3.UP)
 		await _frames(4); await _snap("crash_" + v[0])
+
+func _live(spec: String) -> void:
+	var p := spec.split(","); var trk := p[0]; var tod := p[1] if p.size() > 1 else "day"; var wx := p[2] if p.size() > 2 else "clear"
+	var secs := float(p[3]) if p.size() > 3 else 20.0
+	Q.prof = true
+	var grid := []
+	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
+	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
+	var R: Race = main.race
+	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
+	await get_tree().create_timer(secs).timeout
+	var cnt := {}
+	for n in R.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if not g.is_visible_in_tree(): continue
+		var par := g.get_parent(); var key: String = g.get_class() + ":" + (par.name if par != R else "race")
+		if par is Node3D and par.get_parent() is Node3D and par.get_parent() != R: key = g.get_class() + ":car-ish"
+		cnt[key] = cnt.get(key, 0) + 1
+	print("GEOM ", cnt)
+	print("LIVEDONE pos=%d laps=%d" % [R.order().find(R.player) + 1, R.player.laps])

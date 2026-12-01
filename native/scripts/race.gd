@@ -61,7 +61,7 @@ func _build_environment() -> void:
 	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0]; env.adjustment_contrast = W.grade[1]
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.85; sun.shadow_enabled = true
+	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.85; sun.shadow_enabled = not Q.low
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
 	var dir: Vector3 = W.dir
@@ -423,12 +423,17 @@ func _add_lights(car: Car) -> void:
 	car.rig = rig; car.lights_on = W.lights; car.night = W.night; car.dark = dk
 
 # ======================================================================= loop
+var last_flash := 0.0
+
 func _process(dt: float) -> void:
 	if not active: return
 	dt = minf(dt, 0.05)
 	_dyn_res(dt)
+	var t0 := Q.t()
 	if not paused: _update(dt)
+	Q.add("update", t0); t0 = Q.t()
 	_draw(dt)
+	Q.add("draw", t0); Q.frame()
 
 func _dyn_res(dt: float) -> void:
 	perf_t += dt; perf_n += 1
@@ -458,22 +463,28 @@ func _update(dt: float) -> void:
 	else: P.throttle = 0; P.brake = 0
 	acc += dt
 	var steps := 0
-	while acc >= h and steps < 10:
+	var max_steps := 4 if Q.low else 10
+	while acc >= h and steps < max_steps:
 		acc -= h; steps += 1; time += h
 		var go := time >= 0
+		var _t := Q.t()
 		if go:
 			for ai in ais: ai.update(h, cars, time)
+		Q.add("ai", _t); _t = Q.t()
 		for c in cars:
 			c.px = c.x; c.py = c.y; c.phd = c.hd
 			if not go:
 				c.vx = 0; c.vy = 0; c.w = 0; continue
 			c.step(h, T)
+		Q.add("phys", _t); _t = Q.t()
 		if go:
 			for a in cars.size():
 				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
 			for c in cars: Car.wall_collide(c, T, h)
 			for c in cars: _track(c)
-	if steps >= 10: acc = 0
+		Q.add("coll", _t)
+	if steps >= max_steps: acc = 0
+	var _te := Q.t()
 	# effects
 	for c in cars:
 		var e: float = c.dmg.engine
@@ -492,7 +503,9 @@ func _update(dt: float) -> void:
 			else: Wh.last_skid = null
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
+	Q.add("fxspawn", _te); _te = Q.t()
 	fx.update(dt, Vector2(cx, cy))
+	Q.add("fx", _te)
 	while P.events.size():
 		var ev: Dictionary = P.events.pop_front()
 		if ev.has("once"):
@@ -512,7 +525,9 @@ func _update(dt: float) -> void:
 		elif P.slip > 0.6:
 			Haptics.tick(5); rumble_t = 0.18
 	for c in cars: if not c.is_player: c.events.clear()
+	_te = Q.t()
 	Sound.update(self, dt)
+	Q.add("snd", _te)
 	if not done and (P.finished or P.wrecked):
 		done = true; end_timer = 3.0 if P.wrecked else 2.5
 		hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
@@ -547,7 +562,9 @@ func order() -> Array:
 
 func _draw(dt: float) -> void:
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
+	var _tr := Q.t()
 	for c in cars: c.render(alpha)
+	Q.add("carrender", _tr)
 	var P := player
 	var Z: float = [40.0, 50.0, 64.0][zoom]
 	var fv := 1.0 - exp(-dt * 2.2)
@@ -579,7 +596,9 @@ func _draw(dt: float) -> void:
 		m[0].position.x += m[2] * dt; m[1].uv1_offset.x += dt * 0.004
 	if fx.rain_mat:
 		var f := fx.flash()
-		env.ambient_light_energy = base_amb * (1 + f * 6); sky_mat.set_shader_parameter("flash", f)
+		if absf(f - last_flash) > 0.002 or (f == 0.0 and last_flash != 0.0):
+			# only touch the sky when the flash changes: every sky change re-bakes its lighting
+			last_flash = f; env.ambient_light_energy = base_amb * (1 + f * 6); sky_mat.set_shader_parameter("flash", f)
 
 func pause() -> void:
 	if not active or done: return

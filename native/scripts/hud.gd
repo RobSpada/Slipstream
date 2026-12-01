@@ -88,7 +88,7 @@ func read_input(dt: float) -> Dictionary:
 	if Input.is_action_pressed("ui_down"): brk = true
 	var a: float = absf(raw)
 	var tgt := 0.0 if a < 0.08 else signf(raw) * pow((a - 0.08) / 0.92, 1.2)
-	steer += (tgt - steer) * minf(1.0, dt * 20.0)
+	steer += (tgt - steer) * minf(1.0, dt * 34.0)
 	wheel_ang = steer * 2.1
 	return { "steer": steer, "gas": gas, "brake": brk }
 
@@ -137,6 +137,11 @@ func _dmg_col(v: float) -> Color:
 	return Color("2ecc71") if v < 0.2 else (Color("f1c40f") if v < 0.5 else (Color("e67e22") if v < 0.8 else Color("e74c3c")))
 
 func _draw() -> void:
+	var _pt := Q.t()
+	_draw_hud()
+	Q.add("hud", _pt)
+
+func _draw_hud() -> void:
 	if race == null: return
 	var s := size; var u := s.y / 390.0; var P = race.player
 	# timing panel
