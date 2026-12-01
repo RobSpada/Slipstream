@@ -56,7 +56,7 @@ func _psys(n: int, sh: Shader, tex: Texture2D, params: Dictionary) -> PSys:
 	return s
 
 func _make_rain(C: Dictionary) -> void:
-	var n := 2600 if Q.low else 6500
+	var n := 1500 if Q.low else 6500
 	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
 	for k in n:
 		var sd := Vector3(randf(), randf(), randf()); var w := randf(); var base := verts.size()

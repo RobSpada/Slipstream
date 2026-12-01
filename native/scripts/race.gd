@@ -288,9 +288,10 @@ func _build_track() -> void:
 			var px: float = t2[0] * 0.35 + t2[2] * 0.65; var py: float = t2[1] * 0.35 + t2[3] * 0.65
 			sprite(tx_("glow"), Color(1, 0.9, 0.72, (0.3 if W.wet else 0.42) * W.flood), Vector2(34, 34), Vector3(px, 0.05, py), false, self)
 			var lamp := Vector3(t2[0], 16.4, t2[1]); var dirv := Vector3(px, 0, py) - lamp; var ln := dirv.length()
-			var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(11, ln); cone.material_override = shaft_mat; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(cone); cone.global_position = lamp
-			cone.global_basis = Basis(Quaternion(Vector3.DOWN, dirv.normalized()))
+			if not Q.low:
+				var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(11, ln); cone.material_override = shaft_mat; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(cone); cone.global_position = lamp
+				cone.global_basis = Basis(Quaternion(Vector3.DOWN, dirv.normalized()))
 			sprite(tx_("glow"), Color(1, 0.92, 0.75, 1.0) * (1.6 * W.flood), Vector2(9, 9), lamp, true, self)
 		for k in (0 if Q.low else 2):
 			var ol := OmniLight3D.new(); ol.light_color = Color.html("ffe2b8"); ol.light_energy = 2.4 * W.flood; ol.omni_range = 52; ol.omni_attenuation = 1.3; add_child(ol); flood_lights.append(ol)
@@ -333,7 +334,7 @@ func _build_track() -> void:
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
 	# low drifting mist sheets
 	if W.mist > 0:
-		for k in 2:
+		for k in (1 if Q.low else 2):
 			var mm := MeshInstance3D.new(); var mp := PlaneMesh.new(); mp.size = Vector2(gw, gh); mm.mesh = mp
 			var mmat := StandardMaterial3D.new(); mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mmat.albedo_texture = tx_("mist"); mmat.uv1_scale = Vector3(gw / 160.0, gh / 160.0, 1); mmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED

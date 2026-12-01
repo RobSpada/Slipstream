@@ -153,6 +153,7 @@ func _draw_hud() -> void:
 	_text(pr.position + Vector2(12 * u + pw, 44 * u), "/%d" % info.n, int(18 * u), INK, font_i)
 	_text(pr.position + Vector2(10 * u, 66 * u), "Lap %d/%d" % [info.lap, info.laps], int(15 * u), INK)
 	_text(pr.position + Vector2(10 * u, 86 * u), D.fmt_time(info.time), int(13 * u), Color(0.35, 0.37, 0.4))
+	if Q.low: _text(pr.position + Vector2(0, 86 * u), "%d fps" % Engine.get_frames_per_second(), int(11 * u), Color(0.35, 0.37, 0.4), null, HORIZONTAL_ALIGNMENT_RIGHT, pr.size.x - 12 * u)
 	_text(pr.position + Vector2(0, 40 * u), str(info.spd), int(30 * u), INK, font_i, HORIZONTAL_ALIGNMENT_RIGHT, pr.size.x - 10 * u)
 	_text(pr.position + Vector2(0, 56 * u), "km/h", int(11 * u), Color(0.35, 0.37, 0.4), null, HORIZONTAL_ALIGNMENT_RIGHT, pr.size.x - 12 * u)
 	# damage diagram
