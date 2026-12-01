@@ -190,7 +190,7 @@ func _camtest(trk: String) -> void:
 	var R: Race = main.race; R.active = false
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
 	var s_all := 0.0; var s_corner := 0.0; var n_all := 0; var n_corner := 0; var behind := 0
-	var scr_sum := 0.0; var scr_n := 0; var scr_bad := 0; var worst := 0.0
+	var scr_sum := 0.0; var scr_n := 0; var scr_bad := 0; var worst := 0.0; var edge_min := 1.0; var near_edge := 0; var under_ctrl := 0
 	for f in 60 * 70:
 		R._update(1.0 / 60.0); R._draw(1.0 / 60.0)
 		var P := R.player
@@ -222,5 +222,12 @@ func _camtest(trk: String) -> void:
 			scr_sum += frac; scr_n += 1
 			if frac < 0.5: scr_bad += 1
 			worst = maxf(worst, 1.0 - frac)
+			var nx2 := cp.x / vs.x; var ny2 := cp.y / vs.y
+			edge_min = minf(edge_min, minf(minf(nx2, 1.0 - nx2), minf(ny2, 1.0 - ny2)))
+			if nx2 < 0.15 or nx2 > 0.85 or ny2 < 0.15 or ny2 > 0.85: near_edge += 1
+			# controls: wheel bottom-left, pedals bottom-right (with a margin for the thumb)
+			var u2 := vs.y / 390.0
+			if (cp.x < 150 * u2 and cp.y > vs.y - 150 * u2) or (cp.x > vs.x - 190 * u2 and cp.y > vs.y - 140 * u2): under_ctrl += 1
+	print("CAR_ON_SCREEN closest_to_edge=%.0f%% frames_within_15%%_of_edge=%d/%d frames_under_controls=%d" % [edge_min * 100, near_edge, scr_n, under_ctrl])
 	print("SCREEN ahead_share avg=%.2f frames_more_behind_than_ahead=%d/%d worst_behind_share=%.2f" % [scr_sum / maxf(1, scr_n), scr_bad, scr_n, worst])
 	print("CAMERA_AHEAD all=%.1fm corners=%.1fm behind_frames=%d/%d laps=%d" % [s_all / maxf(1, n_all), s_corner / maxf(1, n_corner), behind, n_all, R.player.laps])
