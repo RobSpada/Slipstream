@@ -405,7 +405,7 @@ func _build_cars() -> void:
 		body.add_child(cs); add_child(body); car.collider = body
 		cars.append(car)
 		if car.is_player:
-			player = car
+			player = car; car.steer_boost = 1.15   # the player's car turns in a little harder than the AI's
 			if W.lights:
 				for s: float in ([0.0] if Q.low else [-1.0, 1.0]):
 					var sp := SpotLight3D.new(); sp.light_color = Color.html("fff0d8"); sp.spot_range = 60; sp.spot_angle = 32 if Q.low else 26; sp.spot_attenuation = 1.2

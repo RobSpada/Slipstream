@@ -15,6 +15,7 @@ func _ready() -> void:
 	elif args.has("live"): await _live(args.live)
 	elif args.has("overview"): await _overview(args.overview)
 	elif args.has("camtest"): await _camtest(args.camtest)
+	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -231,3 +232,23 @@ func _camtest(trk: String) -> void:
 	print("CAR_ON_SCREEN closest_to_edge=%.0f%% frames_within_15%%_of_edge=%d/%d frames_under_controls=%d" % [edge_min * 100, near_edge, scr_n, under_ctrl])
 	print("SCREEN ahead_share avg=%.2f frames_more_behind_than_ahead=%d/%d worst_behind_share=%.2f" % [scr_sum / maxf(1, scr_n), scr_bad, scr_n, worst])
 	print("CAMERA_AHEAD all=%.1fm corners=%.1fm behind_frames=%d/%d laps=%d" % [s_all / maxf(1, n_all), s_corner / maxf(1, n_corner), behind, n_all, R.player.laps])
+
+func _pace(spec: String) -> void:
+	# AI pace: distance covered by Club Cup rivals in 90 s of racing (no rendering needed)
+	var p := spec.split(","); var trk := p[0]; var lvl := int(p[1]) if p.size() > 1 else 0
+	var t: Dictionary = D.TIERS[lvl]
+	var up := { "engine": t.aiUp, "tyres": t.aiUp, "brakes": t.aiUp, "aero": t.aiUp, "chassis": t.aiUp }
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": t.ai[k % t.ai.size()], "color": D.AI_COLORS[k], "up": up, "skill": t.skill[0] + (t.skill[1] - t.skill[0]) * k / 7.0 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 9, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	for f in 60 * 93: R._update(1.0 / 60.0)
+	var dist := []
+	for c in R.cars:
+		if not c.is_player: dist.append(c.prog * R.T.ds)
+	dist.sort()
+	var avg := 0.0
+	for d in dist: avg += d
+	avg /= dist.size()
+	print("PACE %s tier=%d avg_ai_m=%.0f best_ai_m=%.0f avg_speed_kmh=%.1f lap_m=%.0f" % [trk, lvl, avg, dist[dist.size() - 1], avg / 90.0 * 3.6, R.T.length])

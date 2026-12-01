@@ -83,13 +83,13 @@ func read_input(dt: float) -> Dictionary:
 		var t: Dictionary = touches[k]
 		if t.kind == "gas": gas = true
 		elif t.kind == "brake": brk = true
-		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (90.0 * u), -1, 1)
+		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (76.0 * u), -1, 1)
 	var kb := Input.get_axis("ui_left", "ui_right")
 	if kb != 0: raw = kb
 	if Input.is_action_pressed("ui_up"): gas = true
 	if Input.is_action_pressed("ui_down"): brk = true
 	var a: float = absf(raw)
-	var tgt := 0.0 if a < 0.08 else signf(raw) * pow((a - 0.08) / 0.92, 1.2)
+	var tgt := 0.0 if a < 0.025 else signf(raw) * pow((a - 0.025) / 0.975, 1.05)
 	steer += (tgt - steer) * minf(1.0, dt * 34.0)
 	wheel_ang = steer * 2.1
 	return { "steer": steer, "gas": gas, "brake": brk }

@@ -15,7 +15,7 @@ var dmg: Dictionary
 # state
 var x := 0.0; var y := 0.0; var hd := 0.0; var vx := 0.0; var vy := 0.0; var w := 0.0
 var px := 0.0; var py := 0.0; var phd := 0.0; var ix := 0.0; var iy := 0.0
-var steer_in := 0.0; var throttle := 0.0; var brake := 0.0; var reverse := false; var delta := 0.0
+var steer_boost := 1.0; var steer_in := 0.0; var throttle := 0.0; var brake := 0.0; var reverse := false; var delta := 0.0
 var axL := 0.0; var ayL := 0.0; var speed := 0.0; var fwd_speed := 0.0
 var idx := -1; var laps := -1; var prog := 0; var finished := false; var finish_time := 0.0; var wrecked := false; var retired := false
 var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
@@ -88,8 +88,8 @@ func lat_mu(spd: float) -> float:
 	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip
 
 func max_yaw(spd: float) -> float:
-	var geo: float = spd * tan(spec.maxSteer * steer_mul) / spec.wb
-	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * 1.75)
+	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
+	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * 1.75 * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
 	var c := cos(hd); var s := sin(hd)
@@ -127,7 +127,7 @@ func step(dt: float, T: Track) -> void:
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
 	lvx += ax * dt
-	var max_steer: float = spec.maxSteer * steer_mul
+	var max_steer: float = spec.maxSteer * steer_mul * steer_boost
 	var rate := 8.0 * dt
 	delta += clampf(clampf(steer_in, -1, 1) * max_steer / (1.0 + spd / 40.0) - delta, -rate, rate)
 	var wT := clampf(steer_in, -1, 1) * max_yaw(spd) * (1.0 if lvx >= 0 else -1.0)

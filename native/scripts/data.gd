@@ -45,13 +45,13 @@ const MAX_UP := 4
 const PAINTS := ["C80ADC", "1f6feb", "e5484d", "f5a623", "16a36a", "f2f2f2", "222831"]
 
 const TIERS := [
-	{ "name": "Club Cup", "mult": 1.0, "bonus": [4000, 2500, 1500], "ai": ["kestrel"], "aiUp": 0, "skill": [0.80, 0.88],
+	{ "name": "Club Cup", "mult": 1.0, "bonus": [4000, 2500, 1500], "ai": ["kestrel"], "aiUp": 0, "skill": [0.74, 0.84],
 		"rounds": [{ "track": "harbour", "laps": 3 }, { "track": "docklands", "laps": 3 }, { "track": "hillside", "laps": 3 }] },
-	{ "name": "Regional Series", "mult": 2.2, "bonus": [9000, 6000, 3500], "ai": ["kestrel", "vale"], "aiUp": 1, "skill": [0.84, 0.92],
+	{ "name": "Regional Series", "mult": 2.2, "bonus": [9000, 6000, 3500], "ai": ["kestrel", "vale"], "aiUp": 1, "skill": [0.80, 0.89],
 		"rounds": [{ "track": "coastal", "laps": 3 }, { "track": "hairpin", "laps": 3 }, { "track": "harbour", "laps": 4 }] },
-	{ "name": "National Touring", "mult": 4.0, "bonus": [20000, 12000, 7000], "ai": ["vale", "strata"], "aiUp": 2, "skill": [0.88, 0.95],
+	{ "name": "National Touring", "mult": 4.0, "bonus": [20000, 12000, 7000], "ai": ["vale", "strata"], "aiUp": 2, "skill": [0.85, 0.93],
 		"rounds": [{ "track": "docklands", "laps": 4 }, { "track": "hillside", "laps": 4 }, { "track": "hairpin", "laps": 4 }, { "track": "coastal", "laps": 4 }] },
-	{ "name": "Slipstream Masters", "mult": 7.0, "bonus": [60000, 30000, 15000], "ai": ["halcyon", "apex"], "aiUp": 3, "skill": [0.91, 0.98],
+	{ "name": "Slipstream Masters", "mult": 7.0, "bonus": [60000, 30000, 15000], "ai": ["halcyon", "apex"], "aiUp": 3, "skill": [0.89, 0.97],
 		"rounds": [{ "track": "coastal", "laps": 5 }, { "track": "hairpin", "laps": 5 }, { "track": "harbour", "laps": 5 }, { "track": "docklands", "laps": 5 }] },
 ]
 

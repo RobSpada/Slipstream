@@ -15,12 +15,13 @@ func _init(c: Car, t: Track, sk: float) -> void:
 
 func _build_profile() -> void:
 	var N := T.N; profile.resize(N)
-	var f := 0.8 + 0.1 * skill
+	# AI corner pace (fraction of the grip limit); lowered so races are winnable
+	var f := 0.6 + 0.1 * skill
 	for i in N:
 		var R := T.lineR[i]; var s := 30.0
 		for it in 5: s = minf(95.0, sqrt(f * car.lat_mu(s) * D.G * R))
 		profile[i] = s
-	var dec := car.lat_mu(15) * D.G * 0.72
+	var dec := car.lat_mu(15) * D.G * 0.58
 	for p in 2:
 		for i in range(N - 1, -1, -1):
 			var nx := profile[(i + 1) % N]
