@@ -13,6 +13,7 @@ func _ready() -> void:
 	if args.has("shot"): await _shot_menu(args.shot)
 	elif args.has("race"): await _race(args.race)
 	elif args.has("live"): await _live(args.live)
+	elif args.has("overview"): await _overview(args.overview)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -141,3 +142,33 @@ func _live(spec: String) -> void:
 		cnt[key] = cnt.get(key, 0) + 1
 	print("GEOM ", cnt)
 	print("LIVEDONE pos=%d laps=%d" % [R.order().find(R.player) + 1, R.player.laps])
+
+func _overview(trk: String) -> void:
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	main.hud_layer.visible = false
+	var b: Rect2 = R.T.bounds
+	var cam := Camera3D.new(); cam.projection = Camera3D.PROJECTION_ORTHOGONAL; cam.size = maxf(b.size.x, b.size.y * 2.16) * 1.08
+	cam.far = 2000; R.add_child(cam); cam.position = Vector3(b.get_center().x, 600, b.get_center().y); cam.rotation = Vector3(-PI / 2, 0, 0); cam.make_current()
+	for n in R.find_children("*", "Light3D", true, false): if n is DirectionalLight3D: (n as DirectionalLight3D).shadow_enabled = false
+	R.env.fog_enabled = false
+	await _frames(6)
+	await _snap("ov_" + trk)
+	# zoomed tiles: find points where scenery may intrude, print suspicious spots
+	var bad := []
+	for i in range(0, R.T.N, 2):
+		for j in range(0, R.T.N, 2):
+			var di: int = abs(i - j); di = mini(di, R.T.N - di)
+			if di < 40: continue
+			var d := Vector2(R.T.x[i] - R.T.x[j], R.T.y[i] - R.T.y[j]).length()
+			if d < D.WALL * 2 + 2: bad.append([i, j, d])
+	print("CLOSE_SECTIONS ", trk, " n=", bad.size(), " sample=", bad.slice(0, 6))
+	var tight := []
+	for i in R.T.N:
+		if absf(R.T.curv[i]) > 1.0 / (D.WALL + 0.5): tight.append(i)
+	var mk := 0.0
+	for v in R.T.curv: mk = maxf(mk, absf(v))
+	print("TIGHT ", trk, " n=", tight.size(), " minR=", 1.0 / mk)

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, diffuse_toon, specular_toon;
 // Car paint / glass / chrome / trim / rubber in one material (per-vertex roughness+metalness+kind), with damage:
 // dented geometry (dent.gdshaderinc), faceted crumple shading, scratches through primer to bare metal, cracked and
 // shattered glass.
@@ -58,6 +58,7 @@ void fragment() {
 	ROUGHNESS = rough;
 	METALLIC = metal;
 	SPECULAR = 0.5;
+	RIM = 0.35; RIM_TINT = 0.6;
 	if (v_def > 0.01) {
 		vec3 fn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 		if (dot(fn, NORMAL) < 0.0) fn = -fn;

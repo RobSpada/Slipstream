@@ -14,12 +14,12 @@ func _ready() -> void:
 	sm.set_shader_parameter("sun_e", 0.0)
 	var spots := PackedVector3Array([Vector3(0.1, 1, 0.15).normalized(), Vector3(1, 0.3, 0.7).normalized(), Vector3(-1, 0.35, -0.4).normalized(), Vector3(0.2, 0.15, -1).normalized()])
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
-	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("e7ebee")
+	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("ece7f6")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.55; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
 	var key := DirectionalLight3D.new(); key.light_energy = 1.1; key.shadow_enabled = true; key.look_at_from_position(Vector3(4, 10, 6), Vector3.ZERO, Vector3.UP); add_child(key)
 	var floor_mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 4.2; cm.bottom_radius = 4.2; cm.height = 0.02; cm.radial_segments = 64; floor_mi.mesh = cm
-	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("c4cbd1"); fm.roughness = 0.6; floor_mi.material_override = fm; floor_mi.position.y = -0.01; add_child(floor_mi)
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("d6cfe8"); fm.roughness = 0.6; Race.toon(fm); floor_mi.material_override = fm; floor_mi.position.y = -0.01; add_child(floor_mi)
 	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 4.2; tm.outer_radius = 4.35; tm.rings = 64; ring.mesh = tm
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.html("C80ADC"); rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ring.material_override = rm; ring.scale.y = 0.05; add_child(ring)
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)

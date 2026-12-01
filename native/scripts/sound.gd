@@ -128,7 +128,9 @@ func update(race, dt: float) -> void:
 	_loop("squeal", clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (1.0 - wet * 0.6) * (0.0 if P.reverse else 0.5), 0.9 + clampf(P.slip, 0, 1) * 0.2)
 	_loop("scrape", clampf(P.scrape / 20.0, 0, 1) * 0.5, 0.8 + clampf(P.scrape / 30.0, 0, 1) * 0.5)
 	var kerb := 0.0
-	for W in P.wheels: if W.grass: kerb = 0.5
+	for W in P.wheels:
+		if W.gravel: kerb = 0.9
+		elif W.grass: kerb = maxf(kerb, 0.5)
 	_loop("rumble", kerb * clampf(spd / 12.0, 0, 1), 1.0)
 	_loop("rain", wet * 0.35, 1.0)
 	# rivals: 3D sources on the nearest cars (browser build: only the 3 closest)

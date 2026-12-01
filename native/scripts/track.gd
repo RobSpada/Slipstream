@@ -15,6 +15,12 @@ var line := PackedFloat32Array()      # racing line lateral offset from centre
 var lx := PackedFloat32Array(); var ly := PackedFloat32Array()
 var lineK := PackedFloat32Array(); var lineR := PackedFloat32Array(); var lhd := PackedFloat32Array()
 var bounds := Rect2()
+# run-off: per sample, distance from the centre line to the barrier on the + side (wp) and - side (wn), and where a
+# gravel trap starts on that side (0 = grass only)
+var wp := PackedFloat32Array(); var wn := PackedFloat32Array()
+var gp := PackedFloat32Array(); var gn := PackedFloat32Array()
+var _hash := {}
+const CELL := 24.0
 
 func _init(d: Dictionary) -> void:
 	def = d
@@ -58,6 +64,7 @@ func _init(d: Dictionary) -> void:
 	bounds = Rect2(mn, mx - mn)
 	curv = curvature_of(x, y, 4)
 	_racing_line()
+	_runoff()
 
 static func _L(pa: Vector2, pb: Vector2, ta: float, tb: float, t: float) -> Vector2:
 	return (tb - t) / (tb - ta) * pa + (t - ta) / (tb - ta) * pb
@@ -160,3 +167,97 @@ func P(i: int, o: float) -> Vector2:
 
 func yaw(i: int) -> float:
 	return -atan2(ty[i], tx[i])
+
+# ---------- run-off areas ----------
+func wall(i: int, sg: float) -> float:
+	return wp[i] if sg > 0 else wn[i]
+
+func gravel_from(i: int, sg: float) -> float:
+	return gp[i] if sg > 0 else gn[i]
+
+func _hkey(px: float, py: float) -> Vector2i:
+	return Vector2i(floori(px / CELL), floori(py / CELL))
+
+## distance from (px,py) to the closest centre-line sample that is more than `skip` samples away from index i
+## (i < 0: consider every sample)
+func other_dist(px: float, py: float, i: int, skip: int) -> float:
+	var c := _hkey(px, py); var best := INF
+	for gx in range(c.x - 2, c.x + 3):
+		for gy in range(c.y - 2, c.y + 3):
+			var arr = _hash.get(Vector2i(gx, gy))
+			if arr == null: continue
+			for j: int in arr:
+				if i >= 0:
+					var di: int = absi(i - j); di = mini(di, N - di)
+					if di <= skip: continue
+				var d := (x[j] - px) * (x[j] - px) + (y[j] - py) * (y[j] - py)
+				if d < best: best = d
+	return sqrt(best)
+
+## how much room there is at (px,py) outside every barrier (negative = inside the run-off / on track)
+func clearance(px: float, py: float) -> float:
+	var c := _hkey(px, py); var best := INF
+	for gx in range(c.x - 3, c.x + 4):
+		for gy in range(c.y - 3, c.y + 4):
+			var arr = _hash.get(Vector2i(gx, gy))
+			if arr == null: continue
+			for j: int in arr:
+				var d := sqrt((x[j] - px) * (x[j] - px) + (y[j] - py) * (y[j] - py)) - maxf(wp[j], wn[j])
+				if d < best: best = d
+	return best if best < INF else 1e6
+
+func _runoff() -> void:
+	for i in N:
+		var k := _hkey(x[i], y[i])
+		if not _hash.has(k): _hash[k] = []
+		_hash[k].append(i)
+	var HW := D.HW
+	wp.resize(N); wn.resize(N); gp.resize(N); gn.resize(N)
+	var rawp := PackedFloat32Array(); var rawn := PackedFloat32Array(); rawp.resize(N); rawn.resize(N)
+	var gvp := PackedFloat32Array(); var gvn := PackedFloat32Array(); gvp.resize(N); gvn.resize(N)
+	for i in N:
+		# strongest corner around here: from 30 m before to 60 m after (cars run wide on the exit)
+		var kp := 0.0; var kn := 0.0
+		for o in range(-15, 31):
+			var kk := curv[(i + o + N) % N]
+			if kk > 0: kp = maxf(kp, kk)
+			else: kn = maxf(kn, -kk)
+		# outside of a left-hander (k > 0) is the - side
+		var out_n := 6.0 + clampf((kp - 0.004) * 900.0, 0.0, 18.0)
+		var out_p := 6.0 + clampf((kn - 0.004) * 900.0, 0.0, 18.0)
+		rawn[i] = HW + out_n; rawp[i] = HW + out_p
+		gvn[i] = 1.0 if kp > 1.0 / 160.0 else 0.0
+		gvp[i] = 1.0 if kn > 1.0 / 160.0 else 0.0
+	# widen then smooth so the barrier line flows
+	var smooth := func(a: PackedFloat32Array, r: int, use_max: bool) -> PackedFloat32Array:
+		var o := PackedFloat32Array(); o.resize(N)
+		for i in N:
+			var acc := -INF if use_max else 0.0
+			for d in range(-r, r + 1):
+				var v := a[(i + d + N) % N]
+				if use_max: acc = maxf(acc, v)
+				else: acc += v
+			o[i] = acc if use_max else acc / (2 * r + 1)
+		return o
+	rawp = smooth.call(smooth.call(rawp, 6, true), 8, false); rawn = smooth.call(smooth.call(rawn, 6, true), 8, false)
+	gvp = smooth.call(gvp, 4, true); gvn = smooth.call(gvn, 4, true)
+	# keep inside-of-corner barriers inside the corner radius, and every barrier clear of other parts of the track
+	for i in N:
+		for sg: float in [1.0, -1.0]:
+			var d: float = rawp[i] if sg > 0 else rawn[i]
+			var kin := curv[i] * sg   # > 0: this side is the inside of the bend
+			if kin > 0: d = minf(d, maxf(HW + 2.5, 0.85 / kin))
+			var tries := 0
+			while d > HW + 2.5 and tries < 30:
+				var px := x[i] + nx[i] * sg * d; var py := y[i] + ny[i] * sg * d
+				var od := other_dist(px, py, i, int((d * 2.5 + 20) / ds))
+				if od > HW + 4.0: break
+				d -= 1.0; tries += 1
+			if sg > 0: rawp[i] = d
+			else: rawn[i] = d
+	wp = smooth.call(rawp, 3, false); wn = smooth.call(rawn, 3, false)
+	for i in N:
+		# smoothing must never push a barrier back out past a clamp
+		wp[i] = minf(wp[i], rawp[i] + 0.6); wn[i] = minf(wn[i], rawn[i] + 0.6)
+		gp[i] = HW + 1.35 if (gvp[i] > 0.5 and wp[i] > HW + 4.0) else 0.0
+		gn[i] = HW + 1.35 if (gvn[i] > 0.5 and wn[i] > HW + 4.0) else 0.0

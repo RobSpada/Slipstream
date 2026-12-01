@@ -60,7 +60,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	for wd in [[a, -t, true], [a, t, true], [-b, -t, false], [-b, t, false]]:
 		var front: bool = wd[2]
 		var drive: float = (0.2 if front else 0.3) if dr == "A" else ((0.5 if front else 0.0) if dr == "F" else (0.0 if front else 0.5))
-		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "last_skid": null })
+		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null })
 	recompute()
 
 # ---------- derived effects of damage ----------
@@ -96,12 +96,18 @@ func step(dt: float, T: Track) -> void:
 	var lvx := vx * c + vy * s; var lvy := -vx * s + vy * c
 	var spd := sqrt(lvx * lvx + lvy * lvy)
 	speed = spd; fwd_speed = lvx
-	var grass := 0
+	var grass := 0; var gravel := 0
 	for W in wheels:
 		W.wx = x + c * W.px - s * W.py; W.wy = y + s * W.px + c * W.py
-		W.grass = T != null and idx >= 0 and absf(T.lateral_at(idx, W.wx, W.wy)) > D.HW + 0.4
-		if W.grass: grass += 1
-	surf_mu = 1.0 - 0.35 * grass / 4.0
+		W.grass = false; W.gravel = false
+		if T != null and idx >= 0:
+			var la := T.lateral_at(idx, W.wx, W.wy); var al := absf(la)
+			if al > D.HW + 0.4:
+				var g0 := T.gravel_from(idx, signf(la))
+				if g0 > 0 and al >= g0: W.gravel = true; gravel += 1
+				else: W.grass = true; grass += 1
+	# grass costs grip; gravel costs grip and bogs the car down hard
+	surf_mu = 1.0 - 0.35 * grass / 4.0 - 0.45 * gravel / 4.0
 	var thr := throttle; var brk := brake
 	if wrecked:
 		thr = 0.0; brk = maxf(brk, 0.15)
@@ -115,7 +121,7 @@ func step(dt: float, T: Track) -> void:
 	for wv in dmg.wheels:
 		if wv.off: offW += 1
 		elif wv.punct: punW += 1
-	var roll := mass * G * (0.015 + 0.05 * grass / 4.0 + 0.03 * punW + 0.25 * offW)
+	var roll := mass * G * (0.015 + 0.05 * grass / 4.0 + 0.42 * gravel / 4.0 + 0.03 * punW + 0.25 * offW)
 	var Fb := brk * brake_max
 	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * lvx * absf(lvx)
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
@@ -439,13 +445,14 @@ static func wall_collide(car: Car, T: Track, dt: float) -> void:
 	var c := cos(car.hd); var s := sin(car.hd); var L := car.L2; var W := car.W2
 	# cheap reject: the whole car is well inside the walls (most of the time)
 	var ci := T.nearest_idx(car.x, car.y, car.idx, 6)
-	if absf(T.lateral_at(ci, car.x, car.y)) + sqrt(L * L + W * W) + 0.3 < D.WALL: return
+	if absf(T.lateral_at(ci, car.x, car.y)) + sqrt(L * L + W * W) + 0.3 < minf(T.wp[ci], T.wn[ci]): return
 	for q in [[L, W], [L, -W], [-L, -W], [-L, W], [0.0, W], [0.0, -W]]:
 		var wx: float = car.x + c * q[0] - s * q[1]; var wy: float = car.y + s * q[0] + c * q[1]
 		var i := T.nearest_idx(wx, wy, car.idx, 10)
 		var dd := T.lateral_at(i, wx, wy)
-		if absf(dd) <= D.WALL: continue
-		var pen: float = absf(dd) - D.WALL; var sg := -1.0 if dd > 0 else 1.0; var nx := T.nx[i] * sg; var ny := T.ny[i] * sg
+		var wl := T.wall(i, signf(dd))
+		if absf(dd) <= wl: continue
+		var pen: float = absf(dd) - wl; var sg := -1.0 if dd > 0 else 1.0; var nx := T.nx[i] * sg; var ny := T.ny[i] * sg
 		var rx := wx - car.x; var ry := wy - car.y
 		var vpx := car.vx - car.w * ry; var vpy := car.vy + car.w * rx
 		var vn := vpx * nx + vpy * ny
