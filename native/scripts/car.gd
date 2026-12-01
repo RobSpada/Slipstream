@@ -437,6 +437,9 @@ func free_visual() -> void:
 # ---------- collisions ----------
 static func wall_collide(car: Car, T: Track, dt: float) -> void:
 	var c := cos(car.hd); var s := sin(car.hd); var L := car.L2; var W := car.W2
+	# cheap reject: the whole car is well inside the walls (most of the time)
+	var ci := T.nearest_idx(car.x, car.y, car.idx, 6)
+	if absf(T.lateral_at(ci, car.x, car.y)) + sqrt(L * L + W * W) + 0.3 < D.WALL: return
 	for q in [[L, W], [L, -W], [-L, -W], [-L, W], [0.0, W], [0.0, -W]]:
 		var wx: float = car.x + c * q[0] - s * q[1]; var wy: float = car.y + s * q[0] + c * q[1]
 		var i := T.nearest_idx(wx, wy, car.idx, 10)

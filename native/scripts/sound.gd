@@ -47,13 +47,14 @@ func _setup_buses() -> void:
 	var master := AudioServer.get_bus_index("Master")
 	var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -0.8
 	var comp := AudioEffectCompressor.new(); comp.threshold = -18; comp.ratio = 3.5; comp.attack_us = 4000; comp.release_ms = 220
-	AudioServer.add_bus_effect(master, comp); AudioServer.add_bus_effect(master, lim)
+	if not Q.low: AudioServer.add_bus_effect(master, comp)
+	AudioServer.add_bus_effect(master, lim)
 	AudioServer.add_bus(); bus_sfx = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_sfx, "SFX"); AudioServer.set_bus_send(bus_sfx, "Master")
 	var rv := AudioEffectReverb.new(); rv.room_size = 0.55; rv.damping = 0.6; rv.wet = 0.12; rv.dry = 1.0
-	AudioServer.add_bus_effect(bus_sfx, rv)
+	if not Q.low: AudioServer.add_bus_effect(bus_sfx, rv)
 	AudioServer.add_bus(); bus_eng = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_eng, "Engine"); AudioServer.set_bus_send(bus_eng, "Master")
 	var eq := AudioEffectEQ6.new(); eq.set_band_gain_db(0, 4.0); eq.set_band_gain_db(1, 2.0)
-	AudioServer.add_bus_effect(bus_eng, eq)
+	if not Q.low: AudioServer.add_bus_effect(bus_eng, eq)
 
 func set_muted(m: bool) -> void:
 	muted = m
@@ -68,7 +69,7 @@ func _set_spec(id: String) -> void:
 	cur_spec = id
 	for i in RPMS.size():
 		player_layers[i][0].stream = streams.get("eng_%s_%d_on" % [id, i]); player_layers[i][1].stream = streams.get("eng_%s_%d_off" % [id, i])
-		for p in player_layers[i]: p.play()
+		for p in player_layers[i]: p.stream_paused = false; p.play()
 	gear = 1; rpm = ENG[id].idle
 
 ## rpm from speed through a virtual 6-speed box (upshift near the limiter, downshift on the way down)
@@ -105,6 +106,10 @@ func update(race, dt: float) -> void:
 		for j in 2:
 			var p: AudioStreamPlayer = player_layers[i][j]
 			var lv := wgt * (load if j == 0 else 1.0 - load * 0.85) * eng_vol
+			# silent layers are paused (not mixed at all); they keep their place in the loop
+			var mute := lv < 0.003
+			if p.stream_paused != mute: p.stream_paused = mute
+			if mute: continue
 			p.volume_db = _db(lv); p.pitch_scale = pitch
 	# overrun crackle: lifting off at high rpm pops through the exhaust
 	crackle_t -= dt
@@ -126,13 +131,20 @@ func update(race, dt: float) -> void:
 	for W in P.wheels: if W.grass: kerb = 0.5
 	_loop("rumble", kerb * clampf(spd / 12.0, 0, 1), 1.0)
 	_loop("rain", wet * 0.35, 1.0)
-	# rivals: 3D sources on the nearest cars
+	# rivals: 3D sources on the nearest cars (browser build: only the 3 closest)
+	var near_lim := 60.0
+	if Q.low:
+		var ds: Array = []
+		for c in race.cars:
+			if c != P: ds.append(Vector2(c.x - P.x, c.y - P.y).length())
+		ds.sort()
+		near_lim = minf(45.0, ds[mini(2, ds.size() - 1)] + 0.01) if ds.size() > 0 else 45.0
 	for c in race.cars:
 		if c == P or c.root == null: continue
 		var src: AudioStreamPlayer3D = c.root.get_node_or_null("eng")
 		if src == null: continue
 		var d := Vector2(c.x - P.x, c.y - P.y).length()
-		if d > 60:
+		if d > near_lim:
 			if src.playing: src.stop()
 			continue
 		var Ec: Dictionary = ENG[c.spec.id]
@@ -150,20 +162,21 @@ func _loop(k: String, v: float, pitch: float) -> void:
 	var p: AudioStreamPlayer = env[k]
 	if p.stream == null: return
 	if v < 0.002:
-		if p.playing: p.volume_db = -80
+		if p.playing and not p.stream_paused: p.volume_db = -80; p.stream_paused = true
 		return
+	if p.stream_paused: p.stream_paused = false
 	if not p.playing: p.play()
 	p.volume_db = lerpf(p.volume_db, _db(v), 0.2); p.pitch_scale = pitch
 
 func attach_rival(car) -> void:
 	var src := AudioStreamPlayer3D.new(); src.name = "eng"; src.bus = "Engine"; src.unit_size = 6.0; src.max_distance = 70.0
-	src.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP; src.attenuation_filter_cutoff_hz = 6000.0
+	src.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP; src.attenuation_filter_cutoff_hz = 20500.0 if Q.low else 6000.0
 	car.root.add_child(src)
 
 func silence() -> void:
 	for pr in player_layers:
-		for p in pr: p.volume_db = -80
-	for k in env: env[k].volume_db = -80
+		for p in pr: p.volume_db = -80; p.stream_paused = true
+	for k in env: env[k].volume_db = -80; env[k].stream_paused = true
 	cur_spec = ""
 
 func stop_all() -> void:

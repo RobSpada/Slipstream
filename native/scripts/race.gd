@@ -424,6 +424,7 @@ func _add_lights(car: Car) -> void:
 
 # ======================================================================= loop
 var last_flash := 0.0
+var ai_tick := 0
 
 func _process(dt: float) -> void:
 	if not active: return
@@ -468,8 +469,11 @@ func _update(dt: float) -> void:
 		acc -= h; steps += 1; time += h
 		var go := time >= 0
 		var _t := Q.t()
-		if go:
-			for ai in ais: ai.update(h, cars, time)
+		ai_tick += 1
+		if go and (not Q.low or ai_tick % 2 == 0):
+			# browser build: AI drivers think at 60 Hz (physics still runs at 120 Hz)
+			var ah := h * (2.0 if Q.low else 1.0)
+			for ai in ais: ai.update(ah, cars, time)
 		Q.add("ai", _t); _t = Q.t()
 		for c in cars:
 			c.px = c.x; c.py = c.y; c.phd = c.hd

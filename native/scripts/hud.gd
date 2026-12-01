@@ -19,7 +19,7 @@ var lights_n := 0; var lights_go := false; var lights_vis := false
 var paused_ui := false
 var t_upd := 0.0
 var info := { "pos": 1, "n": 9, "lap": 1, "laps": 3, "time": 0.0, "spd": 0, "eng": 1.0 }
-var map_pts := PackedVector2Array(); var map_rect := Rect2()
+var map_pts := PackedVector2Array(); var map_rect := Rect2(); var map_cache := PackedVector2Array(); var map_key := Rect2()
 var key_steer := 0.0
 
 func _ready() -> void:
@@ -35,7 +35,8 @@ func begin(r) -> void:
 	race = r; toasts.clear(); banner_txt = ""; lights_vis = true; paused_ui = false
 	var b: Rect2 = r.T.bounds
 	map_pts = PackedVector2Array()
-	for i in range(0, r.T.N, 2): map_pts.append(Vector2(r.T.x[i], r.T.y[i]))
+	for i in range(0, r.T.N, 6): map_pts.append(Vector2(r.T.x[i], r.T.y[i]))
+	map_cache = PackedVector2Array()
 	map_rect = b
 	queue_redraw()
 
@@ -174,10 +175,11 @@ func _draw_hud() -> void:
 		var sc: float = minf((mr.size.x - 16 * u) / map_rect.size.x, (mr.size.y - 16 * u) / map_rect.size.y)
 		var off := mr.position + (mr.size - map_rect.size * sc) / 2
 		var mp := func(x: float, y: float) -> Vector2: return off + (Vector2(x, y) - map_rect.position) * sc
-		var pts := PackedVector2Array()
-		for p in map_pts: pts.append(mp.call(p.x, p.y))
-		pts.append(pts[0])
-		draw_polyline(pts, Color(1, 1, 1, 0.9), 2.5 * u, true)
+		if map_cache.is_empty() or map_key != mr:
+			map_key = mr; map_cache = PackedVector2Array()
+			for p in map_pts: map_cache.append(off + (p - map_rect.position) * sc)
+			map_cache.append(map_cache[0])
+		draw_polyline(map_cache, Color(1, 1, 1, 0.9), 2.5 * u, true)
 		for c in race.cars: draw_circle(mp.call(c.x, c.y), (3.2 if c.is_player else 2.4) * u, MAG if c.is_player else Color(c.color))
 	# buttons
 	for k in 2:
