@@ -9,7 +9,7 @@ signal quit_to(where: String)
 var cfg: Dictionary
 var T: Track
 var W: Dictionary
-var cars: Array = []; var ais: Array = []; var player: Car
+var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer
 var time := -3.2; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
 var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
 var look_x := 0.0; var look_y := 0.0
@@ -40,6 +40,7 @@ func start(c: Dictionary, hud_node) -> void:
 	_build_track()
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	_build_cars()
+	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
 	cx = player.x; cy = player.y
 	active = true
 	hud.begin(self)
@@ -84,7 +85,8 @@ func _add_mat(t: Texture2D, bb: bool) -> StandardMaterial3D:
 
 func sprite(t: Texture2D, color: Color, size: Vector2, pos: Vector3, bb: bool, parent: Node3D) -> Sprite3D:
 	var s := Sprite3D.new(); s.texture = t; s.modulate = color; s.pixel_size = 1.0 / t.get_width()
-	s.scale = Vector3(size.x, size.y * t.get_width() / t.get_height(), 1)
+	# flat (ground) sprites lie in XZ, so their length runs along local Z, not Y
+	s.scale = Vector3(size.x, size.y * t.get_width() / t.get_height(), 1) if bb else Vector3(size.x, 1, size.y * t.get_width() / t.get_height())
 	var m := _add_mat(t, bb)
 	s.material_override = m; s.position = pos
 	if not bb: s.axis = Vector3.AXIS_Y
@@ -375,7 +377,7 @@ func _build_track() -> void:
 		shaft_mat.set_shader_parameter("col", Color(1, 0.91, 0.78)); shaft_mat.set_shader_parameter("k", 0.07 * W.flood * (1.8 if W.wet else 1.0))
 		for t2 in towers:
 			var px: float = t2[0] * 0.35 + t2[2] * 0.65; var py: float = t2[1] * 0.35 + t2[3] * 0.65
-			sprite(tx_("glow"), Color(1, 0.9, 0.72, (0.3 if W.wet else 0.42) * W.flood), Vector2(34, 34), Vector3(px, 0.05, py), false, self)
+			sprite(tx_("glow"), Color(1, 0.9, 0.72, (0.12 if W.wet else 0.16) * W.flood), Vector2(30, 30), Vector3(px, 0.05, py), false, self)
 			var lamp := Vector3(t2[0], 16.4, t2[1]); var dirv := Vector3(px, 0, py) - lamp; var ln := dirv.length()
 			if not Q.low:
 				var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(11, ln); cone.material_override = shaft_mat; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -597,6 +599,7 @@ func _update(dt: float) -> void:
 			for a in cars.size():
 				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
 			for c in cars: Car.wall_collide(c, T, h)
+			if pacer != null: pacer.step(h, time, cars)
 			for c in cars: _track(c)
 		Q.add("coll", _t)
 	if steps >= max_steps: acc = 0
@@ -660,6 +663,7 @@ func _track(c: Car) -> void:
 		c.laps += 1
 		if c.is_player and c.laps >= 1:
 			Sound.lap(); var lt := time - lap_start; lap_times.append(lt)
+			if pacer != null: pacer.lap_done(lt)
 			if best == null or lt < best: best = lt
 			if c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
 		if c.is_player: lap_start = time

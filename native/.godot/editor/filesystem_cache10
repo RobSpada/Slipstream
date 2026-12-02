@@ -91,8 +91,8 @@ Saira-Italic.ttf::FontFile::5975327115204262616::1796080140::1796082461::1::::<>
 Saira.ttf::FontFile::8898651248874782416::1796080140::1796082461::1::::<><><>0<>0<>783adb850dfca25db7d2d27a0956d9f1<>res://.godot/imported/Saira.ttf-303278357c01bb0df568a750206a35dc.fontdata::
 ::res://scenes/::1796081371
 main.tscn::PackedScene::-1::1796081396::0::1::::<><><>0<>0<><>::res://scripts/main.gd
-::res://scripts/::1796195633
-ai.gd::GDScript::3409842258499073830::1796168153::0::1::::AIDriver<>RefCounted<><>0<>0<><>::
+::res://scripts/::1796204291
+ai.gd::GDScript::3409842258499073830::1796204338::0::1::::AIDriver<>RefCounted<><>0<>0<><>::
 car.gd::GDScript::962501916386757200::1796201201::0::1::::Car<>RefCounted<><>0<>0<><>::
 carmodel.gd::GDScript::3202052324944657549::1796201201::0::1::::CarModel<>RefCounted<><>0<>0<><>::
 data.gd::GDScript::1215598199497903505::1796200935::0::1::::<>Node<><>0<>0<><>::
@@ -102,12 +102,13 @@ haptics.gd::GDScript::6564061299472818883::1796081002::0::1::::<>Node<><>0<>0<><
 hud.gd::GDScript::6438115221986970670::1796195493::0::1::::<>Control<><>0<>0<><>::
 ink.gd::GDScript::7634985557255318964::1796195617::0::1::::Ink<>RefCounted<><>0<>0<><>::
 main.gd::GDScript::1265578065466919371::1796093890::0::1::::<>Node<><>0<>0<><>::
+pacer.gd::GDScript::5519557652060167265::1796204291::0::1::::Pacer<>RefCounted<><>0<>0<><>::
 q.gd::GDScript::7149095734032220870::1796095925::0::1::::Q<>RefCounted<><>0<>0<><>::
-race.gd::GDScript::3406211821497855594::1796201305::0::1::::Race<>Node3D<><>0<>0<><>::
+race.gd::GDScript::3406211821497855594::1796204342::0::1::::Race<>Node3D<><>0<>0<><>::
 save.gd::GDScript::8370369018497181432::1796082498::0::1::::<>Node<><>0<>0<><>::
 showroom.gd::GDScript::7569445334871700281::1796195629::0::1::::<>Node3D<><>0<>0<><>::
 sound.gd::GDScript::6692370704889329295::1796099565::0::1::::<>Node<><>0<>0<><>::
-tester.gd::GDScript::5968126644123668271::1796195629::0::1::::<>Node<><>0<>0<><>::
+tester.gd::GDScript::5968126644123668271::1796204358::0::1::::<>Node<><>0<>0<><>::
 track.gd::GDScript::2257318245969645870::1796099515::0::1::::Track<>RefCounted<><>0<>0<><>::
 ui.gd::GDScript::5108393720674611439::1796094888::0::1::::<>Control<><>0<>0<><>::
 ::res://shaders/::1796196001
@@ -125,7 +126,7 @@ rain.gdshader::Shader::3008339532135492205::1796080737::0::1::::<><><>0<>0<><>::
 ripple.gdshader::Shader::7787676046175964530::1796080742::0::1::::<><><>0<>0<><>::
 sky.gdshader::Shader::4788715943281754496::1796081055::0::1::::<><><>0<>0<><>::
 volume.gdshader::Shader::4644875557866580365::1796080582::0::1::::<><><>0<>0<><>::
-::res://tex/::1796201305
+::res://tex/::1796201309
 ad_kestrel.png::CompressedTexture2D::8659849105786918755::1796080869::1796082461::1::::<><><>0<>0<>28e4fdcd7b53f27b0cfc440a36018fa5<>res://.godot/imported/ad_kestrel.png-e14d4c7f7ef36058727a3b9631990d85.ctex::
 ad_rebel.png::CompressedTexture2D::242909981774010749::1796080869::1796082461::1::::<><><>0<>0<>c1f53bdd6284fc54ba814aabca8df462<>res://.godot/imported/ad_rebel.png-4b5ef2c9e1b20f460d8dc0f08600f85a.ctex::
 ad_slip.png::CompressedTexture2D::6335264927217999470::1796080869::1796082461::1::::<><><>0<>0<>c9629f85b4b7bd7e469848ea1a013f22<>res://.godot/imported/ad_slip.png-03517cd940a7da6cb6e55ec555157041.ctex::

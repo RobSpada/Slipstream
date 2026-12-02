@@ -20,6 +20,8 @@ func _ready() -> void:
 	elif args.has("pausequit"): await _pausequit(args.pausequit)
 	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("gantry"): await _gantry(args.gantry)
+	elif args.has("pacecal"): await _pacecal(args.pacecal)
+	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -113,6 +115,63 @@ func _race(spec: String) -> void:
 		var P: Car = R.player; R.active = false
 		R.camera.position = Vector3(P.ix + 6, 4, P.iy + 7); R.camera.look_at(Vector3(P.ix, 0.6, P.iy), Vector3.UP)
 		await _frames(3); await _snap("race_close_%s_%s" % [tod, wx])
+		var f := Vector3(cos(P.hd), 0, sin(P.hd))
+		R.camera.position = Vector3(P.ix, 22, P.iy) + f * 4.0 - Vector3(0, 0, -0.01); R.camera.look_at(Vector3(P.ix, 0, P.iy) + f * 4.0, Vector3(f.x, 0, f.z))
+		await _frames(3); await _snap("race_top_%s_%s" % [tod, wx])
+
+## achieved pace (fraction of the ideal lap) of AIs locked at a given target pace
+func _pacecal(spec: String) -> void:
+	var p := spec.split(","); var trk := p[0]
+	var runs := []
+	for tp: float in AIDriver.CAL_T:
+		for rep in 3: runs.append(tp)
+	for tp: float in runs:
+		var grid := []
+		for k in int(p[1]) if p.size() > 1 else 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.88 })
+		grid.append({ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+		main._on_start({ "mode": "quick", "trackId": trk, "laps": 20, "grid": grid, "weather": "clear", "time": "day" })
+		var R: Race = main.race; R.active = false
+		var pc: Pacer = R.pacer; R.pacer = null
+		for ai in R.ais: ai._set_t(tp); ai.pace = tp
+		var cum := PackedFloat32Array(); cum.resize(R.T.N + 1)
+		for i in R.T.N: cum[i + 1] = cum[i] + R.T.ds / pc.ref[i]
+		var rt := func(pr: int) -> float: return floorf(float(pr) / R.T.N) * pc.ref_lap + cum[posmod(pr, R.T.N)]
+		for f in 60 * 13: R._update(1.0 / 60.0)
+		var p0 := []
+		for ai in R.ais: p0.append(ai.car.prog)
+		for f in 60 * 80: R._update(1.0 / 60.0)
+		var rs := []; var wr := 0
+		for k in R.ais.size():
+			var c: Car = R.ais[k].car
+			if c.wrecked: wr += 1; continue
+			rs.append((rt.call(c.prog) - rt.call(p0[k])) / 80.0)
+		rs.sort()
+		var avg := 0.0
+		for v in rs: avg += v
+		print("CAL %s target=%.2f achieved avg=%.3f min=%.3f max=%.3f wrecked=%d" % [trk, tp, avg / maxf(1, rs.size()), rs[0], rs[rs.size() - 1], wr])
+		main.race.queue_free(); main.race = null; await _frames(2)
+
+## a simulated player driving at a fixed pace: where do the rivals end up?
+func _adapt(spec: String) -> void:
+	var p := spec.split(","); var trk := p[0]; var pp := float(p[1]); var lvl := int(p[2]) if p.size() > 2 else 0
+	Pacer.memory = 0.70
+	var t: Dictionary = D.TIERS[lvl]
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": t.skill[0] + (t.skill[1] - t.skill[0]) * k / 7.0 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 4, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(pp, true); R.ais.append(bot)
+	for s in 60 * 400:
+		R._update(1.0 / 60.0)
+		if s % (60 * 30) == 0 and s > 0:
+			var o := R.order(); var lead: Car = o[0]
+			print("t=%3ds est=%.3f P%d gaps=[%s]" % [s / 60, R.pacer.est, o.find(R.player) + 1,
+				",".join(o.map(func(c): return "%+.0f" % ((c.prog - R.player.prog) * R.T.ds)))])
+		if R.player.finished: break
+	var o := R.order()
+	for ai in R.pacer.ais: print("  AI %s slot=%+.2f pace=%.3f nudge=%+.3f spd=%.3f thr=%.2f lk=%.2f wrecked=%s stuckrev=%.1f zone=%.2f" % [ai.car.name, ai.slot, ai.pace, ai.nudge, ai.spd, ai.thr_cap, ai.line_k, ai.car.wrecked, ai.rev_t, ai.car.dmg.zone.f])
+	print("ADAPT %s player=%.2f finished P%d est=%.3f laps=%s" % [trk, pp, o.find(R.player) + 1, R.pacer.est, ",".join(R.lap_times.map(func(x): return "%.1f" % x))])
 
 func _gantry(trk: String) -> void:
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }
@@ -281,6 +340,11 @@ func _pace(spec: String) -> void:
 	var avg := 0.0
 	for d in dist: avg += d
 	avg /= dist.size()
+	var wr := 0; var st := 0
+	for c in R.cars:
+		if c.wrecked: wr += 1
+		elif not c.is_player and c.speed < 2: st += 1
+	print("WRECKS %d stopped %d" % [wr, st])
 	print("PACE %s tier=%d avg_ai_m=%.0f best_ai_m=%.0f avg_speed_kmh=%.1f lap_m=%.0f" % [trk, lvl, avg, dist[dist.size() - 1], avg / 90.0 * 3.6, R.T.length])
 
 func _scenery(trk: String) -> void:

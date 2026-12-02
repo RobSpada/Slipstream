@@ -1,27 +1,77 @@
 class_name AIDriver
 extends RefCounted
-## AI: follows the K1999 racing line with Stanley-style path tracking (line curvature feed-forward + heading and
-## lateral correction), corner speeds from real grip, overtaking, side-by-side spacing and stuck recovery.
+## AI: follows its own version of the K1999 racing line with Stanley-style path tracking (line curvature
+## feed-forward + heading and lateral correction), corner speeds from real grip, overtaking, side-by-side spacing
+## and stuck recovery. Every driver has a personality - how much of the ideal line they use, early or late apex,
+## braking point, a slow wander so no two laps are identical, how keen they are to pass, and how long they hold
+## their grid lane before settling onto their line. Overall pace comes from the Pacer (adaptive difficulty).
 
 var car: Car; var T: Track; var skill: float
 var base: float; var offset: float; var want: float
 var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var noise := 0.0; var noise_t := 0.0
 var profile := PackedFloat32Array(); var li := -1
+# personality
+var line_k := 1.0        # 1 = full ideal line, lower = tidier, more central line
+var apex := 0            # samples: + late apex, - early apex
+var brake_k := 0.85      # braking effort used for the braking points
+var wander_a := 0.3; var wander_f := 0.08; var wander_ph := 0.0
+var bold := 1.0          # keenness to pass (speed margin it needs) and how tight it squeezes by
+# start: hold the grid lane, then drift onto the line over `settle` metres
+var lane := 0.0; var settle := 400.0; var start_prog := 0
+# pace: speed scale on the grip-limit profile and a throttle ceiling, set by the Pacer
+var slot := 0.0; var nudge := 0.0; var pace := 0.8; var spd := 0.85; var thr_cap := 1.0
 
 func _init(c: Car, t: Track, sk: float) -> void:
 	car = c; T = t; skill = sk
-	base = (randf() - 0.5) * 0.7; offset = base; want = base
+	var R := RandomNumberGenerator.new(); R.randomize()
+	line_k = R.randf_range(0.55, 1.0)
+	apex = R.randi_range(-3, 3)
+	brake_k = R.randf_range(0.72, 0.95)
+	wander_a = R.randf_range(0.2, 0.75); wander_f = R.randf_range(0.04, 0.11); wander_ph = R.randf() * TAU
+	bold = R.randf_range(0.6, 1.4)
+	base = R.randf_range(-0.5, 0.5)
+	settle = R.randf_range(250.0, 650.0)
+	var i := car.idx
+	lane = T.lateral_at(i, car.x, car.y) - T.line[i] * line_k - base
+	start_prog = car.prog; offset = base + lane; want = offset
 	_build_profile()
+	set_pace(0.8 - 0.1 * (0.9 - skill), true)
+
+## pace = target lap speed as a fraction of the ideal lap. Corner speeds scale with it, and slower drivers
+## also hold back on the straights.
+func set_pace(p: float, force := false) -> void:
+	p = clampf(p, 0.45, 1.0)
+	if not force and absf(p - pace) < 0.002: return
+	pace = p
+	_set_t(_t_for(p))
+
+## calibrated with a lone car in clear air: control setting t (CAL_T) -> real lap pace (CAL_P)
+## (averaged over 6 runs on two tracks; the AI tops out around 0.77 of the ideal lap)
+const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
+const CAL_P := [0.536, 0.552, 0.636, 0.700, 0.765, 0.769]
+static func _t_for(p: float) -> float:
+	if p <= CAL_P[0]: return CAL_T[0]
+	for k in range(1, CAL_P.size()):
+		if p <= CAL_P[k]: return lerpf(CAL_T[k - 1], CAL_T[k], (p - CAL_P[k - 1]) / maxf(CAL_P[k] - CAL_P[k - 1], 1e-4))
+	return CAL_T[CAL_T.size() - 1]
+
+func _set_t(t: float) -> void:
+	var s := t / 0.9
+	spd = clampf(s, 0.55, 0.965)               # corners: never crawling, never more than ~93% of the grip limit
+	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.42, 1.0)
+
+func _tgt(i: int) -> float:
+	return T.line[(i + apex + T.N) % T.N] * line_k
 
 func _build_profile() -> void:
 	var N := T.N; profile.resize(N)
-	# AI corner pace (fraction of the grip limit); lowered so races are winnable
-	var f := 0.6 + 0.1 * skill
+	# grip-limit speeds on the line; the Pacer scales them (spd), so the braking curve is effort-limited too
+	var tighter := 0.9 + 0.1 * line_k          # a tidier line is a tighter line: a bit slower through the turn
 	for i in N:
-		var R := T.lineR[i]; var s := 30.0
-		for it in 5: s = minf(95.0, sqrt(f * car.lat_mu(s) * D.G * R))
+		var R := T.lineR[i] * tighter; var s := 30.0
+		for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * D.G * R))
 		profile[i] = s
-	var dec := car.lat_mu(15) * D.G * 0.58
+	var dec := car.lat_mu(15) * D.G * brake_k
 	for p in 2:
 		for i in range(N - 1, -1, -1):
 			var nx := profile[(i + 1) % N]
@@ -59,13 +109,19 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 			if dd > 1: yield_to = true
 		if dd > 0 and absf(gap) < 3.0 and dd < bd:
 			bd = dd; blocker = { "o": o, "lat": o_lat, "dd": dd }
-	if blocker != null and (sp > blocker.o.speed - 1 or blocker.o.wrecked):
+	# the line this driver wants: their own version of the ideal, a slow wander, and early in the race
+	# whatever's left of their grid lane
+	var gone := (c.prog - start_prog) * T.ds
+	var lane_w := 1.0 - smoothstep(0.0, settle, gone)
+	var mine := base + wander_a * sin(race_time * wander_f * TAU + wander_ph) + lane * lane_w
+	if blocker != null and (sp > blocker.o.speed - bold or blocker.o.wrecked):
 		var lim := D.HW - 1.3; var ol: float = blocker.lat
-		var side := -1.0 if ol > T.line[i] else 1.0
-		var tgt := ol + side * 3.2
-		if absf(tgt) > lim: tgt = ol - side * 3.2
-		want = clampf(tgt, -lim, lim) - T.line[i]
-	else: want = base
+		var side := -1.0 if ol > _tgt(i) else 1.0
+		var gapw := 3.6 - 0.4 * bold
+		var tgt := ol + side * gapw
+		if absf(tgt) > lim: tgt = ol - side * gapw
+		want = clampf(tgt, -lim, lim) - _tgt(i)
+	else: want = mine
 	want += push * 1.2
 	offset += clampf(want - offset, -2.5 * dt, 2.5 * dt)
 	# path tracking on the line itself
@@ -76,7 +132,7 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		if d2 < bd2:
 			bd2 = d2; best = q
 	li = i if bd2 > 400 else best
-	var lat := clampf(T.line[li] + offset, -(D.HW - 1.1), D.HW - 1.1)
+	var lat := clampf(_tgt(li) + offset, -(D.HW - 1.1), D.HW - 1.1)
 	var tx := T.x[li] + T.nx[li] * lat; var ty := T.y[li] + T.ny[li] * lat
 	var lhd := T.lhd[(li + int(round(sp * 0.08 / T.ds))) % N]
 	var e := (tx - c.x) * -sin(lhd) + (ty - c.y) * cos(lhd)
@@ -91,17 +147,17 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 	var grip_yaw := c.lat_mu(sp) * D.G / maxf(sp, 1.0) * 1.1
 	c.steer_in = clampf(clampf(want_yaw, -grip_yaw, grip_yaw) / maxf(c.max_yaw(sp), 0.05) + noise, -1, 1)
 	# speed
-	var vt := profile[(i + 2) % N]
+	var vt := profile[(i + 2) % N] * spd
 	for wv in c.dmg.wheels:
 		if wv.punct:
 			vt *= 0.85; break
 	vt *= 0.9 + 0.1 * c.steer_mul
 	if blocker != null and blocker.dd < 22: vt = minf(vt, blocker.o.speed + maxf(0.0, blocker.dd - 8) * 0.6)
 	if yield_to: vt *= 0.97
-	var kn := T.lineK[i]; var err_out := -(my_lat - (T.line[i] + offset)) * signf(kn if kn != 0 else 1.0)
+	var kn := T.lineK[i]; var err_out := -(my_lat - (_tgt(i) + offset)) * signf(kn if kn != 0 else 1.0)
 	if absf(kn) > 1.0 / 200 and err_out > 0.6: vt *= 1.0 - minf(0.25, (err_out - 0.6) * 0.12)
 	if sp < vt:
-		c.throttle = 0.3 if absf(beta) > 0.14 else (0.55 if c.slip > 0.6 else 1.0); c.brake = 0
+		c.throttle = (0.3 if absf(beta) > 0.14 else (0.55 if c.slip > 0.6 else 1.0)) * thr_cap; c.brake = 0
 	elif sp > vt + 1.2:
 		c.throttle = 0; c.brake = clampf((sp - vt) / 6.0, 0.2, 1)
 	else:
