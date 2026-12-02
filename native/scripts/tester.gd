@@ -21,6 +21,8 @@ func _ready() -> void:
 	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("gantry"): await _gantry(args.gantry)
 	elif args.has("spin"): await _spin()
+	elif args.has("livery"): await _livery()
+	elif args.has("prog"): await _prog()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
@@ -90,7 +92,7 @@ func _race(spec: String) -> void:
 	var grid := []
 	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
 	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
-	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null, "style": { "liv": 7, "p2": "ffd23a", "rim": "ffc23a", "txt": "ffd23a", "glow": "38d8ff" } })
 	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
@@ -183,6 +185,34 @@ func _drag(a: Vector2, b: Vector2) -> void:
 		Input.parse_input_event(d); await _frames(1)
 	var u := InputEventScreenTouch.new(); u.index = 0; u.position = b; u.pressed = false; Input.parse_input_event(u)
 	await _frames(1)
+
+func _prog() -> void:
+	Save.reset(); Save.S.money = 9000; Save.S.level = 7; Save.S.xp = 900
+	Progress.refresh()
+	# a race that ticks several challenges
+	var s := { "grid": 7, "pos": 1, "dnf": false, "overtakes": 9, "clean": 3, "laps": 3, "fastest": true, "track": Save.S.ch.daily[0].track,
+		"weather": "rain", "time": "night", "mode": "quick", "field": 9, "dmg": 0.01, "hits": 0 }
+	var rep := Progress.award(s)
+	print("PROG xp=%d levels=%s challenges=%s money=%d level=%d" % [rep.xp, JSON.stringify(rep.levels), JSON.stringify(rep.challenges), Save.S.money, Progress.level()])
+	var res := [{ "name": "You", "isPlayer": true, "carName": "Kestrel 1.6", "color": "C80ADC", "dnf": false, "pos": 1, "time": 140.2 }]
+	for k in 8: res.append({ "name": D.DRIVERS[k], "isPlayer": false, "carName": "Kestrel 1.6", "color": D.AI_COLORS[k], "dnf": false, "pos": k + 2, "time": 141.0 + k })
+	var out := { "results": res, "playerPos": 1, "dnf": false, "best": 45.1, "dmg": null, "report": { "lost": [], "list": [] }, "rep": rep }
+	main.ui.title(); await _frames(20); await _snap("p_title")
+	main.ui.results(out, { "mode": "quick", "cash": 1050 }); await _frames(20); await _snap("p_results")
+	main.ui.style_screen(); await _frames(20); await _snap("p_style")
+	main.ui._show_page(1); await _frames(10); await _snap("p_style2")
+	main.ui.challenges(); await _frames(20); await _snap("p_chal")
+
+func _livery() -> void:
+	var sr = main.showroom; main.ui_layer.visible = false; sr.set_process(false)
+	var c: Dictionary = Save.S.cars[Save.S.current]
+	var rims := ["ffffff", "2a2a30", "ffc23a", "e23cf0"]
+	for lv in 12:
+		c.paint = ["C80ADC", "1f6feb", "e5484d", "16a36a"][lv % 4]
+		c.style = { "liv": lv, "p2": ["f2f2f2", "ffd23a", "222831", "f2f2f2"][lv % 4], "rim": rims[lv % 4], "txt": ["ffffff", "ffd23a", "f05cff", "5ce1ff"][lv % 4], "glow": ["", "e23cf0", "38d8ff", "ff8a1c"][lv % 4] }
+		sr.refresh(true)
+		sr.cam.h_offset = 0; sr.cam.position = Vector3(4.2, 2.6, 4.6); sr.cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
+		await _frames(4); await _snap("liv_%02d" % lv)
 
 func _spin() -> void:
 	var sr = main.showroom

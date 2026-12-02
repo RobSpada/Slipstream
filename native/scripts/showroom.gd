@@ -34,11 +34,11 @@ func activate() -> void:
 
 func refresh(force := false) -> void:
 	var id: String = Save.S.current; var c: Dictionary = Save.S.cars[id]
-	var key := id + JSON.stringify(c.dmg) + str(c.paint)
+	var key := id + JSON.stringify(c.dmg) + str(c.paint) + JSON.stringify(c.get("style"))
 	if not force and key == shown: return
 	shown = key
 	if car: car.free_visual()
-	car = Car.new(D.car_by_id(id), { "name": "You", "color": c.paint, "up": c.up, "dmg": c.dmg })
+	car = Car.new(D.car_by_id(id), { "name": "You", "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(c) })
 	car.build_visual(self, load("res://tex/scratch.png"), load("res://tex/crack.png"), load("res://tex/num_1.png"), load("res://tex/banner.png"))
 	car.mech.visible = car.mech.visible
 	car.render(1.0)

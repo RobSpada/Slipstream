@@ -6,6 +6,12 @@ render_mode cull_disabled;
 #include "res://shaders/dent.gdshaderinc"
 
 uniform vec3 paint : source_color = vec3(0.78, 0.04, 0.86);
+// livery: a pattern in a second colour, drawn in model space (x along the car, y up, z across)
+uniform int livery = 0;
+uniform vec3 paint2 : source_color = vec3(0.95, 0.95, 0.95);
+uniform float half_l = 2.1;
+uniform float top_y = 1.3;
+uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
 uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
@@ -25,12 +31,46 @@ void vertex() {
 	v_op = base; v_on = NORMAL; v_dmg = min(sc, 1.0); v_def = clamp(length(d) * 22.0, 0.0, 1.0);
 }
 
+float tri(float t) { return abs(fract(t) - 0.5) * 4.0 - 1.0; }
+
+float liv_mask(vec3 p, vec3 n) {
+	if (livery == 0) return 0.0;
+	float x = p.x / half_l, y = p.y / top_y, z = p.z / half_w;
+	bool top = n.y > 0.35, side = abs(n.z) > 0.5, ends = abs(n.x) > 0.5;
+	if (livery == 1) return ((top || ends) && abs(abs(z) - 0.2) < 0.075) ? 1.0 : 0.0;
+	if (livery == 2) return ((top || ends) && abs(z) < 0.16) ? 1.0 : 0.0;
+	if (livery == 3) return y < 0.47 ? 1.0 : 0.0;
+	if (livery == 4) return (side && abs(y - 0.5) < 0.035 && abs(x) < 0.92) ? 1.0 : 0.0;
+	if (livery == 5) return x > 0.12 + (y - 0.5) * 0.7 ? 1.0 : 0.0;
+	if (livery == 6) return (top && y > 0.8) ? mod(floor(p.x / 0.16) + floor(p.z / 0.16), 2.0) : 0.0;
+	if (livery == 7) {
+		float u = side ? p.y * 9.0 : p.z * 9.0;
+		float f = 0.5 + 0.5 * sin(u * 1.7) * sin(u * 0.9 + 1.3);
+		return (x > 0.05 + 0.6 * f && y < 0.85) ? 1.0 : 0.0;
+	}
+	if (livery == 8) return (side && abs(y - (0.52 + 0.07 * tri(x * 3.0))) < 0.035 && abs(x) < 0.9) ? 1.0 : 0.0;
+	if (livery == 9) {
+		if (!side) return 0.0;
+		vec2 q = vec2(p.x, p.y) / 0.085;
+		float r = 0.46 * smoothstep(0.1, -0.85, x);
+		return length(fract(q) - 0.5) < r ? 1.0 : 0.0;
+	}
+	if (livery == 10) return (abs(x - 0.05) < 0.11 || abs(x + 0.55) < 0.05) ? 1.0 : 0.0;
+	if (livery == 11) {
+		if (!(side || top)) return 0.0;
+		float s = sin(p.x * 9.0 + sin(p.y * 7.0 + p.z * 3.0) * 1.3 + abs(p.z) * 2.0);
+		return s > 0.72 - 0.25 * abs(x) ? 1.0 : 0.0;
+	}
+	return 0.0;
+}
+
 void fragment() {
 	vec3 albedo = COLOR.rgb;
 	float kind = UV2.x;
 	float rough = UV.x;
 	float metal = UV.y;
-	if (kind > 0.5 && kind < 1.5) albedo *= paint;
+	if (kind > 0.5 && kind < 1.5) albedo *= mix(paint, paint2, liv_mask(v_op, normalize(v_on)));
+	if (kind < 0.5 && metal > 0.8) albedo *= chrome_tint;
 	vec3 bw = pow(abs(normalize(v_on)), vec3(4.0));
 	bw /= (bw.x + bw.y + bw.z + 1e-4);
 	if (kind > 1.5) {

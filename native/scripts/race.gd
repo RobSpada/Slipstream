@@ -11,6 +11,10 @@ var T: Track
 var W: Dictionary
 var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer
 var time := -3.2; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
+# reward stats: places gained in passes, clean laps (no real contact, all wheels on track), best lap of the field
+var grid_pos := 0; var overtakes := 0; var _last_pos := 0; var _pos_t := 0.0
+var clean_laps := 0; var _lap_hits := 0; var _lap_off := 0.0
+var car_lap_start := {}; var field_best := {}
 var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
 var look_x := 0.0; var look_y := 0.0
 var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; var svy := 0.0
@@ -41,6 +45,7 @@ func start(c: Dictionary, hud_node) -> void:
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	_build_cars()
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
+	grid_pos = order().find(player) + 1; _last_pos = grid_pos
 	cx = player.x; cy = player.y
 	active = true
 	hud.begin(self)
@@ -481,7 +486,15 @@ func _build_cars() -> void:
 	var grid: Array = cfg.grid
 	for k in grid.size():
 		var e: Dictionary = grid[k]
-		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1 })
+		var sty = e.get("style")
+		if sty == null and not e.get("isPlayer", false):
+			# rivals get their own look, the same every race
+			var R := RandomNumberGenerator.new(); R.seed = hash(e.name)
+			var pal := ["f2f2f2", "222831", "ffd23a", "e5484d", "1f6feb", "16a36a", "ff9a3c", "7ec8ff"]
+			var p2: String = pal[R.randi_range(0, pal.size() - 1)]
+			if p2 == e.color: p2 = "f2f2f2" if e.color != "f2f2f2" else "222831"
+			sty = { "liv": [0, 1, 2, 3, 4, 5, 8, 10][R.randi_range(0, 7)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "" }
+		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
 		_add_lights(car)
@@ -600,6 +613,7 @@ func _update(dt: float) -> void:
 				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
 			for c in cars: Car.wall_collide(c, T, h)
 			if pacer != null: pacer.step(h, time, cars)
+			_stats(h)
 			for c in cars: _track(c)
 		Q.add("coll", _t)
 	if steps >= max_steps: acc = 0
@@ -664,9 +678,15 @@ func _track(c: Car) -> void:
 		if c.is_player and c.laps >= 1:
 			Sound.lap(); var lt := time - lap_start; lap_times.append(lt)
 			if pacer != null: pacer.lap_done(lt)
+			if P_clean(c): clean_laps += 1
+			_lap_hits = c.hits; _lap_off = 0.0
 			if best == null or lt < best: best = lt
 			if c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
 		if c.is_player: lap_start = time
+		if c.laps >= 1:
+			var lt2: float = time - car_lap_start.get(c, 0.0)
+			if not field_best.has(c) or lt2 < field_best[c]: field_best[c] = lt2
+		car_lap_start[c] = time
 	elif c.idx < T.N * 0.25 and ni > T.N * 0.75: c.laps -= 1
 	c.idx = ni; c.prog = c.laps * T.N + ni
 	if not c.finished and c.laps >= cfg.laps:
@@ -763,6 +783,20 @@ func resume() -> void:
 func retire() -> void:
 	player.retired = true; finish_race()
 
+func P_clean(c: Car) -> bool:
+	return c.hits == _lap_hits and _lap_off < 0.5
+
+func _stats(h: float) -> void:
+	var P := player
+	if P.finished or P.retired or P.wrecked: return
+	if P.surf_mu < 0.95: _lap_off += h
+	_pos_t += h
+	if _pos_t >= 0.25:
+		_pos_t = 0.0
+		var p := order().find(P) + 1
+		if p < _last_pos and time > 2.0: overtakes += _last_pos - p
+		_last_pos = p
+
 func finish_race() -> void:
 	if not active: return
 	var ord := order(); var res := []
@@ -771,6 +805,13 @@ func finish_race() -> void:
 		res.append({ "name": c.name, "isPlayer": c.is_player, "carName": c.spec.name, "color": c.color, "dnf": c.wrecked or c.retired, "pos": k + 1, "time": c.finish_time if c.finished else null })
 	var P := player
 	var out := { "results": res, "playerPos": ord.find(P) + 1, "dnf": P.wrecked or P.retired, "best": best, "dmg": P.serialize_damage(), "report": Save.damage_report(P.dmg, P.spec) }
+	var fastest := best != null
+	for c in field_best:
+		if c != P and best != null and field_best[c] < best: fastest = false
+	var dsum := Car.summary(P.dmg)
+	out.stats = { "grid": grid_pos, "pos": out.playerPos, "dnf": out.dnf, "overtakes": overtakes, "clean": clean_laps,
+		"laps": maxi(0, P.laps), "fastest": fastest, "track": T.def.id, "weather": cfg.get("weather", "clear"), "time": cfg.get("time", "day"),
+		"mode": cfg.get("mode", "quick"), "field": cars.size(), "dmg": (dsum.body + dsum.wheel + dsum.mech) / 3.0, "hits": P.hits }
 	active = false; Sound.stop_all()
 	finished.emit(out)
 

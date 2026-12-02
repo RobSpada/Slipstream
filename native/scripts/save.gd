@@ -11,7 +11,8 @@ static func fresh_up() -> Dictionary:
 
 func default_save() -> Dictionary:
 	return { "money": 2500, "cars": { "kestrel": { "up": fresh_up(), "dmg": null, "paint": "C80ADC" } }, "current": "kestrel",
-		"unlocked": 0, "champ": null, "won": {}, "muted": false, "haptics": true, "zoom": 1 }
+		"unlocked": 0, "champ": null, "won": {}, "muted": false, "haptics": true, "zoom": 1,
+		"level": 1, "xp": 0, "cos": [], "ch": {}, "streak": { "day": "", "n": 0 } }
 
 func load_save() -> void:
 	S = default_save()

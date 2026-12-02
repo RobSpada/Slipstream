@@ -11,6 +11,8 @@ var spec: Dictionary; var name: String; var is_player := false; var color: Strin
 var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.31; var I: float
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
+var style: Dictionary = Progress.default_style(); var top_y := 1.3
+var hits := 0                                # real (non-scuff) impacts, for clean-lap stats
 var ai_power := 1.0; var ai_grip := 1.0   # adaptive-difficulty headroom for rivals (always 1 for the player)
 var dmg: Dictionary
 # state
@@ -46,6 +48,8 @@ static func summary(d: Dictionary) -> Dictionary:
 func _init(sp: Dictionary, o: Dictionary) -> void:
 	spec = sp; name = o.get("name", "Car"); is_player = o.get("isPlayer", false); color = o.get("color", "C80ADC"); num = o.get("num", 1)
 	up = o.get("up", {})
+	if o.get("style") is Dictionary:
+		for k in o.style: style[k] = o.style[k]
 	mass = sp.mass; L2 = sp.len / 2.0; W2 = sp.wid / 2.0
 	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 + 0.012
 	I = mass * (sp.len * sp.len + sp.wid * sp.wid) / 12.0 * 1.1
@@ -192,6 +196,7 @@ func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Stri
 	# Gentler damage: contacts under ~2 m/s (7 km/h) only scuff the paint, and each hit does ~40% of the old damage.
 	if spd < 1.6:
 		scuff(wx, wy, clampf(spd * 0.15, 0.05, 0.3)); return
+	hits += 1
 	var sev: float = maxf(0.0, spd - 1.6) / dur
 	var amt := 0.0062 * pow(sev, 1.5)
 	var d := dmg; var P: Dictionary = d.parts
@@ -309,12 +314,15 @@ func detach_wheel(i: int) -> void:
 # ---------- 3D rig ----------
 func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_tex: Texture2D, banner_tex: Texture2D) -> void:
 	model = CarModel.get_model(spec)
+	var ab: AABB = model.body.get_aabb(); top_y = maxf(ab.end.y, 0.8)
 	root = Node3D.new(); parent.add_child(root)
 	body = Node3D.new(); root.add_child(body)
 	var shader: Shader = preload("res://shaders/car.gdshader")
 	var mk := func(off: Vector3, buckle: float) -> ShaderMaterial:
 		var m := ShaderMaterial.new(); m.shader = shader
 		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
+		m.set_shader_parameter("livery", int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
+		m.set_shader_parameter("half_l", L2); m.set_shader_parameter("top_y", top_y)
 		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
@@ -365,12 +373,20 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 			var home: Vector3 = model.home[k]
 			li.position = home; li.set_meta("home", home); body.add_child(li); part_nodes[k] = li
 	var clean := ShaderMaterial.new(); clean.shader = shader; clean.set_shader_parameter("scr_tex", scr_tex); clean.set_shader_parameter("crk_tex", crk_tex)
+	clean.set_shader_parameter("chrome_tint", Color.html(style.rim))
+	# underglow: a soft coloured pool on the ground under the car
+	if style.glow != "":
+		var gl := MeshInstance3D.new(); var gq := QuadMesh.new(); gq.size = Vector2(L2 * 2.9, W2 * 3.4); gl.mesh = gq
+		var gm := StandardMaterial3D.new(); gm.albedo_texture = load("res://tex/glow.png"); gm.albedo_color = Color.html(style.glow) * Color(1, 1, 1, 0.85)
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; gm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; gm.disable_fog = true
+		gl.material_override = gm; gl.rotation.x = -PI / 2; gl.position.y = 0.05; gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(gl)
 	for i in 4:
 		var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
 		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
 		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
-		var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat()
+		var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
 		brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
 		if not (Q.low and not is_player):
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
@@ -554,10 +570,11 @@ static func _blob_mat() -> StandardMaterial3D:
 	return _blob
 
 static var _ttm: StandardMaterial3D
-static func _tyre_text_mat() -> StandardMaterial3D:
-	if _ttm: return _ttm
-	_ttm = StandardMaterial3D.new(); _ttm.albedo_texture = load("res://tex/tyre_brand.png")
-	_ttm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; _ttm.alpha_scissor_threshold = 0.45
-	_ttm.roughness = 1.0; _ttm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; _ttm.cull_mode = BaseMaterial3D.CULL_BACK
-	_ttm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	return _ttm
+static var _ttms := {}
+static func _tyre_text_mat(col := "ffffff") -> StandardMaterial3D:
+	if _ttms.has(col): return _ttms[col]
+	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://tex/tyre_brand.png"); m.albedo_color = Color.html(col)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.45
+	m.roughness = 1.0; m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; m.cull_mode = BaseMaterial3D.CULL_BACK
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	_ttms[col] = m; return m

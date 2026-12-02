@@ -185,7 +185,14 @@ func title() -> void:
 	title_col = col
 	var logo := hbox(0); logo.alignment = BoxContainer.ALIGNMENT_CENTER
 	logo.add_child(lbl("SLIP", 72, MAG, fi)); logo.add_child(lbl("STREAM", 72, INK, fi)); col.add_child(logo)
-	col.add_child(big("Career", career, true)); col.add_child(big("Quick race", quick)); col.add_child(big("Garage", garage))
+	col.add_child(level_bar())
+	col.add_child(big("Career", career, true)); col.add_child(big("Quick race", quick))
+	var gr := hbox(10); col.add_child(gr)
+	var gb := big("Garage", garage); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(gb)
+	Progress.refresh()
+	var nd := 0
+	for c in Save.S.ch.daily + Save.S.ch.weekly: if c.done: nd += 1
+	var cb := big("Challenges %d/6" % nd, challenges); cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(cb)
 	if Save.S.champ != null:
 		var ch: Dictionary = Save.S.champ
 		var h := lbl("Championship in progress: %s, round %d" % [D.TIERS[ch.tier].name, ch.round + 1], 15, MUTED); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; col.add_child(h)
@@ -198,7 +205,7 @@ func title() -> void:
 	r.add_child(btn("Reset save", func(): confirm("Erase all career progress, cars and money?", func():
 		Save.reset(); main_ref.refresh_show(); title()), "link"))
 
-func confirm(msg: String, yes: Callable) -> void:
+func confirm(msg: String, yes: Callable, yes_txt := "Erase") -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)
 	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); dim.add_child(cc)
 	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(440, 0); cc.add_child(p)
@@ -206,7 +213,7 @@ func confirm(msg: String, yes: Callable) -> void:
 	v.add_child(lbl(msg, 20, INK, null, true))
 	var h := hbox(10); v.add_child(h)
 	h.add_child(btn("Cancel", func(): dim.queue_free()))
-	var d := btn("Erase", func():
+	var d := btn(yes_txt, func():
 		dim.queue_free(); yes.call(), "dark"); h.add_child(d)
 
 func condition_block(id: String) -> void:
@@ -232,20 +239,121 @@ func condition_block(id: String) -> void:
 	if not drive and Save.S.money < qq.mech + qq.wheels: fx.add_child(btn("Insurance patch-up · free", func():
 		Save.patch_up(Save.S.current); after.call(), "", false, 15))
 
+# ---------------- progression ----------------
+func level_bar() -> Control:
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 4)
+	var h := hbox(10); v.add_child(h)
+	var lv := Progress.level()
+	h.add_child(lbl("LEVEL %d" % lv, 20, MAG, fi))
+	var st: Dictionary = Save.S.get("streak", {})
+	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
+	if int(st.get("n", 0)) > 1 and (st.get("day", "") == Progress.day_key() or st.get("day", "") == Progress.day_key(-1)):
+		h.add_child(lbl("%d-day streak" % st.n, 15, Color("e8590c"), fb))
+	if lv < Progress.MAX_LEVEL:
+		v.add_child(meter("%d / %d XP" % [Progress.xp(), Progress.need(lv)], float(Progress.xp()) / Progress.need(lv)))
+	return v
+
+func _swatch(col: String, sel: bool, locked_txt: String, cb: Callable) -> Button:
+	var sw := Button.new(); sw.custom_minimum_size = Vector2(46, 46)
+	var s := StyleBoxFlat.new(); s.bg_color = Color.html(col) if col != "" else Color("e7e9ed"); s.set_corner_radius_all(23)
+	if sel:
+		s.border_color = INK; s.set_border_width_all(3)
+	if locked_txt != "":
+		s.bg_color = s.bg_color.lerp(Color("d8dbe0"), 0.55)
+		sw.text = locked_txt; sw.add_theme_font_size_override("font_size", 11); sw.add_theme_font_override("font", fb)
+		sw.add_theme_color_override("font_color", INK); sw.add_theme_color_override("font_hover_color", INK); sw.add_theme_color_override("font_pressed_color", INK)
+	elif col == "":
+		sw.text = "Off"; sw.add_theme_font_size_override("font_size", 12)
+	for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, s)
+	sw.pressed.connect(func(): Haptics.tick(8); cb.call())
+	return sw
+
+func _lock_txt(it: Dictionary) -> String:
+	if Progress.owned(it.id): return ""
+	if it.src == "lvl": return "Lv%d" % it.lvl
+	if it.src == "shop": return "$" + (str(int(it.price / 1000)) + "k" if it.price >= 1000 else str(it.price))
+	return "WK"
+
+var style_msg := ""
+func _try_item(it: Dictionary, apply: Callable) -> void:
+	if Progress.owned(it.id):
+		style_msg = ""; apply.call(); return
+	if it.src == "lvl": style_msg = "%s unlocks at level %d." % [it.name, it.lvl]
+	elif it.src == "weekly": style_msg = "%s is a weekly challenge reward." % it.name
+	elif Save.S.money < it.price: style_msg = "%s costs %s." % [it.name, D.money(it.price)]
+	else:
+		confirm("Buy %s (%s) for %s?" % [it.name, Progress.cat_name(it.cat), D.money(it.price)], func():
+			Save.S.money -= it.price; Progress.grant(it.id); style_msg = ""; apply.call(), "Buy")
+		return
+	style_screen()
+
+func style_screen() -> void:
+	screen = "style_screen"; layout("Style", "garage")
+	var c: Dictionary = Save.S.cars[Save.S.current]; var sty := Progress.style_of(c)
+	var save_sty := func(k: String, v) -> void:
+		sty[k] = v; c.style = sty; Save.save(); main_ref.refresh_show(); style_screen()
+	if style_msg != "": body.add_child(lbl(style_msg, 15, Color("e8590c"), fb, true))
+	var flow := func() -> HFlowContainer:
+		var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f); return f
+	h4("Paint")
+	var f: HFlowContainer = flow.call()
+	for p in D.PAINTS:
+		f.add_child(_swatch(p, p == c.paint, "", func():
+			style_msg = ""; c.paint = p; Save.save(); main_ref.refresh_show(); style_screen()))
+	for it in Progress.COS.filter(func(x): return x.cat == "paint"):
+		f.add_child(_swatch(it.val, it.val == c.paint, _lock_txt(it), func(): _try_item(it, func():
+			c.paint = it.val; Save.save(); main_ref.refresh_show(); style_screen())))
+	h4("Livery")
+	f = flow.call()
+	for it in Progress.COS.filter(func(x): return x.cat == "livery"):
+		var lt := _lock_txt(it)
+		f.add_child(btn(it.name + ("  ·  " + lt if lt != "" else ""), func(): _try_item(it, func(): save_sty.call("liv", it.val)),
+			"primary" if int(sty.liv) == it.val else "", false, 15))
+	if int(sty.liv) != 0:
+		h4("Livery colour")
+		f = flow.call()
+		for p in Progress.paints():
+			f.add_child(_swatch(p, p == sty.p2, "", func(): style_msg = ""; save_sty.call("p2", p)))
+	for e in [["rims", "Wheels", "rim"], ["lettering", "Tyre lettering", "txt"], ["glow", "Underglow", "glow"]]:
+		h4(e[1])
+		f = flow.call()
+		for it in Progress.COS.filter(func(x): return x.cat == e[0]):
+			f.add_child(_swatch(it.val, it.val == sty[e[2]], _lock_txt(it), func(): _try_item(it, func(): save_sty.call(e[2], it.val))))
+	body.add_child(lbl("Lv = unlocks at that level · $ = buy · WK = weekly challenge reward", 13, MUTED, null, true))
+
+func challenges() -> void:
+	screen = "challenges"; layout("Challenges", "title")
+	Progress.refresh()
+	var st: Dictionary = Save.S.get("streak", {})
+	if int(st.get("n", 0)) > 0: body.add_child(lbl("Daily streak: %d day%s · first race each day pays a bonus" % [st.n, "" if st.n == 1 else "s"], 15, Color("e8590c"), fb, true))
+	for grp in [["daily", "Today", false], ["weekly", "This week (resets Monday)", true]]:
+		h4(grp[1])
+		for c in Save.S.ch[grp[0]]:
+			var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); body.add_child(v)
+			var h := hbox(8); v.add_child(h)
+			var t := lbl(("✓  " if c.done else "") + c.txt, 16, Color("16a36a") if c.done else INK, fb, true); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(t)
+			var rw := Progress.weekly_reward() if grp[2] else Progress.daily_reward(c)
+			h.add_child(lbl(D.money(rw.cash) + " · %d XP" % rw.xp + (" · item" if rw.get("item", false) else ""), 13, MUTED))
+			if c.n > 1 and not c.done: v.add_child(meter("", float(c.prog) / c.n, MAG, "%d/%d" % [c.prog, c.n]))
+
+func rewards_block(rep: Dictionary, cash: int) -> void:
+	h4("Rewards")
+	if cash > 0: body.add_child(lbl("Prize money  +" + D.money(cash), 16, INK, fb))
+	if rep.streak > 0: body.add_child(lbl("Day %d streak bonus  +%s" % [rep.streak, D.money(rep.streak_cash)], 16, Color("e8590c"), fb))
+	var xl := []
+	for l in rep.xp_lines: xl.append(l[0] + (" +%d" % l[1] if l[1] > 0 else ""))
+	body.add_child(lbl("+%d XP   " % rep.xp + " · ".join(xl), 15, MUTED, null, true))
+	for c in rep.challenges:
+		body.add_child(lbl("Challenge done: %s  +%s, +%d XP%s" % [c.txt, D.money(c.cash), c.xp, ("  · unlocked " + c.item) if c.item != "" else ""], 15, Color("16a36a"), fb, true))
+	for L in rep.levels:
+		body.add_child(lbl("LEVEL %d!  +%s%s" % [L.lv, D.money(L.cash), ("  · unlocked " + ", ".join(L.items)) if not L.items.is_empty() else ""], 17, MAG, fi, true))
+	body.add_child(level_bar())
+
 func garage() -> void:
-	screen = "garage"; layout("Garage", "title")
+	screen = "garage"; style_msg = ""; layout("Garage", "title")
 	var id: String = Save.S.current; var c: Dictionary = Save.S.cars[id]; var spec := D.car_by_id(id)
 	var th := hbox(10); th.add_child(lbl(spec.name, 26, INK, fi)); th.add_child(lbl(spec.cls, 15, MUTED)); body.add_child(th)
-	var pr := hbox(8); body.add_child(pr)
-	for p in D.PAINTS:
-		var sw := Button.new(); sw.custom_minimum_size = Vector2(44, 44)
-		var s := StyleBoxFlat.new(); s.bg_color = Color.html(p); s.set_corner_radius_all(22)
-		if p == c.paint:
-			s.border_color = INK; s.set_border_width_all(3)
-		for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, s)
-		sw.pressed.connect(func():
-			Haptics.tick(8); c.paint = p; Save.save(); main_ref.refresh_show(); garage())
-		pr.add_child(sw)
+	var stb := btn("Paint & style  ›", style_screen, "primary", false, 17); stb.custom_minimum_size = Vector2(0, 50); body.add_child(stb)
 	condition_block(id)
 	h4("Performance")
 	for st in Save.car_stats(id, c.up): body.add_child(meter(st[0], st[1]))
@@ -341,7 +449,7 @@ func champ(ti: int) -> void:
 
 func race_champ() -> void:
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var rd: Dictionary = t.rounds[ch.round]; var c: Dictionary = Save.S.cars[Save.S.current]
-	var me := { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": c.dmg }
+	var me := { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(Save.S.cars[Save.S.current]) }
 	var ais := []
 	for d in ch.drivers: ais.append(d.duplicate())
 	var order: Array
@@ -385,6 +493,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 	var hv := VBoxContainer.new(); head.add_child(hv)
 	if out.best != null: hv.add_child(lbl("Best lap " + D.fmt_time(out.best), 16, MUTED))
 	if info.mode == "career": hv.add_child(lbl("No prize money" if out.dnf else "+" + D.money(info.earned), 20, INK, fb))
+	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
 	for r in out.results:
 		var row := hbox(10); body.add_child(row)
 		row.add_child(lbl("DNF" if r.dnf else str(r.pos), 16, MAG if r.isPlayer else MUTED, fb))
@@ -449,6 +558,6 @@ func quick() -> void:
 		var names := D.DRIVERS.duplicate(); names.shuffle(); var cols := D.AI_COLORS.duplicate(); cols.shuffle()
 		var grid := []
 		for k in 8: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
-		grid.insert(4, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null })
+		grid.insert(4, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]) })
 		start_race.emit({ "mode": "quick", "trackId": q.track, "laps": q.laps, "grid": grid,
 			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm }), true)))

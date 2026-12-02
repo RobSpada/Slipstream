@@ -46,8 +46,13 @@ func _pause() -> void:
 
 func _end(cfg: Dictionary, out: Dictionary) -> void:
 	_cleanup(); _back_to_menu()
+	var cash := 0
+	if cfg.mode != "career" and not out.dnf:
+		# quick races pay too (a third of career prize money)
+		cash = int(round(D.PRIZES[mini(out.playerPos, D.PRIZES.size()) - 1] * 0.35 / 10.0)) * 10; Save.S.money += cash
+	if out.has("stats"): out.rep = Progress.award(out.stats)
 	if cfg.mode == "career": ui.after_champ(out)
-	else: ui.results(out, { "mode": "quick" })
+	else: ui.results(out, { "mode": "quick", "cash": cash })
 
 func _cleanup() -> void:
 	if race:
