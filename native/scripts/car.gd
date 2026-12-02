@@ -12,7 +12,8 @@ var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
 var style: Dictionary = Progress.default_style(); var top_y := 1.3
-var hits := 0                                # real (non-scuff) impacts, for clean-lap stats
+var hits := 0
+var tow := 0.0      # slipstream: 0 = clean air, 1 = tucked right in behind the car ahead                                # real (non-scuff) impacts, for clean-lap stats
 var ai_power := 1.0; var ai_grip := 1.0   # adaptive-difficulty headroom for rivals (always 1 for the player)
 var dmg: Dictionary
 # state
@@ -131,7 +132,9 @@ func step(dt: float, T: Track) -> void:
 	# steering at (nearly) full lock - then the car slides: less steering, less side grip, a little less stopping.
 	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse
 	var Fb := brk * brake_max * (0.88 if locked else 1.0)
-	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * lvx * absf(lvx)
+	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along
+	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - 0.6 * tow) * lvx * absf(lvx)
+	if tow > 0 and lvx > 0: Fx += tow * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
 	lvx += ax * dt

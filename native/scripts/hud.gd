@@ -122,6 +122,8 @@ func update_hud(r, dt: float) -> void:
 		var ord: Array = r.order()
 		info.pos = ord.find(P) + 1; info.n = ord.size(); info.lap = clampi(P.laps + 1, 1, r.cfg.laps); info.laps = r.cfg.laps
 		info.time = maxf(0.0, r.time); info.spd = int(round(P.speed * 3.6)); info.eng = P.dmg.engine
+		var was: float = info.get("tow", 0.0); info.tow = P.tow
+		if was < 0.5 and P.tow >= 0.5: Haptics.tick(12)
 	queue_redraw()
 
 func _process(_dt: float) -> void:
@@ -209,6 +211,16 @@ func _draw_hud() -> void:
 	_panel(sc2, GLASS, 10 * u)
 	_text(sc2.position + Vector2(9 * u, 23 * u), spd_s, int(24 * u), Color.WHITE, font_i)
 	_text(sc2.position + Vector2(12 * u + sw, 23 * u), "km/h", int(9 * u), MUTE)
+	# --- slipstream tag above the speed, with the tow strength as a bar ---
+	var tow_v: float = info.get("tow", 0.0)
+	var ta := smoothstep(0.12, 0.35, tow_v)
+	if ta > 0.01:
+		var tt := "SLIPSTREAM"; var tsz := int(12 * u)
+		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
+		var tr := Rect2(s.x / 2 - (tws + 20 * u) / 2, sc2.position.y - 26 * u, tws + 20 * u, 21 * u)
+		_panel(tr, Color(0.1, 0.55, 1.0, 0.55 * ta), 8 * u)
+		draw_rect(Rect2(tr.position.x + 6 * u, tr.end.y - 5 * u, (tr.size.x - 12 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
+		_text(tr.position + Vector2(10 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
 	# --- steering: slim translucent wheel ---
 	var wc := Vector2(76 * u, s.y - 72 * u); var R := 48 * u
 	var steering := false

@@ -23,6 +23,7 @@ func _ready() -> void:
 	elif args.has("spin"): await _spin()
 	elif args.has("livery"): await _livery()
 	elif args.has("prog"): await _prog()
+	elif args.has("tow"): await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
@@ -185,6 +186,45 @@ func _drag(a: Vector2, b: Vector2) -> void:
 		Input.parse_input_event(d); await _frames(1)
 	var u := InputEventScreenTouch.new(); u.index = 0; u.position = b; u.pressed = false; Input.parse_input_event(u)
 	await _frames(1)
+
+func _towtest() -> void:
+	for with_lead in [false, true]:
+		var grid := [{ "name": "Lead", "carId": "kestrel", "color": "1f6feb", "up": {}, "skill": 0.9 },
+			{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
+		main._on_start({ "mode": "quick", "trackId": "parco", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+		var R: Race = main.race; R.active = false; R.pacer = null
+		var T: Track = R.T
+		# longest straight
+		var best := 0; var bl := 0; var run := 0
+		for i in T.N * 2:
+			if absf(T.curv[i % T.N]) < 1.0 / 400.0: run += 1
+			else: run = 0
+			if run > bl: bl = run; best = (i - run + 1) % T.N
+		var i0 := best + 5
+		var lead: Car = R.ais[0].car; var P := R.player
+		var place := func(c: Car, i: int) -> void:
+			i = i % T.N; var p := T.P(i, 0.0)
+			c.x = p.x; c.y = p.y; c.hd = atan2(T.P(i + 1, 0).y - p.y, T.P(i + 1, 0).x - p.x); c.w = 0
+			c.vx = cos(c.hd) * 30.0; c.vy = sin(c.hd) * 30.0; c.idx = i % T.N
+		place.call(P, i0)
+		place.call(lead, i0 + int(7.5 / T.ds) if with_lead else i0 + int(300 / T.ds))
+		R.time = 10.0
+		var mx := 0.0
+		for f in 300:
+			for c: Car in [lead, P]: c.throttle = 1.0; c.brake = 0.0; c.steer_in = 0.0
+			R._tow(1.0 / 60.0)
+			for c: Car in [lead, P]: c.step(1.0 / 60.0, T)
+			mx = maxf(mx, P.tow)
+			if with_lead and f == 100:
+				R.active = true; R.paused = true
+				for k in 3:
+					R._draw(1.0 / 60.0); await _frames(1)
+				main.hud.info.tow = P.tow; main.hud.info.spd = int(P.speed * 3.6); main.hud.queue_redraw(); await _frames(2)
+				await _snap("tow_game")
+				R.active = false; R.paused = false
+			if f % 60 == 59: print("  t=%ds gap=%.1fm player=%.1f lead=%.1f tow=%.2f" % [(f + 1) / 60, Vector2(lead.x - P.x, lead.y - P.y).length(), P.speed * 3.6, lead.speed * 3.6, P.tow])
+		print("TOW lead=%s straight=%.0fm player=%.1f km/h lead=%.1f km/h gap=%.1fm max_tow=%.2f" % [with_lead, bl * T.ds, P.speed * 3.6, lead.speed * 3.6, (lead.prog - P.prog) * T.ds, mx])
+		main.race.queue_free(); main.race = null; await _frames(2)
 
 func _prog() -> void:
 	Save.reset(); Save.S.money = 9000; Save.S.level = 7; Save.S.xp = 900

@@ -794,6 +794,7 @@ func _update(dt: float) -> void:
 			var ah := h * (2.0 if Q.low else 1.0)
 			for ai in ais: ai.update(ah, cars, time)
 		Q.add("ai", _t); _t = Q.t()
+		if go: _tow(h)
 		for c in cars:
 			c.px = c.x; c.py = c.y; c.phd = c.hd
 			if not go:
@@ -893,8 +894,35 @@ func order() -> Array:
 		return a.prog > b.prog)
 	return o
 
+## wind streaks rushing past the player's car while it's in a tow
+var streaks: Array = []; var _streak_mat: StandardMaterial3D
+func _streaks(dt: float) -> void:
+	if player == null: return
+	if streaks.is_empty():
+		_streak_mat = StandardMaterial3D.new(); _streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_streak_mat.albedo_texture = tx_("streak"); _streak_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_streak_mat.cull_mode = BaseMaterial3D.CULL_DISABLED; _streak_mat.disable_fog = true
+		for k in 14:
+			var m := MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(3.4, 0.16); m.mesh = q; m.material_override = _streak_mat
+			m.rotation.x = -PI / 2; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var sd := -1.0 if k % 2 == 0 else 1.0
+			m.position = Vector3(randf_range(-4.0, 3.0), randf_range(0.25, 1.4), sd * (player.W2 + randf_range(0.15, 1.1)) if k < 12 else 0.0)
+			if k >= 12: m.position.y = player.top_y + 0.25
+			m.set_meta("v", randf_range(0.7, 1.2)); m.set_meta("sd", sd)
+			player.root.add_child(m); streaks.append(m)
+	var a := smoothstep(0.15, 0.6, player.tow)
+	_streak_mat.albedo_color = Color(1, 1, 1, 0.95 * a)
+	for m: MeshInstance3D in streaks:
+		m.visible = a > 0.01
+		if not m.visible: continue
+		m.position.x -= player.speed * 0.45 * float(m.get_meta("v")) * dt
+		if m.position.x < -player.L2 - 3.0:
+			m.position.x = player.L2 + randf_range(0.5, 3.0); m.position.y = randf_range(0.25, 1.2)
+			m.position.z = float(m.get_meta("sd")) * (player.W2 + randf_range(0.2, 0.8))
+
 func _draw(dt: float) -> void:
-	_start_lights()
+	_start_lights(); _streaks(dt)
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
 	for c in cars: c.render(alpha)
@@ -974,6 +1002,24 @@ func resume() -> void:
 
 func retire() -> void:
 	player.retired = true; finish_race()
+
+## slipstream: a car directly behind another - in its wake, pointing the same way, within ~35 m - gets a tow that
+## builds over half a second and drops quickly when it pulls out
+func _tow(h: float) -> void:
+	for c: Car in cars:
+		var tgt := 0.0
+		if not (c.wrecked or c.finished) and c.speed > 14.0:
+			var f := Vector2(cos(c.hd), sin(c.hd))
+			for o: Car in cars:
+				if o == c or o.wrecked or o.speed < 12.0: continue
+				var d := Vector2(o.x - c.x, o.y - c.y)
+				var along := d.dot(f)
+				if along < 4.0 or along > 38.0: continue
+				if cos(o.hd - c.hd) < 0.9: continue
+				var lat := absf(d.cross(f)); var wake := 1.0 + along * 0.028
+				if lat > wake: continue
+				tgt = maxf(tgt, (1.0 - smoothstep(7.0, 38.0, along)) * (1.0 - smoothstep(0.35 * wake, wake, lat)))
+		c.tow = move_toward(c.tow, tgt, h * (2.2 if tgt > c.tow else 4.0))
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

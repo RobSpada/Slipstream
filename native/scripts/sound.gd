@@ -124,7 +124,7 @@ func update(race, dt: float) -> void:
 	var spd: float = P.speed; var s01: float = clampf(spd / 60.0, 0, 1)
 	var wet: float = 1.0 if race.W.wet else 0.0
 	_loop("road", s01 * (0.35 + wet * 0.25), 0.7 + s01 * 0.8 + wet * 0.3)
-	_loop("wind", s01 * s01 * 0.45, 0.8 + s01 * 0.5)
+	_loop("wind", s01 * s01 * 0.45 + P.tow * 0.4, 0.8 + s01 * 0.5 + P.tow * 0.25)
 	_loop("squeal", clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (1.0 - wet * 0.6) * (0.0 if P.reverse else 0.5), 0.9 + clampf(P.slip, 0, 1) * 0.2)
 	_loop("scrape", clampf(P.scrape / 20.0, 0, 1) * 0.5, 0.8 + clampf(P.scrape / 30.0, 0, 1) * 0.5)
 	var kerb := 0.0
