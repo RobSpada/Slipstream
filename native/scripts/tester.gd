@@ -20,6 +20,7 @@ func _ready() -> void:
 	elif args.has("pausequit"): await _pausequit(args.pausequit)
 	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("gantry"): await _gantry(args.gantry)
+	elif args.has("spin"): await _spin()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
@@ -173,6 +174,28 @@ func _adapt(spec: String) -> void:
 	var o := R.order()
 	for ai in R.pacer.ais: print("  AI %s slot=%+.2f pace=%.3f nudge=%+.3f spd=%.3f thr=%.2f lk=%.2f wrecked=%s stuckrev=%.1f zone=%.2f" % [ai.car.name, ai.slot, ai.pace, ai.nudge, ai.spd, ai.thr_cap, ai.line_k, ai.car.wrecked, ai.rev_t, ai.car.dmg.zone.f])
 	print("ADAPT %s player=%.2f finished P%d est=%.3f laps=%s" % [trk, pp, o.find(R.player) + 1, R.pacer.est, ",".join(R.lap_times.map(func(x): return "%.1f" % x))])
+
+func _drag(a: Vector2, b: Vector2) -> void:
+	var t := InputEventScreenTouch.new(); t.index = 0; t.position = a; t.pressed = true; Input.parse_input_event(t)
+	await _frames(1)
+	for k in 10:
+		var d := InputEventScreenDrag.new(); d.index = 0; d.position = a.lerp(b, (k + 1) / 10.0); d.relative = (b - a) / 10.0; d.velocity = (b - a) * 6.0
+		Input.parse_input_event(d); await _frames(1)
+	var u := InputEventScreenTouch.new(); u.index = 0; u.position = b; u.pressed = false; Input.parse_input_event(u)
+	await _frames(1)
+
+func _spin() -> void:
+	var sr = main.showroom
+	for scr in ["title", "garage", "quick"]:
+		main.ui.call(scr); await _frames(4)
+		var a0: float = sr.ang
+		await _drag(Vector2(150, 420), Vector2(650, 430))
+		var a1: float = sr.ang
+		await _drag(Vector2(1300, 300), Vector2(1600, 310))     # on the menu panel / title column
+		var a2: float = sr.ang
+		print("SPIN %s open-area turn=%.2f  panel turn=%.2f vel=%.2f" % [scr, a1 - a0, a2 - a1, sr.vel])
+	await _frames(60)
+	print("SPIN idle vel after 1s=%.2f" % sr.vel)
 
 func _gantry(trk: String) -> void:
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }

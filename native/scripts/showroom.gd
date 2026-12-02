@@ -6,6 +6,10 @@ var cam: Camera3D
 var ang := 0.6
 var shown := ""
 var menu_side := false
+# drag to spin, on every menu screen: a drag that starts outside the menu panel turns the car, a flick keeps
+# it turning, and it eases back into the slow idle spin
+const IDLE := 0.35
+var vel := IDLE; var drag_id := -1; var dragging := false; var d0 := Vector2.ZERO; var ui_ref
 
 func _ready() -> void:
 	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; add_child(we)
@@ -39,9 +43,29 @@ func refresh(force := false) -> void:
 	car.mech.visible = car.mech.visible
 	car.render(1.0)
 
+func _input(e: InputEvent) -> void:
+	if not visible or car == null: return
+	if e is InputEventScreenTouch:
+		if e.pressed and drag_id < 0:
+			if ui_ref != null and ui_ref.blocks(e.position): return
+			drag_id = e.index; dragging = false; d0 = e.position
+		elif not e.pressed and e.index == drag_id:
+			drag_id = -1
+			if dragging: get_viewport().set_input_as_handled()
+			dragging = false
+	elif e is InputEventScreenDrag and e.index == drag_id:
+		if not dragging and absf(e.position.x - d0.x) > 8.0: dragging = true
+		if dragging:
+			var k := 5.5 / maxf(get_viewport().get_visible_rect().size.x, 1.0)
+			ang -= e.relative.x * k
+			vel = clampf(-e.velocity.x * k * 0.8, -5.0, 5.0)
+			get_viewport().set_input_as_handled()
+
 func _process(dt: float) -> void:
 	if not visible or car == null: return
-	ang += dt * 0.35
+	if not dragging:
+		ang += vel * dt
+		vel = lerpf(vel, IDLE if vel >= 0 else -IDLE, 1.0 - exp(-dt * 1.6))
 	var vs := get_viewport().get_visible_rect().size
 	var r := 7.2
 	cam.position = Vector3(cos(ang) * r, 2.6, sin(ang) * r)

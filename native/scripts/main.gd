@@ -12,6 +12,7 @@ func _ready() -> void:
 	showroom = preload("res://scripts/showroom.gd").new(); add_child(showroom)
 	ui_layer = CanvasLayer.new(); add_child(ui_layer)
 	ui = preload("res://scripts/ui.gd").new(); ui.main_ref = self; ui_layer.add_child(ui)
+	showroom.ui_ref = ui
 	ui.start_race.connect(_on_start)
 	showroom.activate(); ui.title()
 	if OS.get_cmdline_user_args().size() > 0:

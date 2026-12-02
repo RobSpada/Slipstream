@@ -13,6 +13,15 @@ var q := { "track": "harbour", "laps": 3, "lvl": 0, "wx": "clear", "tm": "day" }
 var screen := ""
 var panel: PanelContainer; var body: VBoxContainer
 var main_ref
+var title_col: Control
+
+## is this screen point on the menu (so a drag there must not spin the showroom car)?
+func blocks(p: Vector2) -> bool:
+	for n in [panel, title_col]:
+		if n != null and is_instance_valid(n) and n.is_visible_in_tree() and n.get_global_rect().has_point(p): return true
+	for c in get_children():
+		if c is ColorRect and c.is_visible_in_tree(): return true      # a confirm dialog is up
+	return false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -173,6 +182,7 @@ func title() -> void:
 	var row := hbox(0); root.add_child(row)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sp)
 	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(470, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 12); row.add_child(col)
+	title_col = col
 	var logo := hbox(0); logo.alignment = BoxContainer.ALIGNMENT_CENTER
 	logo.add_child(lbl("SLIP", 72, MAG, fi)); logo.add_child(lbl("STREAM", 72, INK, fi)); col.add_child(logo)
 	col.add_child(big("Career", career, true)); col.add_child(big("Quick race", quick)); col.add_child(big("Garage", garage))
