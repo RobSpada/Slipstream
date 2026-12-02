@@ -11,6 +11,7 @@ var spec: Dictionary; var name: String; var is_player := false; var color: Strin
 var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.31; var I: float
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
+var ai_power := 1.0; var ai_grip := 1.0   # adaptive-difficulty headroom for rivals (always 1 for the player)
 var dmg: Dictionary
 # state
 var x := 0.0; var y := 0.0; var hd := 0.0; var vx := 0.0; var vy := 0.0; var w := 0.0
@@ -85,7 +86,7 @@ func lat_mu(spd: float) -> float:
 	for wv in dmg.wheels:
 		if wv.off: off += 1
 		elif wv.punct: punct += 1
-	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip
+	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip
 
 func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
@@ -115,7 +116,7 @@ func step(dt: float, T: Track) -> void:
 	var Fmax := mass * G * 0.85
 	var Feng: float
 	if reverse: Feng = 0.0 if lvx < -9 else -thr * Fmax * 0.4 * power_mul
-	else: Feng = thr * minf(Fmax, power * 0.85 * power_mul / maxf(spd, 3.0))
+	else: Feng = thr * minf(Fmax * ai_grip, power * 0.85 * power_mul * ai_power / maxf(spd, 3.0))
 	if dmg.engine < 0.35 and not reverse and randf() < (0.35 - dmg.engine) * 0.25: Feng *= 0.2
 	var offW := 0; var punW := 0
 	for wv in dmg.wheels:

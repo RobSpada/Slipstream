@@ -5,7 +5,7 @@ extends RefCounted
 ## ~20% of the field, so the player always has someone to chase and someone to fend off. The estimate is kept
 ## between races (and saved), so the next race starts at the right level.
 
-const SAVE := "user://pace.cfg"
+const SAVE := "user://pace2.cfg"   # (v2: the first version under-measured, so its saved value is ignored)
 const SPREAD := 0.20              # fastest to slowest rival, as a fraction of the player's pace
 static var memory := -1.0
 
@@ -31,8 +31,8 @@ func _init(t: Track, p: Car, a: Array) -> void:
 	sk = sk / maxf(1, ais.size())
 	# tier sets where the field sits around the player: Club Cup slightly behind, Masters slightly ahead
 	# (rivals lose ~3% to each other in traffic, so the centre sits a touch above the player's own pace)
-	bias = clampf(1.03 + (sk - 0.86) * 0.35, 1.0, 1.065)
-	est = memory if memory > 0 else 0.70
+	bias = clampf(1.10 + (sk - 0.86) * 0.35, 1.07, 1.14)
+	est = memory if memory > 0 else 0.76
 	prior = est
 	sec.resize(int(ceil(T.N * T.ds / 40.0)) + 1); sec.fill(-1.0)
 	# spread the rivals evenly across the band, the higher-skilled ones at the quick end
@@ -72,10 +72,10 @@ func step(dt: float, race_time: float, cars: Array) -> void:
 	for c in cars:
 		if c == P: continue
 		var dd: int = c.prog - P.prog
-		if dd > 0 and dd * T.ds < 35.0 and absf(T.lateral_at(c.idx, c.x, c.y) - my_lat) < 4.0 and c.speed < P.speed + 3.0:
+		if dd > 0 and dd * T.ds < 14.0 and absf(T.lateral_at(c.idx, c.x, c.y) - my_lat) < 2.6 and P.speed < c.speed + 1.0:
 			_held += dt; _lap_held += dt; break
 	if _rt * ref[(_lp % T.N + T.N) % T.N] >= 40.0 and _st > 0:
-		if _held > _st * 0.3:
+		if _held > _st * 0.5:
 			_rt = 0.0; _st = 0.0; _held = 0.0; _seg_sec = int(posmod(_lp, T.N) * T.ds / 40.0); return
 		# one 40 m segment: a spin costs something but can't wreck the estimate
 		var r := clampf(_rt / _st, 0.45, 1.05)
@@ -98,7 +98,7 @@ func lap_done(lap_time: float) -> void:
 	laps_seen += 1
 	var held := _lap_held / maxf(_lap_t, 1.0); _lap_held = 0.0; _lap_t = 0.0
 	# lap 1 includes the standing start, and a lap spent mostly behind someone is the traffic's lap time
-	if lap_time <= 0 or laps_seen < 2 or held > 0.15: return
+	if lap_time <= 0 or laps_seen < 2 or held > 0.3: return
 	# a clean lap faster than the section picture lifts every section a little toward it
 	var r := clampf(ref_lap / lap_time, 0.45, 1.05)
 	if r > est:
@@ -114,7 +114,7 @@ func _gaps(_cars: Array) -> void:
 		var g: float = (ai.car.prog - player.prog) * T.ds
 		var want := 0.0
 		if g > 120.0: want = -minf(0.05, (g - 120.0) / 2000.0)
-		elif g < -120.0: want = minf(0.05, (-g - 120.0) / 2000.0)
+		elif g < -80.0: want = minf(0.08, (-g - 80.0) / 1200.0)
 		ai.nudge = lerpf(ai.nudge, want, 0.25)
 
 func apply(force: bool) -> void:

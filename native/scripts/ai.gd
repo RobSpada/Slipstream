@@ -19,6 +19,8 @@ var bold := 1.0          # keenness to pass (speed margin it needs) and how tigh
 # start: hold the grid lane, then drift onto the line over `settle` metres
 var lane := 0.0; var settle := 400.0; var start_prog := 0
 # pace: speed scale on the grip-limit profile and a throttle ceiling, set by the Pacer
+var line_eff := 1.0
+var diag := {}
 var slot := 0.0; var nudge := 0.0; var pace := 0.8; var spd := 0.85; var thr_cap := 1.0
 
 func _init(c: Car, t: Track, sk: float) -> void:
@@ -26,7 +28,7 @@ func _init(c: Car, t: Track, sk: float) -> void:
 	var R := RandomNumberGenerator.new(); R.randomize()
 	line_k = R.randf_range(0.55, 1.0)
 	apex = R.randi_range(-3, 3)
-	brake_k = R.randf_range(0.72, 0.95)
+	brake_k = R.randf_range(0.82, 1.0)
 	wander_a = R.randf_range(0.2, 0.75); wander_f = R.randf_range(0.04, 0.11); wander_ph = R.randf() * TAU
 	bold = R.randf_range(0.6, 1.4)
 	base = R.randf_range(-0.5, 0.5)
@@ -46,9 +48,9 @@ func set_pace(p: float, force := false) -> void:
 	_set_t(_t_for(p))
 
 ## calibrated with a lone car in clear air: control setting t (CAL_T) -> real lap pace (CAL_P)
-## (averaged over 6 runs on two tracks; the AI tops out around 0.77 of the ideal lap)
-const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
-const CAL_P := [0.536, 0.552, 0.636, 0.700, 0.765, 0.769]
+## (averaged over 4 runs on two tracks; above t = 1 the hidden headroom carries it to ~0.93 of the ideal lap)
+const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.45, 1.6]
+const CAL_P := [0.537, 0.552, 0.627, 0.694, 0.761, 0.788, 0.796, 0.826, 0.872, 0.912, 0.931]
 static func _t_for(p: float) -> float:
 	if p <= CAL_P[0]: return CAL_T[0]
 	for k in range(1, CAL_P.size()):
@@ -56,12 +58,18 @@ static func _t_for(p: float) -> float:
 	return CAL_T[CAL_T.size() - 1]
 
 func _set_t(t: float) -> void:
+	# past the car's own limit (t > 1) a rival gets hidden headroom - more power, a little more grip - so it can
+	# still match a fast player in an upgraded car
+	var x := maxf(0.0, t - 1.0)
+	car.ai_power = 1.0 + x * 1.6; car.ai_grip = 1.0 + x * 0.35
 	var s := t / 0.9
-	spd = clampf(s, 0.55, 0.965)               # corners: never crawling, never more than ~93% of the grip limit
+	spd = clampf(s, 0.55, 1.03 * sqrt(car.ai_grip))   # corners: never crawling; the quickest right at the grip limit
 	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.42, 1.0)
+	# quick drivers use (nearly) the whole line; their own style still shows, just less
+	line_eff = lerpf(line_k, 1.0, clampf((t - 0.7) / 0.35, 0.0, 1.0) * 0.8)
 
 func _tgt(i: int) -> float:
-	return T.line[(i + apex + T.N) % T.N] * line_k
+	return T.line[(i + apex + T.N) % T.N] * line_eff
 
 func _build_profile() -> void:
 	var N := T.N; profile.resize(N)
@@ -156,6 +164,13 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 	if yield_to: vt *= 0.97
 	var kn := T.lineK[i]; var err_out := -(my_lat - (_tgt(i) + offset)) * signf(kn if kn != 0 else 1.0)
 	if absf(kn) > 1.0 / 200 and err_out > 0.6: vt *= 1.0 - minf(0.25, (err_out - 0.6) * 0.12)
+	if not diag.is_empty():
+		var key := "brake" if sp > vt + 1.2 else ("full" if sp < vt - 1.0 and c.throttle >= thr_cap * 0.99 else ("held" if sp < vt - 1.0 else "cruise"))
+		diag[key] = diag.get(key, 0.0) + dt
+		if absf(T.lineK[i]) > 1.0 / 60.0: diag["corner_ratio"] = diag.get("corner_ratio", 0.0) + dt * sp / maxf(vt, 1.0); diag["corner_t"] = diag.get("corner_t", 0.0) + dt
+		if absf(beta) > 0.14: diag["beta"] = diag.get("beta", 0.0) + dt
+		if c.slip > 0.6: diag["slip"] = diag.get("slip", 0.0) + dt
+		if err_out > 0.6 and absf(kn) > 1.0 / 200: diag["wide"] = diag.get("wide", 0.0) + dt
 	if sp < vt:
 		c.throttle = (0.3 if absf(beta) > 0.14 else (0.55 if c.slip > 0.6 else 1.0)) * thr_cap; c.brake = 0
 	elif sp > vt + 1.2:

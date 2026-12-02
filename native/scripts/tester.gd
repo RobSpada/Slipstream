@@ -123,8 +123,8 @@ func _race(spec: String) -> void:
 func _pacecal(spec: String) -> void:
 	var p := spec.split(","); var trk := p[0]
 	var runs := []
-	for tp: float in AIDriver.CAL_T:
-		for rep in 3: runs.append(tp)
+	for tp: float in ([1.0, 1.3, 1.6] if args.has("one") else AIDriver.CAL_T):
+		for rep in (2 if not args.has("one") else 1): runs.append(tp)
 	for tp: float in runs:
 		var grid := []
 		for k in int(p[1]) if p.size() > 1 else 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.88 })
@@ -132,7 +132,7 @@ func _pacecal(spec: String) -> void:
 		main._on_start({ "mode": "quick", "trackId": trk, "laps": 20, "grid": grid, "weather": "clear", "time": "day" })
 		var R: Race = main.race; R.active = false
 		var pc: Pacer = R.pacer; R.pacer = null
-		for ai in R.ais: ai._set_t(tp); ai.pace = tp
+		for ai in R.ais: ai._set_t(tp); ai.pace = tp; ai.diag = { "x": 0.0 }
 		var cum := PackedFloat32Array(); cum.resize(R.T.N + 1)
 		for i in R.T.N: cum[i + 1] = cum[i] + R.T.ds / pc.ref[i]
 		var rt := func(pr: int) -> float: return floorf(float(pr) / R.T.N) * pc.ref_lap + cum[posmod(pr, R.T.N)]
@@ -148,13 +148,14 @@ func _pacecal(spec: String) -> void:
 		rs.sort()
 		var avg := 0.0
 		for v in rs: avg += v
+		for ai in R.ais: print("  DIAG ", JSON.stringify(ai.diag.keys().map(func(k): return "%s=%.1f" % [k, ai.diag[k]])), " spd=%.2f lk=%.2f le=%.2f bk=%.2f" % [ai.spd, ai.line_k, ai.line_eff, ai.brake_k])
 		print("CAL %s target=%.2f achieved avg=%.3f min=%.3f max=%.3f wrecked=%d" % [trk, tp, avg / maxf(1, rs.size()), rs[0], rs[rs.size() - 1], wr])
 		main.race.queue_free(); main.race = null; await _frames(2)
 
 ## a simulated player driving at a fixed pace: where do the rivals end up?
 func _adapt(spec: String) -> void:
 	var p := spec.split(","); var trk := p[0]; var pp := float(p[1]); var lvl := int(p[2]) if p.size() > 2 else 0
-	Pacer.memory = 0.70
+	Pacer.memory = float(p[3]) if p.size() > 3 else 0.70
 	var t: Dictionary = D.TIERS[lvl]
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": t.skill[0] + (t.skill[1] - t.skill[0]) * k / 7.0 })
