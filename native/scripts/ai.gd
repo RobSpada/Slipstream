@@ -42,15 +42,15 @@ func _init(c: Car, t: Track, sk: float) -> void:
 ## pace = target lap speed as a fraction of the ideal lap. Corner speeds scale with it, and slower drivers
 ## also hold back on the straights.
 func set_pace(p: float, force := false) -> void:
-	p = clampf(p, 0.45, 1.0)
+	p = clampf(p, 0.45, 1.05)
 	if not force and absf(p - pace) < 0.002: return
 	pace = p
 	_set_t(_t_for(p))
 
 ## calibrated with a lone car in clear air: control setting t (CAL_T) -> real lap pace (CAL_P)
 ## (averaged over 4 runs on two tracks; above t = 1 the hidden headroom carries it to ~0.93 of the ideal lap)
-const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.45, 1.6]
-const CAL_P := [0.537, 0.552, 0.627, 0.694, 0.761, 0.788, 0.796, 0.826, 0.872, 0.912, 0.931]
+const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.1, 2.4]
+const CAL_P := [0.537, 0.552, 0.627, 0.694, 0.761, 0.788, 0.796, 0.826, 0.872, 0.912, 0.931, 0.963, 0.991, 1.033]
 static func _t_for(p: float) -> float:
 	if p <= CAL_P[0]: return CAL_T[0]
 	for k in range(1, CAL_P.size()):
@@ -114,7 +114,7 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		var o_lat := T.lateral_at(o.idx, o.x, o.y); var gap := my_lat - o_lat
 		if absf(dd) < 6 and absf(gap) < 2.7:
 			push += signf(gap if gap != 0 else (1.0 if c.prog % 2 == 1 else -1.0)) * (2.7 - absf(gap))
-			if dd > 1: yield_to = true
+			if dd > 1 and not o.is_player: yield_to = true   # (a rival never backs off for the player)
 		if dd > 0 and absf(gap) < 3.0 and dd < bd:
 			bd = dd; blocker = { "o": o, "lat": o_lat, "dd": dd }
 	# the line this driver wants: their own version of the ideal, a slow wander, and early in the race

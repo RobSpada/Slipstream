@@ -6,7 +6,7 @@ extends RefCounted
 ## between races (and saved), so the next race starts at the right level.
 
 const SAVE := "user://pace2.cfg"   # (v2: the first version under-measured, so its saved value is ignored)
-const SPREAD := 0.20              # fastest to slowest rival, as a fraction of the player's pace
+const SPREAD := 0.40              # fastest to slowest rival: from 20% slower than the player to 20% faster
 static var memory := -1.0
 
 var T: Track; var player: Car; var ais: Array
@@ -31,7 +31,7 @@ func _init(t: Track, p: Car, a: Array) -> void:
 	sk = sk / maxf(1, ais.size())
 	# tier sets where the field sits around the player: Club Cup slightly behind, Masters slightly ahead
 	# (rivals lose ~3% to each other in traffic, so the centre sits a touch above the player's own pace)
-	bias = clampf(1.10 + (sk - 0.86) * 0.35, 1.07, 1.14)
+	bias = clampf(1.03 + (sk - 0.86) * 0.35, 1.0, 1.07)
 	est = memory if memory > 0 else 0.76
 	prior = est
 	sec.resize(int(ceil(T.N * T.ds / 40.0)) + 1); sec.fill(-1.0)
@@ -83,7 +83,7 @@ func step(dt: float, race_time: float, cars: Array) -> void:
 		# each section is compared only with itself: a better run counts at once, a worse one pulls it down a
 		# third of the way (a spin or a scruffy lap costs something, one bad moment doesn't define the driver)
 		var o := sec[_seg_sec]
-		sec[_seg_sec] = r if o < 0 else (r if r > o else lerpf(o, r, 0.33))
+		sec[_seg_sec] = r if o < 0 else (r if r > o else lerpf(o, r, 0.12))
 		var n := 0; var sm := 0.0
 		for v in sec:
 			if v > 0: n += 1; sm += v
@@ -107,14 +107,12 @@ func lap_done(lap_time: float) -> void:
 		est = lerpf(est, r, 0.5)
 	memory = est; _save()
 
-## when a rival gets far from the player it eases off (ahead) or pushes (behind) - a little, up to 5%, so there's
-## usually someone to race without it ever feeling like a leash
+## rivals never slow down for the player; one left far behind pushes harder (up to 8%) to get back into the fight
 func _gaps(_cars: Array) -> void:
 	for ai in ais:
 		var g: float = (ai.car.prog - player.prog) * T.ds
 		var want := 0.0
-		if g > 120.0: want = -minf(0.05, (g - 120.0) / 2000.0)
-		elif g < -80.0: want = minf(0.08, (-g - 80.0) / 1200.0)
+		if g < -80.0: want = minf(0.08, (-g - 80.0) / 1200.0)
 		ai.nudge = lerpf(ai.nudge, want, 0.25)
 
 func apply(force: bool) -> void:

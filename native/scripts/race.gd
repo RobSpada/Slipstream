@@ -470,6 +470,27 @@ func _build_track() -> void:
 			return [Transform3D(Basis(Vector3.UP, it[2]).scaled(Vector3(it[3], 1, it[4])), Vector3(p.x, 0.028, p.y)), Color.WHITE], pmat, false)
 		pmat.vertex_color_use_as_albedo = false
 
+var _beam_mat: StandardMaterial3D
+static var _beam: ArrayMesh
+## the road pool of one headlamp, in the car's frame (x forward): 13 m long, 0.5 m wide at the lamp, 4.4 m at the
+## far end; brightest a couple of metres out, soft at the sides, fading to nothing at the end
+static func _beam_mesh() -> ArrayMesh:
+	if _beam: return _beam
+	var V := PackedVector3Array(); var C := PackedColorArray()
+	var rows := 14; var cols := [-1.0, -0.6, 0.0, 0.6, 1.0]; var ca := [0.0, 0.75, 1.0, 0.75, 0.0]
+	var Lb := 13.0
+	var pt := func(i: int, j: int) -> Array:
+		var u := float(i) / rows; var x := u * Lb; var hw := 0.25 + u * 2.0
+		var along := smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.25, 1.0, u)) * (1.0 + 0.4 * (1.0 - u))
+		return [Vector3(x, 0, cols[j] * hw), Color(1, 1, 1, clampf(along * ca[j], 0, 1))]
+	for i in rows:
+		for j in cols.size() - 1:
+			var a: Array = pt.call(i, j); var b: Array = pt.call(i, j + 1); var c: Array = pt.call(i + 1, j); var d: Array = pt.call(i + 1, j + 1)
+			for q in [a, c, b, b, c, d]:
+				V.append(q[0]); C.append(q[1])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_COLOR] = C
+	_beam = ArrayMesh.new(); _beam.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return _beam
+
 func _cone_mesh(radius: float, length: float) -> ArrayMesh:
 	var V := PackedVector3Array(); var U := PackedVector2Array(); var Nn := PackedVector3Array(); var seg := 24
 	for k in seg:
@@ -510,12 +531,6 @@ func _build_cars() -> void:
 		cars.append(car)
 		if car.is_player:
 			player = car; car.steer_boost = 1.15   # the player's car turns in a little harder than the AI's
-			if W.lights:
-				for s: float in ([0.0] if Q.low else [-1.0, 1.0]):
-					var sp := SpotLight3D.new(); sp.light_color = Color.html("fff0d8"); sp.spot_range = 60; sp.spot_angle = 32 if Q.low else 26; sp.spot_attenuation = 1.2
-					sp.position = Vector3(car.L2 + 0.1, 0.8, s * car.W2 * 0.62); sp.rotation = Vector3(-0.04, -PI / 2 - s * 0.035, 0)
-					car.root.add_child(sp); car.spot.append(sp)
-				car.spot_i = (3.0 if W.night else 1.6) * W.dark * (1.0 if W.night else 1.6)
 		else:
 			ais.append(AIDriver.new(car, T, e.get("skill", 0.9)))
 			Sound.attach_rival(car)
@@ -532,16 +547,20 @@ func _add_lights(car: Car) -> void:
 			var h := sprite(tx_("glow"), Color(1, 0.95, 0.85) * 2.3, Vector2(0.95, 0.7), Vector3(L + 0.1, 0.605, s * Wd * zz), true, car.root); h.set_meta("side", s); h.visible = false
 			rig.head.append(h)
 	if W.lights:
-		var shaft := ShaderMaterial.new(); shaft.shader = preload("res://shaders/volume.gdshader"); shaft.set_shader_parameter("k", (0.12 if W.night else 0.09) * dk)
+		# headlight pools: one soft fan of light on the road per lamp, starting at the bumper and spreading forward
+		if _beam_mat == null:
+			_beam_mat = StandardMaterial3D.new(); _beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; _beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_beam_mat.vertex_color_use_as_albedo = true; _beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED; _beam_mat.disable_fog = true; _beam_mat.render_priority = 1
+			_beam_mat.albedo_color = Color(1.0, 0.93, 0.78, (0.5 if W.night else 0.3) * maxf(dk, 0.5))
 		for s: float in [-1.0, 1.0]:
-			var bm := sprite(tx_("beam"), Color(1, 0.95, 0.85, (0.42 if W.night else 0.34) * dk), Vector2(Wd * 1.45, 11), Vector3(L + 5.5, 0.06, s * Wd * 0.62), false, car.root)
-			bm.rotation.y = PI / 2 - s * 0.035; bm.set_meta("side", s); rig.beams.append(bm)
-			var cone := MeshInstance3D.new(); cone.mesh = _cone_mesh(1.25, 11); cone.material_override = shaft; cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			cone.position = Vector3(L + 0.08, 0.605, s * Wd * 0.62); cone.rotation = Vector3(0, -s * 0.035, PI / 2); cone.set_meta("side", s)
-			car.root.add_child(cone); rig.cones.append(cone)
+			var bm := MeshInstance3D.new(); bm.mesh = _beam_mesh(); bm.material_override = _beam_mat; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bm.position = Vector3(L + 0.15, 0.06, s * Wd * 0.6); bm.rotation.y = -s * 0.05; bm.set_meta("side", s)
+			car.root.add_child(bm); rig.beams.append(bm)
 	if W.wet:
 		for s: float in [-1.0, 1.0]:
-			for e in [[true, -L - 0.05, s * Wd * 0.58, 3.4, 0.45, 0.25 + 0.5 * dk, Color(1, 0.1, 0.04) * 1.5], [false, L + 0.05, s * Wd * 0.62, 4.6, 0.55, 0.15 + 0.6 * dk, Color(1, 0.94, 0.82) * 1.3]]:
+			for e in [[true, -L - 0.05, s * Wd * 0.58, 3.4, 0.45, 0.25 + 0.5 * dk, Color(1, 0.1, 0.04) * 1.5]]:
 				var rf := sprite(tx_("streak"), e[6], Vector2(e[4], e[3]), Vector3.ZERO, false, self)
 				rf.set_meta("tail", e[0]); rf.set_meta("lx", e[1]); rf.set_meta("lz", e[2]); rf.set_meta("len", e[3]); rf.set_meta("k", e[5]); rf.set_meta("side", s); rf.visible = false
 				rig.refl.append(rf)

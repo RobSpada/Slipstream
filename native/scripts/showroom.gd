@@ -57,8 +57,8 @@ func _input(e: InputEvent) -> void:
 		if not dragging and absf(e.position.x - d0.x) > 8.0: dragging = true
 		if dragging:
 			var k := 5.5 / maxf(get_viewport().get_visible_rect().size.x, 1.0)
-			ang -= e.relative.x * k
-			vel = clampf(-e.velocity.x * k * 0.8, -5.0, 5.0)
+			ang += e.relative.x * k
+			vel = clampf(e.velocity.x * k * 0.8, -5.0, 5.0)
 			get_viewport().set_input_as_handled()
 
 func _process(dt: float) -> void:
