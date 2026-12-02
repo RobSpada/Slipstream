@@ -58,10 +58,12 @@ void fragment() {
 	}
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
+	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine
 	bool chrome = metal > 0.8 && kind < 0.5;
-	ROUGHNESS = chrome ? rough : max(rough, 0.45);
-	METALLIC = chrome ? metal : metal * 0.25;
-	SPECULAR = 0.3;
+	bool glassy = kind > 1.5;
+	ROUGHNESS = chrome ? max(rough, 0.45) : (glassy ? rough : 0.95);
+	METALLIC = chrome ? metal * 0.8 : 0.0;
+	SPECULAR = glassy ? 0.4 : (chrome ? 0.3 : 0.04);
 	if (v_def > 0.01) {
 		vec3 fn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 		if (dot(fn, NORMAL) < 0.0) fn = -fn;
@@ -77,7 +79,8 @@ void light() {
 	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.42, vec3(0.9), b);
 	// crisp cartoon highlight
 	vec3 H = normalize(VIEW + LIGHT);
-	float sp = smoothstep(0.955, 0.965, dot(NORMAL, H)) * (1.0 - ROUGHNESS * 0.8) * step(0.0, ndl);
+	// highlight only on glass and chrome (paint and tyres are matte)
+	float sp = smoothstep(0.955, 0.965, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * step(0.0, ndl);
 	SPECULAR_LIGHT += lc * sp * 1.6;
 	// rim light on the lit side of the silhouette
 	float rim = smoothstep(0.6, 0.66, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(0.0, 0.2, ndl);

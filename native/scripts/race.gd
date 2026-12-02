@@ -215,18 +215,56 @@ func _build_track() -> void:
 	var wmesh := st.commit()
 	var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = vc_mat(null, 0.8); add_child(wmi)
 	var wb := StaticBody3D.new(); wb.collision_layer = 1; var wcs := CollisionShape3D.new(); var cps := ConcavePolygonShape3D.new(); cps.backface_collision = true; cps.set_faces(faces); wcs.shape = cps; wb.add_child(wcs); add_child(wb)
-	# start/finish line + gantry
-	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(1.6, D.HW * 2); line.mesh = lq
-	var lm := StandardMaterial3D.new(); lm.albedo_texture = tx_("checker"); lm.uv1_scale = Vector3(1, 1, 1); lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST; line.material_override = lm
-	line.position = Vector3(T.x[0], 0.04, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
+	# start/finish: a bold three-row chequered line, and a chunky cartoon gantry - candy-striped round pillars,
+	# a fat chequered beam with rounded ends, the SLIPSTREAM sign on top and five start-light pods underneath
+	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(2.4, D.HW * 2); line.mesh = lq
+	var lm := StandardMaterial3D.new(); lm.albedo_texture = tx_("checker3v"); lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	lm.uv1_scale = Vector3(1, 1, 1); if W.night: lm.albedo_color = Color(0.5, 0.5, 0.55)
+	toon(lm); line.material_override = lm
+	line.position = Vector3(T.x[0], 0.045, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
 	var gantry := Node3D.new(); gantry.position = Vector3(T.x[0], 0, T.y[0]); gantry.rotation.y = T.yaw(0); add_child(gantry)
-	var gw0: float = minf(T.wp[0], D.HW + 6.0); var gn0: float = minf(T.wn[0], D.HW + 6.0)
-	box(0.6, 7, 0.6, Color.html("2a2e36"), Vector3(0, 3.5, gw0 + 0.8), 0, gantry); box(0.6, 7, 0.6, Color.html("2a2e36"), Vector3(0, 3.5, -(gn0 + 0.8)), 0, gantry)
-	box(1.2, 1.6, gw0 + gn0 + 2.2, Color.html("2a2e36"), Vector3(0, 7, (gw0 - gn0) / 2), 0, gantry)
+	var gw0: float = minf(T.wp[0], D.HW + 5.0); var gn0: float = minf(T.wn[0], D.HW + 5.0)
+	var nf := 0.55 if W.night else 1.0
+	var mat := func(c: Color, unshaded := false) -> StandardMaterial3D:
+		var m := StandardMaterial3D.new(); m.albedo_color = c * nf; m.albedo_color.a = 1.0
+		if unshaded: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		else: toon(m)
+		return m
+	var red_m: StandardMaterial3D = mat.call(Color.html("ff3b4e")); var wht_m: StandardMaterial3D = mat.call(Color.html("ffffff"))
+	var dark_m: StandardMaterial3D = mat.call(Color.html("23222c"))
+	for zp: float in [gw0 + 1.2, -(gn0 + 1.2)]:
+		# pillar: stacked candy stripes on a chunky base, with a ball on top
+		for k in 7:
+			var cy := CylinderMesh.new(); cy.top_radius = 0.42; cy.bottom_radius = 0.42; cy.height = 1.05; cy.radial_segments = 14
+			var mi := MeshInstance3D.new(); mi.mesh = cy; mi.material_override = red_m if k % 2 == 0 else wht_m; mi.position = Vector3(0, 0.55 + k * 1.05, zp); gantry.add_child(mi)
+		var base := CylinderMesh.new(); base.top_radius = 0.6; base.bottom_radius = 0.75; base.height = 0.5; base.radial_segments = 14
+		var bmi := MeshInstance3D.new(); bmi.mesh = base; bmi.material_override = dark_m; bmi.position = Vector3(0, 0.25, zp); gantry.add_child(bmi)
+	# beam: chequered box with rounded caps
+	var span := gw0 + gn0 + 2.4; var zc := (gw0 - gn0) / 2.0
+	var beam := MeshInstance3D.new(); var bbx := BoxMesh.new(); bbx.size = Vector3(1.5, 1.5, span); beam.mesh = bbx
+	var chk := StandardMaterial3D.new(); chk.albedo_color = Color.html("2b2f52") * Color(nf, nf, nf); toon(chk); beam.material_override = chk
+	beam.position = Vector3(0, 8.2, zc); gantry.add_child(beam)
+	for zs: float in [-1.0, 1.0]:
+		var cap := MeshInstance3D.new(); var cs := SphereMesh.new(); cs.radius = 0.95; cs.height = 1.9; cs.radial_segments = 14; cs.rings = 8
+		cap.mesh = cs; cap.material_override = red_m; cap.position = Vector3(0, 8.2, zc + zs * span / 2); gantry.add_child(cap)
+	# SLIPSTREAM sign standing on the beam, readable from both directions
 	for sgn: float in [-1.0, 1.0]:
-		var sign := MeshInstance3D.new(); var sq := QuadMesh.new(); sq.size = Vector2(gw0 + gn0, 1.4); sign.mesh = sq
-		var sm := StandardMaterial3D.new(); sm.albedo_texture = tx_("gantry"); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sign.material_override = sm
-		sign.position = Vector3(sgn * 0.61, 7, (gw0 - gn0) / 2); sign.rotation.y = sgn * PI / 2; gantry.add_child(sign)
+		var sign := MeshInstance3D.new(); var sq := QuadMesh.new(); sq.size = Vector2(minf(span - 2.0, 14.0), 1.6); sign.mesh = sq
+		var sm := StandardMaterial3D.new(); sm.albedo_texture = tx_("gantry"); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.albedo_color = Color(nf, nf, nf); sign.material_override = sm
+		sign.position = Vector3(0.45 + sgn * 0.1, 10.1, zc); sign.rotation.y = sgn * PI / 2; gantry.add_child(sign)
+	var sb := MeshInstance3D.new(); var sbm := BoxMesh.new(); sbm.size = Vector3(0.18, 1.8, minf(span - 1.8, 14.2)); sb.mesh = sbm; sb.material_override = dark_m
+	sb.position = Vector3(0.45, 10.1, zc); gantry.add_child(sb)
+	# five start-light pods hanging under the beam (they follow the countdown)
+	start_pods.clear()
+	for k in 5:
+		var pod := MeshInstance3D.new(); var pbm := BoxMesh.new(); pbm.size = Vector3(1.25, 0.5, 1.25); pod.mesh = pbm; pod.material_override = dark_m
+		var zz := zc + (k - 2) * 1.6
+		pod.position = Vector3(-1.0, 9.1, zz); gantry.add_child(pod)
+		var lens := MeshInstance3D.new(); var lsm := SphereMesh.new(); lsm.radius = 0.48; lsm.height = 0.6; lsm.radial_segments = 14; lsm.rings = 6; lens.mesh = lsm
+		var lmat := StandardMaterial3D.new(); lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lmat.albedo_color = Color(0.3, 0.07, 0.09)
+		lmat.emission_enabled = true; lmat.emission = Color.BLACK
+		lens.material_override = lmat; lens.position = Vector3(-1.0, 9.4, zz); gantry.add_child(lens)
+		start_pods.append(lmat)
 	var R := RandomNumberGenerator.new(); R.seed = hash(T.def.id)
 	# scenery must sit outside every barrier with room to spare for its own size
 	var far_ok := func(x: float, y: float, mn: float) -> bool: return T.clearance(x, y) > mn
@@ -251,16 +289,41 @@ func _build_track() -> void:
 		var bq := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(7, 1.05); bq.mesh = qm
 		var bmat := StandardMaterial3D.new(); bmat.albedo_texture = tx_(ads[n % 4]); bmat.cull_mode = BaseMaterial3D.CULL_DISABLED; bq.material_override = bmat
 		bq.position = Vector3(p.x, 1.35, p.y); bq.rotation.y = T.yaw(i) + (PI if sg > 0 else 0.0); add_child(bq)
-	# distance boards before corner entries
+	# 200 / 100 / 50 m countdown boards before every braking corner (as on F1 circuits): only where a straight
+	# leads into a real corner, on the outside of the approach, tilted back so they read from the camera
+	var board_mats := {}
+	for nm in [200, 100, 50]:
+		var dm := StandardMaterial3D.new(); dm.albedo_texture = tx_("dist_%d" % nm); dm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; dm.albedo_color = Color(0.55, 0.55, 0.6) if W.night else Color.WHITE
+		board_mats[nm] = dm
+	var post_m := StandardMaterial3D.new(); post_m.albedo_color = Color.html("2a2d36"); toon(post_m)
+	var bmesh := QuadMesh.new(); bmesh.size = Vector2(4.0, 2.0)
+	var pmesh := BoxMesh.new(); pmesh.size = Vector3(0.2, 1.8, 0.2)
+	var last_entry := -100000; var n_boards := 0
 	for i in T.N:
-		var k0: float = absf(T.curv[(i - 1 + T.N) % T.N]); var k1: float = absf(T.curv[i])
-		if not (k0 < 1.0 / 70 and k1 >= 1.0 / 70): continue
-		var sg := -1.0 if T.curv[i] > 0 else 1.0
-		for j in 3:
-			var nm: int = [3, 2, 1][j]; var ii := (i - int(round(nm * 33 / T.ds)) + T.N) % T.N; var p := T.P(ii, sg * (T.wall(ii, sg) - 0.9))
-			var db := MeshInstance3D.new(); var dq := QuadMesh.new(); dq.size = Vector2(1.1, 1.1); db.mesh = dq
-			var dm := StandardMaterial3D.new(); dm.albedo_texture = tx_("dist_%d" % nm); dm.cull_mode = BaseMaterial3D.CULL_DISABLED; db.material_override = dm
-			db.position = Vector3(p.x, 1.6, p.y); db.rotation.y = T.yaw(ii) + PI / 2; add_child(db)
+		if absf(T.curv[i]) < 1.0 / 75.0 or absf(T.curv[(i - 1 + T.N) % T.N]) >= 1.0 / 75.0: continue
+		# step back over the corner's easing zone, then measure the straight before it
+		var ease := 0
+		while ease < int(40 / T.ds) and absf(T.curv[(i - ease - 1 + T.N) % T.N]) >= 1.0 / 130.0: ease += 1
+		var run := ease
+		while run < int(300 / T.ds) and absf(T.curv[(i - run - 1 + T.N) % T.N]) < 1.0 / 130.0: run += 1
+		if run * T.ds < 70.0: continue
+		# a braking corner: at least 30 degrees of turn in the next 80 m
+		var turn := 0.0
+		for o in int(80 / T.ds): turn += T.curv[(i + o) % T.N] * T.ds
+		if absf(turn) < deg_to_rad(30): continue
+		if i - last_entry < int(100 / T.ds): continue
+		last_entry = i
+		var sg := -1.0 if turn > 0 else 1.0    # outside of the coming corner
+		for nm in [200, 100, 50]:
+			if nm + 15 > run * T.ds: continue
+			var ii := (i - int(round(nm / T.ds)) + T.N) % T.N
+			var p := T.P(ii, sg * (D.HW + 4.0))
+			var sgn := Node3D.new(); sgn.position = Vector3(p.x, 0, p.y); add_child(sgn)
+			var pole := MeshInstance3D.new(); pole.mesh = pmesh; pole.material_override = post_m; pole.position.y = 0.9; sgn.add_child(pole)
+			var bd := MeshInstance3D.new(); bd.mesh = bmesh; bd.material_override = board_mats[nm]
+			bd.position = Vector3(0, 2.1, 0.05); bd.rotation.x = -1.06; bd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sgn.add_child(bd)
+			n_boards += 1; boards_at.append(ii)
 	# pit building along the start straight
 	var i0 := (T.N - int(round(70 / T.ds))) % T.N; var i1 := T.N - int(round(6 / T.ds)); var im2 := (i0 + i1) / 2
 	var pp := T.P(im2, -(T.wn[im2] + 16)); var plen := (i1 - i0) * T.ds
@@ -471,6 +534,8 @@ func _add_lights(car: Car) -> void:
 
 # ======================================================================= loop
 var last_flash := 0.0
+var start_pods: Array = []
+var boards_at: Array = []
 var ai_tick := 0
 
 func _process(dt: float) -> void:
@@ -613,6 +678,7 @@ func order() -> Array:
 	return o
 
 func _draw(dt: float) -> void:
+	_start_lights()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
 	for c in cars: c.render(alpha)
@@ -703,3 +769,18 @@ func finish_race() -> void:
 	var out := { "results": res, "playerPos": ord.find(P) + 1, "dnf": P.wrecked or P.retired, "best": best, "dmg": P.serialize_damage(), "report": Save.damage_report(P.dmg, P.spec) }
 	active = false; Sound.stop_all()
 	finished.emit(out)
+
+## gantry start lights: red pods come on one by one during the countdown, all go green at the start, then off
+var _pods_state := -2
+func _start_lights() -> void:
+	if start_pods.is_empty(): return
+	var st := -1
+	if time < 0: st = clampi(int(floor((time + 3.2) / 0.64)) + 1, 0, 5)
+	elif time < 1.4: st = 6
+	if st == _pods_state: return
+	_pods_state = st
+	for k in start_pods.size():
+		var m: StandardMaterial3D = start_pods[k]
+		if st == 6: m.emission = Color("2bff6a"); m.albedo_color = Color("2bff6a")
+		elif st >= 0 and k < st: m.emission = Color("ff2333"); m.albedo_color = Color("ff2333")
+		else: m.emission = Color.BLACK; m.albedo_color = Color(0.25, 0.05, 0.06)

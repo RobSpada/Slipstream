@@ -19,6 +19,7 @@ func _ready() -> void:
 	elif args.has("brake"): await _brake_test()
 	elif args.has("pausequit"): await _pausequit(args.pausequit)
 	elif args.has("pace"): await _pace(args.pace)
+	elif args.has("gantry"): await _gantry(args.gantry)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
@@ -112,6 +113,32 @@ func _race(spec: String) -> void:
 		var P: Car = R.player; R.active = false
 		R.camera.position = Vector3(P.ix + 6, 4, P.iy + 7); R.camera.look_at(Vector3(P.ix, 0.6, P.iy), Vector3.UP)
 		await _frames(3); await _snap("race_close_%s_%s" % [tod, wx])
+
+func _gantry(trk: String) -> void:
+	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }
+	main.ui.quick(); await _frames(2)
+	var grid := []
+	for k in 6: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(3, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race
+	print("BOARDS ", trk, " ", R.boards_at.size())
+	R.time = -1.0
+	for i in 20: R._draw(1.0 / 60.0); await get_tree().process_frame
+	R.time = -1.0; R._draw(0.0)
+	await _snap("gantry_game_" + trk)
+	R.active = false
+	var T: Track = R.T
+	var a := T.P(T.N - int(26 / T.ds), 0.0); var b := T.P(0, 0.0)
+	R.time = -1.0; R._start_lights()
+	R.camera.position = Vector3(a.x, 7.0, a.y); R.camera.look_at(Vector3(b.x, 7.5, b.y), Vector3.UP)
+	await _frames(3); await _snap("gantry_" + trk)
+	if R.boards_at.size() > 0:
+		var bi: int = R.boards_at[0]
+		var d := T.P(bi + int(75 / T.ds), 0.0)
+		var d3 := Vector3(d.x, 0.0, d.y)
+		R.camera.position = d3 + Vector3(0, 70, 38); R.camera.look_at(d3, Vector3.UP)
+		await _frames(3); await _snap("boards_" + trk)
 
 func _crash() -> void:
 	var sr = main.showroom

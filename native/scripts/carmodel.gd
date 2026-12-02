@@ -418,6 +418,19 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var t := k * TAU / 5.0
 		wb.add(Geo.cylinder(0.011, 0.011, 0.03, 6), c("9da3a9"), "c", Geo.M(cos(t) * 0.04, sin(t) * 0.04, s1 * 0.12, PI / 2))
 	out.wheel = wb.build()
+	# white sidewall lettering: a textured disc on each sidewall (the inner one has mirrored UVs, so on the left-hand
+	# wheels, which are mirrored, it reads the right way round from outside)
+	var tP := []; var tU := []
+	var NS := 28; var rr := r * 0.985
+	for face: float in [1.0, -1.0]:
+		var zf := face * 0.1385
+		for k in NS:
+			var a0 := k * TAU / NS; var a1 := (k + 1) * TAU / NS
+			for q in [[0.0, 0.0], [rr, a0], [rr, a1]]:
+				var v := Vector3(cos(q[1]) * q[0], sin(q[1]) * q[0], zf); tP.append(v)
+				var uu := 0.5 + v.x / (2.0 * rr); var vv := 0.5 - v.y / (2.0 * rr)
+				tU.append(Vector2(uu if face > 0 else 1.0 - uu, vv))
+	out.tyre_text = _uv_mesh(PackedVector3Array(tP), PackedVector2Array(tU))
 	var bb := Geo.Builder.new()
 	bb.add(Geo.cylinder(r * 0.52, r * 0.52, 0.025, 14), c("6f747b"), "c", Geo.M(0, 0, s1 * 0.03, PI / 2))
 	bb.box(0.12, 0.16, 0.06, -r * 0.34, r * 0.22, s1 * 0.05, c("d23a2a"), "t", 0, 0, 0.5)

@@ -369,6 +369,8 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
 		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
+		var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat()
+		brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
 		if not (Q.low and not is_player):
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
 		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })
@@ -549,3 +551,12 @@ static func _blob_mat() -> StandardMaterial3D:
 	_blob.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; _blob.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_blob.render_priority = -1
 	return _blob
+
+static var _ttm: StandardMaterial3D
+static func _tyre_text_mat() -> StandardMaterial3D:
+	if _ttm: return _ttm
+	_ttm = StandardMaterial3D.new(); _ttm.albedo_texture = load("res://tex/tyre_brand.png")
+	_ttm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; _ttm.alpha_scissor_threshold = 0.45
+	_ttm.roughness = 1.0; _ttm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; _ttm.cull_mode = BaseMaterial3D.CULL_BACK
+	_ttm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	return _ttm
