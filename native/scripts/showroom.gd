@@ -15,7 +15,7 @@ func _ready() -> void:
 	var spots := PackedVector3Array([Vector3(0.1, 1, 0.15).normalized(), Vector3(1, 0.3, 0.7).normalized(), Vector3(-1, 0.35, -0.4).normalized(), Vector3(0.2, 0.15, -1).normalized()])
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
 	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("ece7f6")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.55; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.42; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
 	var key := DirectionalLight3D.new(); key.light_energy = 1.1; key.shadow_enabled = true; key.look_at_from_position(Vector3(4, 10, 6), Vector3.ZERO, Vector3.UP); add_child(key)
 	var floor_mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 4.2; cm.bottom_radius = 4.2; cm.height = 0.02; cm.radial_segments = 64; floor_mi.mesh = cm

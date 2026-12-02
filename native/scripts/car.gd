@@ -122,7 +122,10 @@ func step(dt: float, T: Track) -> void:
 		if wv.off: offW += 1
 		elif wv.punct: punW += 1
 	var roll := mass * G * (0.015 + 0.05 * grass / 4.0 + 0.42 * gravel / 4.0 + 0.03 * punW + 0.25 * offW)
-	var Fb := brk * brake_max
+	# ABS-style braking: a hard stop with steering intact. The wheels only lock when you stamp on the brake while
+	# steering at (nearly) full lock - then the car slides: less steering, less side grip, a little less stopping.
+	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse
+	var Fb := brk * brake_max * (0.88 if locked else 1.0)
 	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * lvx * absf(lvx)
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
@@ -140,10 +143,11 @@ func step(dt: float, T: Track) -> void:
 	wT += pull * minf(spd, 30.0) / 30.0 * (1.0 if lvx >= 0 else -1.0)
 	var drifting: bool = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
 	if drifting: wT *= 1.3
+	if locked: wT *= 0.35
 	spin_t -= dt
 	var spinning := spin_t > 0
 	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else 11.0))
-	var grip_rate := 1.0 if spinning else (1.7 if drifting else 6.0)
+	var grip_rate := 1.0 if spinning else (1.7 if drifting else (2.2 if locked else 6.0))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	var lim := mu * G * dt * 1.1
 	dvy = clampf(dvy, -lim, lim)
@@ -157,7 +161,7 @@ func step(dt: float, T: Track) -> void:
 	x += vx * dt; y += vy * dt; hd += w * dt
 	axL = ax; ayL = lvx * w
 	var side: float = absf(lvy); var sl := minf(1.0, (side - 1.4) / 4.0) if side > 1.4 else 0.0
-	var lock := 0.6 if (brk > 0.85 and spd > 12) else 0.0
+	var lock := 0.75 if locked else 0.0
 	for i in 4:
 		var W: Dictionary = wheels[i]; var Dw: Dictionary = dmg.wheels[i]
 		W.spin += lvx / r * dt
@@ -185,10 +189,10 @@ func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Stri
 	var lp := to_local(wx, wy); var lx := lp.x; var ly := lp.y
 	var dl := dir_local(fdx, fdy)
 	# Gentler damage: contacts under ~2 m/s (7 km/h) only scuff the paint, and each hit does ~40% of the old damage.
-	if spd < 2.0:
+	if spd < 1.6:
 		scuff(wx, wy, clampf(spd * 0.15, 0.05, 0.3)); return
-	var sev: float = maxf(0.0, spd - 2.0) / dur
-	var amt := 0.0042 * pow(sev, 1.5)
+	var sev: float = maxf(0.0, spd - 1.6) / dur
+	var amt := 0.0062 * pow(sev, 1.5)
 	var d := dmg; var P: Dictionary = d.parts
 	var wf: float = maxf(0.0, lx / L2); var wr: float = maxf(0.0, -lx / L2); var wrt: float = maxf(0.0, ly / W2); var wl: float = maxf(0.0, -ly / W2)
 	var sw := wf + wr + wrt + wl
@@ -314,6 +318,14 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
 	var bm := MeshInstance3D.new(); bm.mesh = model.body; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
+	# cartoon ink outline: an inverted shell around the body that dents along with it
+	var ol_sh: Shader = preload("res://shaders/outline.gdshader")
+	var mk_ol := func(off: Vector3, buckle: float) -> ShaderMaterial:
+		var m := ShaderMaterial.new(); m.shader = ol_sh
+		m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle); m.set_shader_parameter("half_w", W2)
+		mats.append(m); return m
+	var olm := MeshInstance3D.new(); olm.mesh = model.outline; olm.material_override = mk_ol.call(Vector3.ZERO, 0.7)
+	olm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(olm)
 	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
 	if Q.low:
 		# browser build: no shadow maps, a soft contact shadow quad under the car instead
@@ -335,6 +347,12 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var pm := MeshInstance3D.new(); pm.mesh = model.parts[k]; pm.material_override = mk.call(home, buckle); pm.position = home
 		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; pm.set_meta("home", home)
 		body.add_child(pm); part_nodes[k] = pm
+		# outlines on the big panels too (native app only: each is an extra draw)
+		if not Q.low and k in ["bumperF", "bumperR", "bonnet"]:
+			if not model.has("part_ol"): model["part_ol"] = {}
+			if not model.part_ol.has(k): model.part_ol[k] = Geo.outline_mesh(model.parts[k])
+			var po := MeshInstance3D.new(); po.mesh = model.part_ol[k]; po.material_override = mk_ol.call(home, buckle)
+			po.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; pm.add_child(po)
 	for k in model.lamps:
 		var lm := ShaderMaterial.new(); lm.shader = lsh
 		lm.set_shader_parameter("tint", Color(1.0, 0.96, 0.85) if k.begins_with("lightF") else Color.WHITE)
@@ -514,7 +532,7 @@ static func car_collide(A: Car, B: Car) -> void:
 	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
 	var sp := -vn
 	if sp > 1.0:
-		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.72, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.72, "car")
+		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.78, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.78, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
 

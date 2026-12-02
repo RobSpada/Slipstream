@@ -191,6 +191,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	B.box(0.24, 0.035, 0.2, (xA + xC) / 2.0 + 0.32, yRoof + 0.045, 0, paint, "p", 0, 0, 0.12)
 	B.box(0.02, 0.026, 0.16, (xA + xC) / 2.0 + 0.44, yRoof + 0.05, 0, TRIM, "t", 0, 0, 0.12)
 	out.body = B.build()
+	out.outline = Geo.outline_mesh(out.body, true)
 
 	# ---- decals: door roundels + roof number (one mesh, UVs), windscreen banner
 	var dP := []; var dU := []

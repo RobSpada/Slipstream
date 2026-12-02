@@ -30,7 +30,7 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	sparks = _psys(500, add_sh, dot, { "gravity": 14.0, "s0": 0.16, "grow": 0.0, "a0": 1.0, "fade_in": 40.0, "stick": true })
 	flames = _psys(240, add_sh, dot, { "gravity": -2.0, "drag": 3.0, "s0": 0.32, "grow": 0.6, "a0": 1.0, "fade_in": 30.0 })
 	glass = _psys(400, add_sh, dot, { "gravity": 14.0, "s0": 0.07, "grow": 0.0, "a0": 0.9, "fade_in": 40.0, "stick": true })
-	smoke = _psys(500, mix_sh, dot, { "gravity": -0.6, "drag": 1.6, "s0": 1.3, "grow": 2.6, "a0": 0.45 })
+	smoke = _psys(500, mix_sh, dot, { "gravity": -0.6, "drag": 1.6, "s0": 1.0, "grow": 1.7, "a0": 0.45, "cartoon": true })
 	spray = _psys(700, mix_sh, dot, { "gravity": -0.3, "drag": 2.0, "s0": 0.8, "grow": 4.0, "a0": 0.24 }) if conditions.wet else null
 	spray_col = (conditions.fog_col as Color) * (1.6 if conditions.night else 1.12)
 	# skid marks

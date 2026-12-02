@@ -56,7 +56,8 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY; env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.75; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = W.exp * 0.8; env.tonemap_white = 6.0
+	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.12; env.adjustment_contrast = W.grade[1]
@@ -141,12 +142,20 @@ func multimesh(mesh: Mesh, list: Array, setup: Callable, mat: Material, shadow :
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi); return mi
 
+## cartoon ink outline for a MultiMesh: draws the same instances again, inflated and inside-out, in ink
+func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
+	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/outline_env.gdshader")
+	m.set_shader_parameter("width", width); m.set_shader_parameter("mode", 1 if radial else 0)
+	if W.night: m.set_shader_parameter("ink", Color(0.03, 0.03, 0.06))
+	var o := MultiMeshInstance3D.new(); o.multimesh = mi.multimesh; o.material_override = m
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o)
+
 # ======================================================================= track scene
 func _build_track() -> void:
 	var b := T.bounds
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
 	var gbase := Color.html(T.def.ground)
-	var gc := Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.45), gbase.v * 0.82)
+	var gc := Color.from_hsv(gbase.h + 0.02, minf(1.0, gbase.s * 1.9), gbase.v * 0.6)
 	if W.wet:
 		gc = gc.lerp(Color.html("4a524a"), 0.35) * 0.7
 	if W.night: gc = gc * 0.55
@@ -169,12 +178,12 @@ func _build_track() -> void:
 	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.30, 0.315, 0.37), 0.02], road)
 	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.255, 0.265, 0.315), 0.022], road)
 	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
-	var gravel_col := Color(0.70, 0.52, 0.32) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(0.70, 0.43, 0.17) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		strip(func(i):
 			if absf(T.curv[i]) < 1.0 / 75: return null
-			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), L.call(0.96, 0.2, 0.24) if int(i / 1.5) % 2 == 0 else L.call(0.98, 0.98, 0.98), 0.035], road)
+			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), L.call(0.92, 0.035, 0.045) if int(i / 1.5) % 2 == 0 else L.call(0.98, 0.98, 0.98), 0.035], road)
 		# gravel traps in the run-off
 		strip(func(i):
 			var g0 := T.gravel_from(i, sg)
@@ -217,7 +226,7 @@ func _build_track() -> void:
 	var R := RandomNumberGenerator.new(); R.seed = hash(T.def.id)
 	# scenery must sit outside every barrier with room to spare for its own size
 	var far_ok := func(x: float, y: float, mn: float) -> bool: return T.clearance(x, y) > mn
-	var inst_mat := StandardMaterial3D.new(); inst_mat.vertex_color_use_as_albedo = true; inst_mat.roughness = 0.9; toon(inst_mat)
+	var inst_mat := StandardMaterial3D.new(); inst_mat.vertex_color_use_as_albedo = true; inst_mat.vertex_color_is_srgb = true; inst_mat.roughness = 0.9; toon(inst_mat)
 	# tyre walls on the outside of corners
 	var tyres := []
 	for i in T.N:
@@ -226,7 +235,9 @@ func _build_track() -> void:
 		var sg := -1.0 if k > 0 else 1.0
 		for row: float in [0, 1]: tyres.append([T.P(i, sg * (T.wall(i, sg) - 0.3 - row * 0.62)), i, row])
 	var tyg := CylinderMesh.new(); tyg.top_radius = 0.32; tyg.bottom_radius = 0.32; tyg.height = 0.95; tyg.radial_segments = 10; tyg.rings = 1
-	multimesh(tyg, tyres, func(it): return [Transform3D(Basis(), Vector3(it[0].x, 0.475, it[0].y)), Color.html("1a1b1e") if it[2] else (Color.html("d62b2b") if (it[1] / 2) % 3 == 0 else Color.html("18191c"))], inst_mat)
+	var tyre_cols := ["ff4d5a", "ffffff", "2f8cff", "ffd23f"]
+	var mm_ty := multimesh(tyg, tyres, func(it): return [Transform3D(Basis(), Vector3(it[0].x, 0.475, it[0].y)), Color.html(tyre_cols[(int(it[1]) / 2 + int(it[2])) % 4]) * (0.55 if W.night else 1.0)], inst_mat)
+	ink(mm_ty, 0.05)
 	# advertising boards along the straights
 	var ads := ["ad_rebel", "ad_volta", "ad_kestrel", "ad_slip"]; var n := 0
 	for i in range(0, T.N, 9):
@@ -263,8 +274,8 @@ func _build_track() -> void:
 		var p := T.P(i, T.wp[i] + 14)
 		if not far_ok.call(p.x, p.y, 15.0): continue
 		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
-		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("8d949c") if r2 % 2 else Color.html("a3aab2"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
-		box(27, 0.3, 6.5, Color.html("2a2e36"), Vector3(0, 5.2, -0.5), 0, grp)
+		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("3fa7ff") if r2 % 2 else Color.html("ffffff"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
+		box(27, 0.3, 6.5, Color.html("ff4d6d"), Vector3(0, 5.2, -0.5), 0, grp)
 		var yy := T.yaw(i)
 		for r2 in 4:
 			for c2 in 34:
@@ -326,32 +337,43 @@ func _build_track() -> void:
 		if is_bld:
 			var half := Vector2(10 + r3 * 12, 10 + fmod(r3 * 7, 1.0) * 12).length() / 2
 			if clr < half + 4: continue
+			# no building piles: keep a street's width between neighbours
+			var crowded := false
+			for o in blds:
+				var oh := Vector2(10 + o[2] * 12, 10 + fmod(o[2] * 7, 1.0) * 12).length() / 2
+				if Vector2(o[0] - p.x, o[1] - p.y).length() < half + oh + 3.0: crowded = true; break
+			if crowded: continue
 			blds.append([p.x, p.y, r3, clr])
 		elif clr < 4.5: continue
 		elif rr < 0.45: con.append([p.x, p.y, r3, clr])
 		else: broad.append([p.x, p.y, r3, clr])
 	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 10; cone_m.rings = 1
-	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.roughness = 1.0; toon(tree_mat)
-	multimesh(cone_m, con, func(it):
+	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
+	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.33 + it[2] * 0.06, 0.62, (0.36 + it[2] * 0.1) * (0.6 if W.night else 1.0))], tree_mat)
-	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 4.6; crown_m.radial_segments = 12; crown_m.rings = 7
-	multimesh(crown_m, broad, func(it):
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
+	ink(mm_cone, 0.14)
+	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 14; crown_m.rings = 8
+	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.48 + it[2] * 0.14) * (0.6 if W.night else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)
+	ink(mm_crown, 0.16)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 6
-	multimesh(trunk, con + broad, func(it):
+	var mm_trunk := multimesh(trunk, con + broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6)
-		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("6b4a33")], tree_mat)
+		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
+	ink(mm_trunk, 0.1)
 	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
-	var pl := ["f6e7cf", "dfeaf2", "f9dcd6", "dcefe2", "e8e0f4", "fff1c9"]
+	var pl := ["ffc98a", "8fcbff", "ff9fb3", "9ee6b4", "c3adff", "ffe77a"]
 	var roofs := ["ff6b5e", "3cb4c8", "f2b134", "7b6cf0", "4fbf73", "ff8fb1"]
-	multimesh(bm, blds, func(it):
+	var mm_b := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
-	multimesh(bm, blds, func(it):
+	ink(mm_b, 0.035, true)
+	var mm_r := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.0, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.5, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
+	ink(mm_r, 0.035, true)
 	# low drifting mist sheets
 	if W.mist > 0:
 		for k in (1 if Q.low else 2):

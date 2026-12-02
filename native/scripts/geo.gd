@@ -227,3 +227,29 @@ static func smooth_normals(P: PackedVector3Array, crease_deg: float) -> PackedVe
 				if fi.dot(fn[j]) > ct: s += fn[j]
 			out[i] = s.normalized() if s.length_squared() > 0 else fi
 	return out
+
+## Outline shell for an inverted-hull ink line: same triangles, but every vertex gets the average normal of all
+## vertices at that position (no hard edges), so pushing along it never opens cracks.
+static func outline_mesh(src: ArrayMesh, panels_only := false) -> ArrayMesh:
+	var a := src.surface_get_arrays(0)
+	var P: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var N: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	if panels_only:
+		# keep only paint and glass triangles: thin trim (antenna, wipers, handles) would turn into thick black sticks
+		var K: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+		var P2 := PackedVector3Array(); var N1 := PackedVector3Array()
+		for f in range(0, P.size(), 3):
+			if K[f].x > 0.5:
+				for o in 3: P2.append(P[f + o]); N1.append(N[f + o])
+		P = P2; N = N1
+	var acc := {}
+	for i in P.size():
+		var p := P[i]; var key := Vector3i(roundi(p.x * 400), roundi(p.y * 400), roundi(p.z * 400))
+		acc[key] = acc.get(key, Vector3.ZERO) + N[i]
+	var N2 := PackedVector3Array(); N2.resize(P.size())
+	for i in P.size():
+		var p := P[i]; var v: Vector3 = acc[Vector3i(roundi(p.x * 400), roundi(p.y * 400), roundi(p.z * 400))]
+		N2[i] = v.normalized() if v.length_squared() > 1e-8 else N[i]
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = P; arr[Mesh.ARRAY_NORMAL] = N2
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m

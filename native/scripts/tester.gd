@@ -15,6 +15,8 @@ func _ready() -> void:
 	elif args.has("live"): await _live(args.live)
 	elif args.has("overview"): await _overview(args.overview)
 	elif args.has("camtest"): await _camtest(args.camtest)
+	elif args.has("scenery"): await _scenery(args.scenery)
+	elif args.has("brake"): await _brake_test()
 	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
@@ -252,3 +254,33 @@ func _pace(spec: String) -> void:
 	for d in dist: avg += d
 	avg /= dist.size()
 	print("PACE %s tier=%d avg_ai_m=%.0f best_ai_m=%.0f avg_speed_kmh=%.1f lap_m=%.0f" % [trk, lvl, avg, dist[dist.size() - 1], avg / 90.0 * 3.6, R.T.length])
+
+func _scenery(trk: String) -> void:
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false; main.hud_layer.visible = false
+	var i := int(R.T.N * 0.4); var p := R.T.P(i, 0)
+	var cam := Camera3D.new(); cam.fov = 50; cam.far = 1500; R.add_child(cam)
+	var n := Vector2(R.T.nx[i], R.T.ny[i])
+	cam.position = Vector3(p.x + n.x * 60, 55, p.y + n.y * 60); cam.look_at(Vector3(p.x - n.x * 40, 0, p.y - n.y * 40), Vector3.UP); cam.make_current()
+	await _frames(6)
+	await _snap("scenery_" + trk)
+
+func _brake_test() -> void:
+	var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
+	main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	var P := R.player
+	for st: float in [0.0, 0.5, 1.0]:
+		P.x = R.T.x[0]; P.y = R.T.y[0]; P.hd = atan2(R.T.ty[0], R.T.tx[0]); P.w = 0.0
+		P.vx = cos(P.hd) * 33.3; P.vy = sin(P.hd) * 33.3
+		P.throttle = 0.0; P.brake = 1.0; P.steer_in = st
+		var dist := 0.0; var locked_frames := 0; var frames := 0; var yaw := 0.0; var h0 := P.hd
+		while (frames < 2 or P.speed > 1.0) and frames < 1200:
+			var ox := P.x; var oy := P.y
+			P.step(1.0 / 120.0, R.T); frames += 1
+			dist += Vector2(P.x - ox, P.y - oy).length()
+			if P.slip >= 0.74: locked_frames += 1
+		print("BRAKE steer=%.1f stop_dist=%.1fm time=%.2fs locked=%d%% heading_change=%.0fdeg" % [st, dist, frames / 120.0, 100 * locked_frames / maxi(1, frames), rad_to_deg(angle_difference(h0, P.hd))])
