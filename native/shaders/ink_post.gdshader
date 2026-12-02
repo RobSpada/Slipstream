@@ -6,6 +6,10 @@ render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, shad
 // Lines thin out and fade with distance so busy far-away areas don't turn into black noise.
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec4 ink : source_color = vec4(0.2, 0.15, 0.32, 0.92);
+// atmosphere, folded into the same full-screen pass: a time-of-day tint wash and a soft vignette
+uniform vec4 tint : source_color = vec4(1.0, 0.95, 0.85, 0.0);
+uniform float vig = 0.0;
+uniform vec3 vig_col : source_color = vec3(0.08, 0.05, 0.14);
 uniform float sil_px = 1.5;        // silhouette sampling distance (line ~2x this wide)
 uniform float sil_gap = 0.011;     // relative depth jump that counts as a silhouette
 uniform float crease = 0.35;       // how sharp a bend must be to get a line (lower = more lines)
@@ -35,7 +39,12 @@ void fragment() {
 	vec2 uv = SCREEN_UV;
 	mat4 ip = INV_PROJECTION_MATRIX;
 	float c = lin(uv, ip);
-	if (c > fade_far * 1.5) discard;
+	// atmosphere layer under the ink
+	vec2 dv = (uv - 0.5) * vec2(1.0, 0.8);
+	float v = vig * smoothstep(0.32, 0.78, length(dv) * 1.25);
+	float ba = tint.a + v * (1.0 - tint.a);
+	vec3 bc = ba > 0.0 ? (tint.rgb * tint.a * (1.0 - v) + vig_col * v) / ba : vec3(0.0);
+	bool far_ = c > fade_far * 1.5;
 	// fine creases: second difference of 1/z (zero on any flat surface, seen from any angle)
 	float ic = 1.0 / c;
 	float r1 = lin(uv + vec2(px.x, 0.0), ip), l1 = lin(uv - vec2(px.x, 0.0), ip);
@@ -58,8 +67,9 @@ void fragment() {
 	float fade = 1.0 - smoothstep(fade_near, fade_far, c);
 	// fine lines go first with distance (busy far-away detail stays clean), bold silhouettes last longer
 	float cfade = 1.0 - smoothstep(crease_near, crease_far, c);
-	float a = max(sil * fade, cr * crease_alpha * cfade);
-	if (a < 0.02) discard;
-	ALBEDO = ink.rgb;
-	ALPHA = a * ink.a;
+	float a = far_ ? 0.0 : max(sil * fade, cr * crease_alpha * cfade) * ink.a;
+	float fa = a + ba * (1.0 - a);
+	if (fa < 0.004) discard;
+	ALBEDO = (ink.rgb * a + bc * ba * (1.0 - a)) / fa;
+	ALPHA = fa;
 }

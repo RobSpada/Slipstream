@@ -109,7 +109,7 @@ func step(dt: float, T: Track) -> void:
 			var la := T.lateral_at(idx, W.wx, W.wy); var al := absf(la)
 			if al > D.HW + 0.4:
 				var g0 := T.gravel_from(idx, signf(la))
-				if g0 > 0 and al >= g0: W.gravel = true; gravel += 1
+				if g0 > 0 and al >= g0 and al <= T.gravel_to(idx, signf(la)): W.gravel = true; gravel += 1
 				else: W.grass = true; grass += 1
 	# grass costs grip; gravel costs grip and bogs the car down hard
 	surf_mu = 1.0 - 0.35 * grass / 4.0 - 0.45 * gravel / 4.0

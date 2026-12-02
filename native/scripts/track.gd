@@ -172,6 +172,10 @@ func yaw(i: int) -> float:
 func wall(i: int, sg: float) -> float:
 	return wp[i] if sg > 0 else wn[i]
 
+## outer edge of the gravel band (beyond it is grass again up to the barrier)
+func gravel_to(i: int, sg: float) -> float:
+	return minf(wall(i, sg) - 1.2, gravel_from(i, sg) + 7.5)
+
 func gravel_from(i: int, sg: float) -> float:
 	return gp[i] if sg > 0 else gn[i]
 
@@ -226,8 +230,9 @@ func _runoff() -> void:
 		var out_n := 6.0 + clampf((kp - 0.004) * 900.0, 0.0, 18.0)
 		var out_p := 6.0 + clampf((kn - 0.004) * 900.0, 0.0, 18.0)
 		rawn[i] = HW + out_n; rawp[i] = HW + out_p
-		gvn[i] = 1.0 if kp > 1.0 / 160.0 else 0.0
-		gvp[i] = 1.0 if kn > 1.0 / 160.0 else 0.0
+		# gravel traps only on the outside of real corners (radius under ~90 m), like a real circuit
+		gvn[i] = 1.0 if kp > 1.0 / 90.0 else 0.0
+		gvp[i] = 1.0 if kn > 1.0 / 90.0 else 0.0
 	# widen then smooth so the barrier line flows
 	var smooth := func(a: PackedFloat32Array, r: int, use_max: bool) -> PackedFloat32Array:
 		var o := PackedFloat32Array(); o.resize(N)
@@ -259,5 +264,5 @@ func _runoff() -> void:
 	for i in N:
 		# smoothing must never push a barrier back out past a clamp
 		wp[i] = minf(wp[i], rawp[i] + 0.6); wn[i] = minf(wn[i], rawn[i] + 0.6)
-		gp[i] = HW + 1.35 if (gvp[i] > 0.5 and wp[i] > HW + 4.0) else 0.0
-		gn[i] = HW + 1.35 if (gvn[i] > 0.5 and wn[i] > HW + 4.0) else 0.0
+		gp[i] = HW + 3.0 if (gvp[i] > 0.5 and wp[i] > HW + 7.0) else 0.0
+		gn[i] = HW + 3.0 if (gvn[i] > 0.5 and wn[i] > HW + 7.0) else 0.0

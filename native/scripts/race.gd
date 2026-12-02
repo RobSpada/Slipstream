@@ -64,6 +64,7 @@ func _build_environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
+	if cloud_mat: cloud_mat.set_shader_parameter("inv_exp", 1.0 / env.tonemap_exposure)
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02; env.adjustment_contrast = W.grade[1]
@@ -76,7 +77,13 @@ func _build_environment() -> void:
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
 	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
-	Ink.attach(camera, W.night)
+	var grade := { "day": [Color(1.0, 0.94, 0.82, 0.05), 0.26], "morning": [Color(1.0, 0.82, 0.55, 0.09), 0.3],
+		"dusk": [Color(1.0, 0.5, 0.32, 0.13), 0.42], "night": [Color(0.22, 0.3, 0.75, 0.1), 0.55] }
+	var gr: Array = grade.get(W.tod, grade.day)
+	var tn: Color = gr[0]
+	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
+	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
+	Ink.attach(camera, W.night, tn, gr[1])
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
@@ -172,6 +179,14 @@ func _build_track() -> void:
 	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(gw, gh); ground.mesh = pm
 	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm)
 	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
+	# drifting cloud shadows over the whole scene (none at night)
+	var cs_k: float = 0.0 if W.night else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
+	if cs_k > 0 and not OS.get_cmdline_user_args().has("--noclouds"):
+		var cl := MeshInstance3D.new(); var cpm := PlaneMesh.new(); cpm.size = Vector2(gw, gh); cl.mesh = cpm
+		var cmat := ShaderMaterial.new(); cmat.shader = preload("res://shaders/clouds.gdshader"); cmat.set_shader_parameter("clouds", tx_("clouds"))
+		cmat.set_shader_parameter("strength", cs_k); cmat.render_priority = 50; cloud_mat = cmat
+		cl.material_override = cmat; cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cl.position = Vector3(b.get_center().x, 16.0, b.get_center().y); add_child(cl)
 	# physics: ground plane + barrier walls (debris collides with them)
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
@@ -189,17 +204,23 @@ func _build_track() -> void:
 	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40, 0.42, 0.48), 0.02], road)
 	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35, 0.365, 0.42), 0.022], road)
 	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
-	var gravel_col := Color(0.82, 0.54, 0.24) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(0.78, 0.68, 0.52) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		strip(func(i):
 			if absf(T.curv[i]) < 1.0 / 75: return null
 			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), L.call(0.92, 0.035, 0.045) if int(i / 1.5) % 2 == 0 else L.call(0.98, 0.98, 0.98), 0.035], road)
-		# gravel traps in the run-off
+		# gravel traps in the run-off: a band of at most ~11 m behind a strip of grass, with a darker grass lip
+		var g_end := func(i: int) -> float: return T.gravel_to(i, sg)
 		strip(func(i):
 			var g0 := T.gravel_from(i, sg)
 			if g0 <= 0: return null
-			return [T.P(i, sg * g0), T.P(i, sg * (T.wall(i, sg) - 0.6)), gravel_col, 0.016], gravel)
+			return [T.P(i, sg * g0), T.P(i, sg * g_end.call(i)), gravel_col, 0.016], gravel)
+		strip(func(i):
+			var g0 := T.gravel_from(i, sg)
+			if g0 <= 0: return null
+			var lip := gc * 0.86; lip.a = 1.0
+			return [T.P(i, sg * (g0 - 0.35)), T.P(i, sg * g0), lip, 0.015], verge_mat)
 	# grid slots
 	for k in 9:
 		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
@@ -322,6 +343,7 @@ func _build_track() -> void:
 		if i - last_entry < int(100 / T.ds): continue
 		last_entry = i
 		var sg := -1.0 if turn > 0 else 1.0    # outside of the coming corner
+		brake_zones.append([i, sg, run])
 		for nm in [200, 100, 50]:
 			if nm + 15 > run * T.ds: continue
 			var ii := (i - int(round(nm / T.ds)) + T.N) % T.N
@@ -447,6 +469,7 @@ func _build_track() -> void:
 	var mm_r := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.0, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.5, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
+	_dress(R, far_ok)
 	ink(mm_r, 0.035, true)
 	# low drifting mist sheets
 	if W.mist > 0:
@@ -470,7 +493,156 @@ func _build_track() -> void:
 			return [Transform3D(Basis(Vector3.UP, it[2]).scaled(Vector3(it[3], 1, it[4])), Vector3(p.x, 0.028, p.y)), Color.WHITE], pmat, false)
 		pmat.vertex_color_use_as_albedo = false
 
+## trackside dressing, all merged or instanced (a handful of draw calls): rubber in the braking zones and patched
+## asphalt, stacked tyre walls behind the gravel, marshal posts with flags, grass tufts and wildflowers
+func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
+	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	# ---- road wear: one see-through mesh
+	var V := PackedVector3Array(); var C := PackedColorArray()
+	var quad := func(a0: Vector2, a1: Vector2, b0: Vector2, b1: Vector2, h: float, ca: Color, cb: Color) -> void:
+		for q in [[a0, ca], [b0, cb], [a1, ca], [a1, ca], [b0, cb], [b1, cb]]:
+			V.append(Vector3(q[0].x, h, q[0].y)); C.append(q[1])
+	var rubber := Color(0.06, 0.06, 0.08) * dim
+	for z in brake_zones:
+		var ie: int = z[0]; var run_m: float = z[2] * T.ds
+		for pair in R.randi_range(2, 3):
+			var ln := minf(run_m - 12.0, R.randf_range(45.0, 95.0))
+			if ln < 20: continue
+			var n := int(ln / T.ds); var st := ie - n
+			var lat0 := R.randf_range(-0.9, 0.9); var ph := R.randf() * TAU; var amp := R.randf_range(0.04, 0.16)
+			var str_a := R.randf_range(0.22, 0.42)
+			for w: float in [-0.78, 0.78]:
+				for k in n + 2:
+					var u0 := float(k) / (n + 2); var u1 := float(k + 1) / (n + 2)
+					var i0 := (st + k + T.N) % T.N; var i1 := (st + k + 1 + T.N) % T.N
+					var al := func(u: float) -> float: return str_a * smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.8, 1.0, u))
+					var l0: float = T.line[i0] + lat0 + w + sin(u0 * 9.0 + ph) * amp; var l1: float = T.line[i1] + lat0 + w + sin(u1 * 9.0 + ph) * amp
+					var ca := rubber; ca.a = al.call(u0); var cb := rubber; cb.a = al.call(u1)
+					quad.call(T.P(i0, l0 - 0.11), T.P(i0, l0 + 0.11), T.P(i1, l1 - 0.11), T.P(i1, l1 + 0.11), 0.024, ca, cb)
+	# repaired asphalt patches
+	for k in 18:
+		# darker, fainter, with a soft rim so they read as resurfaced asphalt rather than tiles
+		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-D.HW + 1.2, D.HW - 1.2); var hw := R.randf_range(0.7, 1.7)
+		var n := R.randi_range(1, 3)
+		var col := Color(0.16, 0.17, 0.2) * dim; col.a = R.randf_range(0.12, 0.2)
+		var edge := col; edge.a = 0.0
+		quad.call(T.P(i, lat - hw + 0.25), T.P(i, lat + hw - 0.25), T.P(i + n, lat - hw + 0.25), T.P(i + n, lat + hw - 0.25), 0.023, col, col)
+		quad.call(T.P(i, lat - hw), T.P(i, lat - hw + 0.25), T.P(i + n, lat - hw), T.P(i + n, lat - hw + 0.25), 0.023, edge, edge)
+		for side in [[lat - hw, lat - hw + 0.25], [lat + hw - 0.25, lat + hw]]:
+			var V0 := V.size()
+			quad.call(T.P(i, side[0]), T.P(i, side[1]), T.P(i + n, side[0]), T.P(i + n, side[1]), 0.023, col, col)
+			# fade the outer edge of each side strip
+			var outer: float = side[0] if side[0] < lat else side[1]
+			for q in range(V0, V.size()):
+				var pl := Vector2(V[q].x, V[q].z)
+				if absf(T.lateral_at(i, pl.x, pl.y) - outer) < 0.05: C[q].a = 0.0
+	if V.size() > 0:
+		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_COLOR] = C
+		var nrm := PackedVector3Array(); nrm.resize(V.size()); nrm.fill(Vector3.UP); arr[Mesh.ARRAY_NORMAL] = nrm
+		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mm := StandardMaterial3D.new(); mm.vertex_color_use_as_albedo = true; mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; mm.cull_mode = BaseMaterial3D.CULL_DISABLED; mm.roughness = 0.9; toon(mm)
+		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+	# ---- tyre walls: stacks of tyres in front of the barrier behind every gravel trap
+	var tyres := []
+	for sg: float in [-1.0, 1.0]:
+		for i in T.N:
+			if T.gravel_from(i, sg) <= 0: continue
+			var a := T.P(i, sg * (T.wall(i, sg) - 0.42)); var b := T.P(i + 1, sg * (T.wall((i + 1) % T.N, sg) - 0.42))
+			var cnt := maxi(1, int(round(a.distance_to(b) / 0.7)))
+			for k in cnt:
+				tyres.append([a.lerp(b, float(k) / cnt), tyres.size()])
+	if tyres.size() > 0:
+		var tb := Geo.Builder.new()
+		var prof := []
+		for k in 4:
+			prof.append(Vector2(0.3, k * 0.23)); prof.append(Vector2(0.34, k * 0.23 + 0.06)); prof.append(Vector2(0.34, k * 0.23 + 0.17)); prof.append(Vector2(0.3, k * 0.23 + 0.23))
+		prof.append(Vector2(0.17, 0.92))
+		tb.add(Geo.lathe(prof, 9), Color.WHITE)
+		var tmesh := tb.build()
+		var paint := [Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.9, 0.12, 0.15), Color(0.95, 0.95, 0.95), Color(0.12, 0.35, 0.85), Color(1.0, 0.78, 0.1)]
+		multimesh(tmesh, tyres, func(it):
+			var p2: Vector2 = it[0]; var c2: Color = paint[0] if (int(it[1]) / 4) % 3 != 0 else paint[4 + (int(it[1]) / 12) % 4]
+			return [Transform3D(Basis(), Vector3(p2.x, 0, p2.y)), c2 * (0.55 if W.night else 1.0)], _tyre_mat(), false)
+	# ---- marshal posts
+	var mb := Geo.Builder.new(); var posts := 0
+	var flagc := [Color(0.1, 0.75, 0.3), Color(1.0, 0.82, 0.1), Color(0.15, 0.4, 0.95)]
+	for i in range(int(40 / T.ds), T.N, int(260 / T.ds)):
+		var sg := 1.0 if posts % 2 == 0 else -1.0
+		var p := T.P(i, sg * (T.wall(i, sg) + 3.2))
+		if not far_ok.call(p.x, p.y, 2.6): continue
+		var yaw := T.yaw(i); var tr := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0, p.y))
+		var add_box := func(w: float, h: float, d: float, x: float, y: float, z: float, c: Color) -> void:
+			mb.add(Geo.box(w, h, d), c * (0.55 if W.night else 1.0), "t", tr * Geo.M(x, y, z))
+		add_box.call(1.7, 2.1, 1.6, 0, 1.05, 0, Color(1.0, 0.55, 0.12))
+		add_box.call(2.0, 0.18, 1.9, 0, 2.2, 0, Color(0.96, 0.96, 0.96))
+		add_box.call(1.2, 0.5, 0.06, 0, 1.4, -sg * 0.81, Color(0.2, 0.25, 0.35))
+		add_box.call(0.08, 3.6, 0.08, 1.05, 1.8, -sg * 0.5, Color(0.85, 0.85, 0.88))
+		add_box.call(0.9, 0.6, 0.04, 1.5, 3.25, -sg * 0.5, flagc[posts % 3])
+		posts += 1
+	if posts > 0:
+		var pm := MeshInstance3D.new(); pm.mesh = mb.build(); pm.material_override = vc_mat(null, 0.85); add_child(pm)
+	# ---- grass tufts and wildflowers
+	var tufts := []; var flowers := []
+	var grass_spot := func(i: int, sg: float) -> float:
+		# a lateral offset on grass: the verge (not the gravel) or the field beyond the barrier
+		var w := T.wall(i, sg)
+		if R.randf() < 0.55:
+			var lo := D.HW + 2.0; var hi := w - 0.8
+			if hi <= lo: return -1.0
+			var o := R.randf_range(lo, hi)
+			var g0 := T.gravel_from(i, sg)
+			if g0 > 0 and o > g0 - 0.5 and o < T.gravel_to(i, sg) + 0.5: return -1.0
+			return o
+		return w + R.randf_range(2.0, 40.0)
+	var ntuft := 900 if Q.low else 1600
+	var tries := 0
+	while tufts.size() < ntuft and tries < ntuft * 3:
+		tries += 1
+		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
+		var o: float = grass_spot.call(i, sg)
+		if o < 0: continue
+		var p := T.P(i, sg * o)
+		if o > T.wall(i, sg) and T.clearance(p.x, p.y) < 1.5: continue
+		tufts.append([p, R.randf(), R.randf()])
+	var ncl := 40 if Q.low else 70
+	for k in ncl:
+		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
+		var o: float = grass_spot.call(i, sg)
+		if o < 0: continue
+		var c0 := T.P(i, sg * o); var hue: float = [0.13, 0.95, 0.0, 0.78][R.randi_range(0, 3)]
+		for f in R.randi_range(6, 14):
+			var p := c0 + Vector2(R.randf_range(-1.8, 1.8), R.randf_range(-1.8, 1.8))
+			if T.clearance(p.x, p.y) < 0.5 and absf(T.lateral_at(T.nearest_idx(p.x, p.y, i, 6), p.x, p.y)) < D.HW + 1.8: continue
+			flowers.append([p, hue, R.randf()])
+	var gbase: Color = Color.html(T.def.get("ground", "6cc24a"))
+	if tufts.size() > 0:
+		var tb2 := Geo.Builder.new()
+		for b in 3:
+			var a0 := b * PI / 3.0
+			var d := Vector3(cos(a0), 0, sin(a0)) * 0.22
+			tb2.add(PackedVector3Array([-d, d, Vector3(d.x * 0.2, 0.42, d.z * 0.2)]), Color.WHITE)
+			tb2.add(PackedVector3Array([d, -d, Vector3(d.x * 0.2, 0.42, d.z * 0.2)]), Color.WHITE)
+		var tm := tb2.build()
+		multimesh(tm, tufts, func(it):
+			var p2: Vector2 = it[0]; var s: float = 0.7 + it[1] * 0.8
+			var c2 := Color.from_hsv(gbase.h + (it[2] - 0.5) * 0.06, minf(1.0, gbase.s * 1.4), gbase.v * (0.55 + it[2] * 0.25)) * (0.5 if W.night else 1.0)
+			return [Transform3D(Basis(Vector3.UP, it[1] * 6.0).scaled(Vector3(s, s, s)), Vector3(p2.x, 0, p2.y)), c2], vc_mat(null, 1.0), false)
+	if flowers.size() > 0:
+		var fm := SphereMesh.new(); fm.radius = 0.11; fm.height = 0.12; fm.radial_segments = 6; fm.rings = 3
+		multimesh(fm, flowers, func(it):
+			var p2: Vector2 = it[0]
+			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
+			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if W.night else 1.0)], vc_mat(null, 1.0), false)
+
+var _tmat: StandardMaterial3D
+func _tyre_mat() -> StandardMaterial3D:
+	if _tmat == null:
+		_tmat = StandardMaterial3D.new(); _tmat.vertex_color_use_as_albedo = true; _tmat.roughness = 1.0; toon(_tmat)
+	return _tmat
+
 var _beam_mat: StandardMaterial3D
+var cloud_mat: ShaderMaterial
 static var _beam: ArrayMesh
 ## the road pool of one headlamp, in the car's frame (x forward): 13 m long, 0.5 m wide at the lamp, 4.4 m at the
 ## far end; brightest a couple of metres out, soft at the sides, fading to nothing at the end
@@ -570,6 +742,7 @@ func _add_lights(car: Car) -> void:
 var last_flash := 0.0
 var start_pods: Array = []
 var boards_at: Array = []
+var brake_zones: Array = []    # [corner entry index, outside sign, straight length before it in samples]
 var ai_tick := 0
 
 func _process(dt: float) -> void:
