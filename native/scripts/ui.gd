@@ -75,6 +75,16 @@ func big(t: String, cb: Callable, primary := false, disabled := false) -> Button
 	var b := btn(t, cb, "primary" if primary else "", disabled, 24); b.custom_minimum_size = Vector2(0, 64)
 	b.add_theme_font_override("font", fi); return b
 
+## level pips drawn as shapes (the menu font has no circle glyphs)
+func pips(n: int, total: int) -> Control:
+	var c := Control.new(); c.custom_minimum_size = Vector2(total * 15, 14); c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.draw.connect(func():
+		for k in total:
+			var ctr := Vector2(6 + k * 15, 7)
+			if k < n: c.draw_circle(ctr, 5.5, MAG)
+			else: c.draw_arc(ctr, 4.8, 0, TAU, 20, MAG, 1.6, true))
+	return c
+
 func hbox(sep := 10) -> HBoxContainer:
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", sep); return h
 
@@ -331,7 +341,7 @@ func challenges() -> void:
 		for c in Save.S.ch[grp[0]]:
 			var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); body.add_child(v)
 			var h := hbox(8); v.add_child(h)
-			var t := lbl(("✓  " if c.done else "") + c.txt, 16, Color("16a36a") if c.done else INK, fb, true); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(t)
+			var t := lbl(("Done · " if c.done else "") + c.txt, 16, Color("16a36a") if c.done else INK, fb, true); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(t)
 			var rw := Progress.weekly_reward() if grp[2] else Progress.daily_reward(c)
 			h.add_child(lbl(D.money(rw.cash) + " · %d XP" % rw.xp + (" · item" if rw.get("item", false) else ""), 13, MUTED))
 			if c.n > 1 and not c.done: v.add_child(meter("", float(c.prog) / c.n, MAG, "%d/%d" % [c.prog, c.n]))
@@ -362,7 +372,7 @@ func garage() -> void:
 		var lv: int = c.up[u.id]; var cost := Save.up_cost(id, lv); var mx := lv >= D.MAX_UP
 		var row := hbox(10); body.add_child(row)
 		var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(col)
-		var t := hbox(8); t.add_child(lbl(u.name, 17, INK, fb)); t.add_child(lbl(("●".repeat(lv)) + ("○".repeat(D.MAX_UP - lv)), 15, MAG)); col.add_child(t)
+		var t := hbox(8); t.add_child(lbl(u.name, 17, INK, fb)); t.add_child(pips(lv, D.MAX_UP)); col.add_child(t)
 		col.add_child(lbl(u.desc, 13, MUTED))
 		row.add_child(btn("Maxed" if mx else D.money(cost), func():
 			if Save.S.money >= cost and c.up[u.id] < D.MAX_UP:
@@ -434,7 +444,7 @@ func champ(ti: int) -> void:
 	for k in t.rounds.size():
 		var r: Dictionary = t.rounds[k]
 		var done: bool = in_this and k < ch.round; var nxt: bool = in_this and k == ch.round
-		body.add_child(lbl(("✓ " if done else ("▸ " if nxt else "   ")) + "%s · %d laps" % [D.track_by_id(r.track).name, r.laps], 17, MAG if nxt else (MUTED if done else INK), fb))
+		body.add_child(lbl(("Done · " if done else ("Next › " if nxt else "")) + "%s · %d laps" % [D.track_by_id(r.track).name, r.laps], 17, MAG if nxt else (MUTED if done else INK), fb))
 	if in_this:
 		h4("Standings"); standings(ch)
 	h4("Your car"); condition_block(id)
