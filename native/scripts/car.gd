@@ -324,8 +324,9 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var m := ShaderMaterial.new(); m.shader = ol_sh
 		m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle); m.set_shader_parameter("half_w", W2)
 		mats.append(m); return m
-	var olm := MeshInstance3D.new(); olm.mesh = model.outline; olm.material_override = mk_ol.call(Vector3.ZERO, 0.7)
-	olm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(olm)
+	if HULL_OUTLINE:
+		var olm := MeshInstance3D.new(); olm.mesh = model.outline; olm.material_override = mk_ol.call(Vector3.ZERO, 0.7)
+		olm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(olm)
 	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
 	if Q.low:
 		# browser build: no shadow maps, a soft contact shadow quad under the car instead
@@ -348,7 +349,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; pm.set_meta("home", home)
 		body.add_child(pm); part_nodes[k] = pm
 		# outlines on the big panels too (native app only: each is an extra draw)
-		if not Q.low and k in ["bumperF", "bumperR", "bonnet"]:
+		if HULL_OUTLINE and not Q.low and k in ["bumperF", "bumperR", "bonnet"]:
 			if not model.has("part_ol"): model["part_ol"] = {}
 			if not model.part_ol.has(k): model.part_ol[k] = Geo.outline_mesh(model.parts[k])
 			var po := MeshInstance3D.new(); po.mesh = model.part_ol[k]; po.material_override = mk_ol.call(home, buckle)
@@ -536,6 +537,8 @@ static func car_collide(A: Car, B: Car) -> void:
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
 
+## the comic ink pass draws all outlines now; the old inverted-hull shells are kept only as an option
+const HULL_OUTLINE := false
 static var _blob: StandardMaterial3D
 static func _blob_mat() -> StandardMaterial3D:
 	if _blob: return _blob

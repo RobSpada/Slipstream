@@ -23,6 +23,7 @@ func _ready() -> void:
 	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 4.2; tm.outer_radius = 4.35; tm.rings = 64; ring.mesh = tm
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.html("C80ADC"); rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ring.material_override = rm; ring.scale.y = 0.05; add_child(ring)
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
+	Ink.attach(cam)
 
 func activate() -> void:
 	cam.make_current(); refresh(true)

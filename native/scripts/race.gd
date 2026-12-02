@@ -60,16 +60,17 @@ func _build_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.12; env.adjustment_contrast = W.grade[1]
+	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02; env.adjustment_contrast = W.grade[1]
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
 	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
-	sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
+	sun.shadow_opacity = 0.5; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
 	var dir: Vector3 = W.dir
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
 	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
+	Ink.attach(camera, W.night)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
@@ -144,6 +145,7 @@ func multimesh(mesh: Mesh, list: Array, setup: Callable, mat: Material, shadow :
 
 ## cartoon ink outline for a MultiMesh: draws the same instances again, inflated and inside-out, in ink
 func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
+	return   # replaced by the full-screen ink pass (Ink.attach), which also draws every crease
 	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/outline_env.gdshader")
 	m.set_shader_parameter("width", width); m.set_shader_parameter("mode", 1 if radial else 0)
 	if W.night: m.set_shader_parameter("ink", Color(0.03, 0.03, 0.06))
@@ -155,7 +157,7 @@ func _build_track() -> void:
 	var b := T.bounds
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
 	var gbase := Color.html(T.def.ground)
-	var gc := Color.from_hsv(gbase.h + 0.02, minf(1.0, gbase.s * 1.9), gbase.v * 0.6)
+	var gc := Color.from_hsv(gbase.h + 0.03, minf(1.0, gbase.s * 1.55), gbase.v * 0.78)
 	if W.wet:
 		gc = gc.lerp(Color.html("4a524a"), 0.35) * 0.7
 	if W.night: gc = gc * 0.55
@@ -171,14 +173,16 @@ func _build_track() -> void:
 		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6
 		road.albedo_color = Color(0.55, 0.55, 0.57)
 	road.uv1_scale = Vector3(1, 1, 1)
-	var L := func(r: float, g: float, bb: float) -> Color: return Color(r, g, bb)
+	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
+	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
 	var verge_mat: StandardMaterial3D = vc_mat(tx_("noise_grass"), 0.95)
 	strip(func(i): return [T.P(i, -T.wn[i]), T.P(i, T.wp[i]), verge, 0.012], verge_mat)
-	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.30, 0.315, 0.37), 0.02], road)
-	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.255, 0.265, 0.315), 0.022], road)
+	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40, 0.42, 0.48), 0.02], road)
+	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35, 0.365, 0.42), 0.022], road)
 	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
-	var gravel_col := Color(0.70, 0.43, 0.17) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(0.82, 0.54, 0.24) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		strip(func(i):
@@ -364,8 +368,8 @@ func _build_track() -> void:
 		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
 	ink(mm_trunk, 0.1)
 	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
-	var pl := ["ffc98a", "8fcbff", "ff9fb3", "9ee6b4", "c3adff", "ffe77a"]
-	var roofs := ["ff6b5e", "3cb4c8", "f2b134", "7b6cf0", "4fbf73", "ff8fb1"]
+	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
+	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
 	var mm_b := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)

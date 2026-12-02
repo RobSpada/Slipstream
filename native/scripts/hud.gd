@@ -284,7 +284,7 @@ func _draw_menu() -> void:
 func _menu_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch and ev.pressed:
 		for b in menu_btns:
-			if b.size > 2 and (b[2] as Rect2).has_point(ev.position):
+			if b.size() > 2 and (b[2] as Rect2).has_point(ev.position):
 				Haptics.tick(8); Sound.click()
 				match b[1]:
 					"resume": resume_pressed.emit()

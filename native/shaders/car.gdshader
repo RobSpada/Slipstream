@@ -74,7 +74,7 @@ void light() {
 	// three tones: shadow / mid / lit, with a thin soft edge so the bands don't shimmer
 	float b = smoothstep(-0.02, 0.04, ndl) * 0.45 + smoothstep(0.42, 0.48, ndl) * 0.55;
 	vec3 lc = LIGHT_COLOR * ATTENUATION / PI;
-	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.16, vec3(0.86), b);
+	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.42, vec3(0.9), b);
 	// crisp cartoon highlight
 	vec3 H = normalize(VIEW + LIGHT);
 	float sp = smoothstep(0.955, 0.965, dot(NORMAL, H)) * (1.0 - ROUGHNESS * 0.8) * step(0.0, ndl);

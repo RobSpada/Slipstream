@@ -17,6 +17,7 @@ func _ready() -> void:
 	elif args.has("camtest"): await _camtest(args.camtest)
 	elif args.has("scenery"): await _scenery(args.scenery)
 	elif args.has("brake"): await _brake_test()
+	elif args.has("pausequit"): await _pausequit(args.pausequit)
 	elif args.has("pace"): await _pace(args.pace)
 	elif args.has("crash"): await _crash()
 	elif args.has("normals"):
@@ -264,7 +265,7 @@ func _scenery(trk: String) -> void:
 	var i := int(R.T.N * 0.4); var p := R.T.P(i, 0)
 	var cam := Camera3D.new(); cam.fov = 50; cam.far = 1500; R.add_child(cam)
 	var n := Vector2(R.T.nx[i], R.T.ny[i])
-	cam.position = Vector3(p.x + n.x * 60, 55, p.y + n.y * 60); cam.look_at(Vector3(p.x - n.x * 40, 0, p.y - n.y * 40), Vector3.UP); cam.make_current()
+	cam.position = Vector3(p.x + n.x * 60, 55, p.y + n.y * 60); cam.look_at(Vector3(p.x - n.x * 40, 0, p.y - n.y * 40), Vector3.UP); cam.make_current(); Ink.attach(cam)
 	await _frames(6)
 	await _snap("scenery_" + trk)
 
@@ -284,3 +285,33 @@ func _brake_test() -> void:
 			dist += Vector2(P.x - ox, P.y - oy).length()
 			if P.slip >= 0.74: locked_frames += 1
 		print("BRAKE steer=%.1f stop_dist=%.1fm time=%.2fs locked=%d%% heading_change=%.0fdeg" % [st, dist, frames / 120.0, 100 * locked_frames / maxi(1, frames), rad_to_deg(angle_difference(h0, P.hd))])
+
+func _tap(pos: Vector2) -> void:
+	var e := InputEventScreenTouch.new(); e.index = 0; e.position = pos; e.pressed = true
+	if is_instance_valid(main.hud): main.hud._gui_input(e)
+	await get_tree().process_frame
+	var r := InputEventScreenTouch.new(); r.index = 0; r.position = pos; r.pressed = false
+	if is_instance_valid(main.hud): main.hud._gui_input(r)
+	await get_tree().process_frame; await get_tree().process_frame
+
+func _pausequit(mode: String) -> void:
+	var grid := []
+	for k in 3: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.append({ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	if mode == "career":
+		main.ui.new_champ(0); main.ui.race_champ()   # the real path: a championship round
+	else:
+		main._on_start({ "mode": mode, "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await _frames(20)
+	var s: Vector2 = main.hud.size; var u := s.y / 390.0
+	print("PQ hud size ", s, " paused_ui=", main.hud.paused_ui)
+	await _tap(Vector2(s.x - 26 * u, 28 * u))
+	await _frames(3)
+	print("PQ after pause tap: paused_ui=", main.hud.paused_ui, " tree_paused=", get_tree().paused, " btns=", main.hud.menu_btns)
+	await _snap("pq_menu")
+	if main.hud.menu_btns.size() > 1 and main.hud.menu_btns[1].size() > 2:
+		var r: Rect2 = main.hud.menu_btns[1][2]
+		await _tap(r.get_center())
+	await _frames(10)
+	print("PQ after quit tap: race=", main.race, " ui_visible=", main.ui_layer.visible, " screen=", main.ui.screen, " tree_paused=", get_tree().paused)
+	await _snap("pq_after")
