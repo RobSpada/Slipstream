@@ -35,7 +35,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var rA := r + 0.055; var axles := [a, -b]; var FL := 0.055
 	var xws := a - 0.6; var xA := xws - 0.58; var xC := -b + 0.5; var xrw := -b - 0.05; var xB := (xA + xC) / 2.0 + 0.06
 	var yRoof := 1.34
-	var topLine := [[-L2, 0.9], [-L2 + 0.05, 0.955], [xrw, 0.94], [xws, 0.885], [L2 - 0.08, 0.78], [L2, 0.745]]
+	var topLine := [[-L2, 0.79], [-L2 + 0.06, 0.82], [-L2 + 0.3, 0.87], [xrw, 0.915], [xws, 0.885], [L2 - 0.08, 0.78], [L2, 0.745]]
 	var yt := func(x: float) -> float: return lerp_pts(topLine, x)
 	var ys := func(x: float) -> float: return minf(0.725 + 0.025 * (0.5 - x / (2.0 * L2)), yt.call(x) - 0.035)
 	var crown := func(x: float) -> float: return 0.022 if (x > xws or x < xrw) else 0.0
@@ -56,12 +56,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 			f = maxf(f, 1.0 if d < z - 0.07 else ((z - d) / 0.07 if d < z else 0.0))
 		return f * FL
 	var wOf := func(x: float) -> float:
-		var e := 0.0
+		var e := 0.0; var k := 0.075
 		if x > L2 - 0.28: e = (x - (L2 - 0.28)) / 0.28
-		elif x < -L2 + 0.28: e = (-L2 + 0.28 - x) / 0.28
-		return W2 - 0.075 * e * e
+		elif x < -L2 + 0.4: e = (-L2 + 0.4 - x) / 0.4; k = 0.11   # the tail tucks in a little more than the nose
+		return W2 - k * e * e
 	var yb := func(x: float) -> float: return maxf(0.3 if absf(x) > L2 - 0.22 else 0.27, archY.call(x))
-	var lean := func(x: float, y: float) -> float: return x + (y - 0.5) * 0.12 * (x - (L2 - 0.12)) / 0.12 if x > L2 - 0.12 else x
+	var lean := func(x: float, y: float) -> float:
+		if x > L2 - 0.12: return x + (y - 0.5) * 0.12 * (x - (L2 - 0.12)) / 0.12
+		if x < -L2 + 0.12: return x + (y - 0.45) * 0.16 * ((-L2 + 0.12) - x) / 0.12   # tail panel leans forward at the top
+		return x
 	var bay0 := xws + 0.08; var bay1 := L2 - 0.17; var yBay := 0.42
 	var B := Geo.Builder.new()
 	var paint := WHITE
@@ -155,10 +158,13 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- side skirts
 	var so := W2 + FL + 0.004; var yKit := 0.456
 	var k0 := -b + rA - 0.02; var k1 := a - rA + 0.02; var si := W2 - 0.04
-	var sec := [[si, 0.17], [so - 0.025, 0.17], [so - 0.004, 0.2], [so, 0.3], [so, 0.4], [so - 0.01, 0.44], [si, yKit]]
 	for s: float in [-1.0, 1.0]:
 		var rr := []; x = k0
 		while x <= k1 + 1e-6:
+			# out to the flare at the arches, nearly flush with the doors in between
+			var t: float = clampf(minf(x - k0, k1 - x) / 0.35, 0.0, 1.0); var sm := t * t * (3.0 - 2.0 * t)
+			var o: float = lerpf(so, W2 + 0.022, sm)
+			var sec := [[si, 0.19], [o - 0.03, 0.19], [o - 0.006, 0.23], [o, 0.3], [o - 0.004, 0.38], [lerpf(o, W2, 0.6), 0.43], [W2 - 0.002, yKit]]
 			var r2 := []
 			for q in sec: r2.append(Vector3(x, q[1], s * q[0]))
 			if s < 0: r2.reverse()
@@ -176,7 +182,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	B.box(0.02, 0.2, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
 	for k in 4: B.box(0.02, 0.018, W2 * 0.46, nose.call(0.545 + k * 0.035) + 0.026, 0.545 + k * 0.035, 0, CHROME, "c", 0, 0, tilt)
 	# ---- rear panel + boot shut line
-	B.box(0.02, 0.15, W2 * 0.62, -L2 - 0.008, 0.76, 0, TRIM, "t")
+	B.box(0.02, 0.12, W2 * 0.62, -L2 + 0.03, 0.66, 0, TRIM, "t")
 	B.box(0.03, 0.008, (W2 - 0.1) * 2.0, xrw - 0.06, yt.call(xrw - 0.06) + 0.006, 0, TRIM, "t")
 	# ---- sides: shut lines, handles, repeaters, fuel cap, wipers, antenna, roof scoop
 	for s: float in [-1.0, 1.0]:
@@ -188,8 +194,6 @@ static func _build(sp: Dictionary) -> Dictionary:
 	B.add(Geo.cylinder(0.035, 0.035, 0.02, 14), TRIM, "t", Geo.M(-b + 0.02, 0.82, W2 + 0.002, PI / 2))
 	for s: float in [-0.3, 0.22]: B.box(0.018, 0.012, W2 * 0.8, xws - 0.02, yt.call(xws) + 0.045, s * W2, TRIM, "t", 0, 0.25, 0)
 	B.add(Geo.cylinder(0.005, 0.005, 0.6, 4), TRIM, "t", Geo.M(-L2 + 0.4, yt.call(-L2 + 0.4) + 0.3, -W2 * 0.7, 0, 0, 0.3))
-	B.box(0.24, 0.035, 0.2, (xA + xC) / 2.0 + 0.32, yRoof + 0.045, 0, paint, "p", 0, 0, 0.12)
-	B.box(0.02, 0.026, 0.16, (xA + xC) / 2.0 + 0.44, yRoof + 0.05, 0, TRIM, "t", 0, 0, 0.12)
 	out.body = B.build()
 	out.outline = Geo.outline_mesh(out.body, true)
 
@@ -205,8 +209,18 @@ static func _build(sp: Dictionary) -> Dictionary:
 				var pts := [Vector2(c00.x, c00.y), Vector2(c11.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c11.y)]
 				for q in pts:
 					dP.append(t * Vector3((q.x - 0.5) * w, (q.y - 0.5) * h, 0)); dU.append(Vector2(q.x, 1.0 - q.y))
-	for s: float in [-1.0, 1.0]: quad.call(0.42, 0.42, Geo.M((xws + xB) / 2.0 - 0.02, 0.6, s * (W2 + 0.007), 0, 0.0 if s > 0 else PI, 0))
-	quad.call(0.56, 0.56, Transform3D(Basis(Vector3.UP, -PI / 2) * Basis(Vector3.RIGHT, -PI / 2), Vector3((xA + xC) / 2.0 - 0.08, yRoof + 0.044, 0)))
+	for s: float in [-1.0, 1.0]: quad.call(0.4, 0.4, Geo.M((xws + xB) / 2.0 - 0.02, 0.675, s * (W2 + 0.008), 0, 0.0 if s > 0 else PI, 0))
+	# roof number: 0.78 m across, bent over the roof's crown so it sits on the paint everywhere
+	var rw := W2 - 0.16; var rs := 0.78; var rcx := (xA + xC) / 2.0 - 0.02; var NG := 8
+	for j in NG:
+		for i in NG:
+			var cs := [Vector2(float(i) / NG, float(j) / NG), Vector2(float(i + 1) / NG, float(j) / NG), Vector2(float(i + 1) / NG, float(j + 1) / NG),
+				Vector2(float(i) / NG, float(j) / NG), Vector2(float(i + 1) / NG, float(j + 1) / NG), Vector2(float(i) / NG, float(j + 1) / NG)]
+			for q: Vector2 in cs:
+				# u runs across the car (z), v along it (x): the digit reads left-to-right from the car's side
+				var zz := (q.x - 0.5) * rs; var xx := rcx - (q.y - 0.5) * rs
+				var yy := yRoof + 0.036 - 0.035 * pow(zz / rw, 2) + 0.012
+				dP.append(Vector3(xx, yy, zz)); dU.append(Vector2(q.x, q.y))
 	out.decal = _uv_mesh(PackedVector3Array(dP), PackedVector2Array(dU))
 	var bU := []
 	var bP: PackedVector3Array = curvedGlass.call(ws0.x, ws0.y, ws1.x, ws1.y, W2 - 0.14, W2 - 0.23, 1.0, 0.02, 0.0, 0.8, 0.97, bU)
@@ -216,14 +230,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var part := func(key: String, pivot: Vector3, fill: Callable) -> void:
 		var gb := Geo.Builder.new(); fill.call(gb)
 		out.parts[key] = gb.build(pivot); out.home[key] = pivot
-	var Wc := W2 + 0.012; var Rc := 0.2; var zc := Wc - Rc; var xF := L2 + 0.012
+	var Wc := W2 + 0.004; var Rc := 0.26; var zc := Wc - Rc; var xF := L2 - 0.006
 	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
 		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
 		var xx := xEnd
 		while xx < cx - 0.005:
 			var t := (xx - xEnd) / (cx - xEnd); var sm := t * t * (3.0 - 2.0 * t)
-			half.append(Vector2(xx, so + (Wc - so) * sm)); xx += 0.075
+			half.append(Vector2(xx, (W2 + FL * 0.6) + (Wc - (W2 + FL * 0.6)) * sm)); xx += 0.075
 		for k in 8:
 			var t := float(k) / 7.0 * PI / 2.0
 			half.append(Vector2(cx + sin(t) * Rc, zc + cos(t) * Rc))
@@ -246,7 +260,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		return Geo.loft(rr)
 	var bumper := func(front: bool, gb) -> void:
 		var lo := 0.15 if front else 0.19
-		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo], [-0.006, lo], [0.012, lo + 0.03], [0.019, lo + 0.08], [0.02, 0.3], [0.02, 0.36], [0.02, 0.42], [0.012, 0.446], [-0.012, yKit], [-0.13, yKit]]), paint, "p")
+		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo], [-0.01, lo], [0.004, lo + 0.035], [0.01, lo + 0.09], [0.012, 0.3], [0.011, 0.38], [0.006, 0.43], [-0.004, yKit], [-0.13, yKit]]), paint, "p")
 	var fz := func(z: float) -> float: return faceX.call(z) + 0.02
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
@@ -287,12 +301,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 			gb.add(Geo.cylinder(0.018, 0.018, 0.02, 8), CHROME, "c", Geo.M(px, py, pz))
 			gb.add(Geo.torus(0.03, 0.006, 3, 8, PI * 1.4), c("1c1d20"), "t", Geo.M(px - 0.02, py + 0.004, pz, PI / 2, 0, 0)))
 	if sp.spoiler:
-		var wy: float = yt.call(-L2 + 0.2) + 0.13
+		var wy: float = yt.call(-L2 + 0.2) + 0.09
 		part.call("spoiler", Vector3(-L2 + 0.21, wy - 0.12, 0), func(gb):
-			gb.box(0.3, 0.032, W2 * 1.84, -L2 + 0.19, wy, 0, paint, "p", 0, 0, 0.07)
-			gb.box(0.024, 0.045, W2 * 1.84, -L2 + 0.05, wy + 0.015, 0, TRIM, "t")
+			gb.box(0.3, 0.026, W2 * 1.74, -L2 + 0.19, wy, 0, paint, "p", 0, 0, 0.1)
+			gb.box(0.02, 0.035, W2 * 1.74, -L2 + 0.05, wy + 0.012, 0, paint, "p")
 			for s: float in [-1.0, 1.0]:
-				gb.box(0.14, 0.13, 0.035, -L2 + 0.21, wy - 0.07, s * W2 * 0.6, TRIM, "t"); gb.box(0.3, 0.1, 0.018, -L2 + 0.19, wy, s * W2 * 0.93, TRIM, "t"))
+				gb.box(0.16, 0.09, 0.03, -L2 + 0.21, wy - 0.05, s * W2 * 0.55, paint, "p"); gb.box(0.28, 0.07, 0.016, -L2 + 0.19, wy, s * W2 * 0.87, paint, "p"))
 	for s: float in [-1.0, 1.0]:
 		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.08; var mx := xws - 0.1
 		part.call("mirrorL" if s < 0 else "mirrorR", Vector3(mx, my, mz), func(gb):
@@ -312,12 +326,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 		out.lamps[key] = lb.build(Vector3(lx, ly, s * W2 * 0.62))
 	# tail lights (lamp meshes, vertex coloured)
 	for s: float in [-1.0, 1.0]:
-		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 - 0.012
-		tb.box(0.035, 0.15, W2 * 0.44, tx, 0.76, s * W2 * 0.56, c("d8121c"), "t")
-		tb.box(0.035, 0.15, W2 * 0.14, tx - 0.002, 0.76, s * W2 * 0.86, c("ff8a1e"), "t")
-		tb.box(0.035, 0.15, W2 * 0.1, tx - 0.002, 0.76, s * W2 * 0.3, c("f4f4f4"), "t")
-		for j in 4: tb.box(0.01, 0.007, W2 * 0.7, tx - 0.019, 0.705 + j * 0.036, s * W2 * 0.6, c("6a0a0e"), "t")
-		var piv := Vector3(-L2, 0.76, s * W2 * 0.6)
+		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 + 0.025; var ty := 0.665
+		tb.box(0.035, 0.12, W2 * 0.44, tx, ty, s * W2 * 0.54, c("d8121c"), "t")
+		tb.box(0.035, 0.12, W2 * 0.12, tx + 0.004, ty, s * W2 * 0.82, c("ff8a1e"), "t")
+		tb.box(0.035, 0.12, W2 * 0.1, tx - 0.002, ty, s * W2 * 0.28, c("f4f4f4"), "t")
+		for j in 3: tb.box(0.01, 0.007, W2 * 0.66, tx - 0.019, ty - 0.04 + j * 0.04, s * W2 * 0.58, c("6a0a0e"), "t")
+		var piv := Vector3(-L2 + 0.02, ty, s * W2 * 0.6)
 		out.lamps[key] = tb.build(piv); out.home[key] = piv
 
 	# ---- mechanicals: engine bay, crash structure, suspension, driveline (revealed by damage)
