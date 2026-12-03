@@ -187,7 +187,7 @@ func _race(spec: String) -> void:
 func _pacecal(spec: String) -> void:
 	var p := spec.split(","); var trk := p[0]
 	var runs := []
-	for tp: float in ([1.8, 2.1, 2.4] if args.has("one") else AIDriver.CAL_T):
+	for tp: float in ([0.4, 0.5] if args.has("one") else AIDriver.CAL_T):
 		for rep in 2: runs.append(tp)
 	for tp: float in runs:
 		var grid := []

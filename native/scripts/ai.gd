@@ -49,8 +49,8 @@ func set_pace(p: float, force := false) -> void:
 
 ## calibrated with a lone car in clear air: control setting t (CAL_T) -> real lap pace (CAL_P)
 ## (averaged over 4 runs on two tracks; above t = 1 the hidden headroom carries it to ~0.93 of the ideal lap)
-const CAL_T := [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.1, 2.4]
-const CAL_P := [0.537, 0.552, 0.627, 0.694, 0.761, 0.788, 0.796, 0.826, 0.872, 0.912, 0.931, 0.963, 0.991, 1.033]
+const CAL_T := [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.1, 2.4]
+const CAL_P := [0.442, 0.459, 0.549, 0.627, 0.694, 0.761, 0.788, 0.796, 0.826, 0.872, 0.912, 0.931, 0.963, 0.991, 1.033]
 static func _t_for(p: float) -> float:
 	if p <= CAL_P[0]: return CAL_T[0]
 	for k in range(1, CAL_P.size()):
@@ -63,8 +63,8 @@ func _set_t(t: float) -> void:
 	var x := maxf(0.0, t - 1.0)
 	car.ai_power = 1.0 + x * 1.6; car.ai_grip = 1.0 + x * 0.35
 	var s := t / 0.9
-	spd = clampf(s, 0.55, 1.03 * sqrt(car.ai_grip))   # corners: never crawling; the quickest right at the grip limit
-	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.42, 1.0)
+	spd = clampf(s, 0.42, 1.03 * sqrt(car.ai_grip))   # corners: never crawling; the quickest right at the grip limit
+	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.3, 1.0)
 	# quick drivers use (nearly) the whole line; their own style still shows, just less
 	line_eff = lerpf(line_k, 1.0, clampf((t - 0.7) / 0.35, 0.0, 1.0) * 0.8)
 

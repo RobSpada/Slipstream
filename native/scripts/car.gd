@@ -678,7 +678,10 @@ static func car_collide(A: Car, B: Car) -> void:
 	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
 	var sp := -vn
 	if sp > 1.0:
-		A.impact(pp.x, pp.y, -nx, -ny, sp * 0.78, "car"); B.impact(pp.x, pp.y, nx, ny, sp * 0.78, "car")
+		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
+		# involving the player is unchanged
+		var kf := 0.78 if (A.is_player or B.is_player) else 0.35
+		A.impact(pp.x, pp.y, -nx, -ny, sp * kf, "car"); B.impact(pp.x, pp.y, nx, ny, sp * kf, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
 
