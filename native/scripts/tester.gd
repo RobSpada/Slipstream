@@ -109,6 +109,29 @@ func _race(spec: String) -> void:
 	var fr_ms := (Time.get_ticks_usec() - tr) / 1000.0 / 30
 	var dm := []
 	for c in R.cars: dm.append("%.2f" % c.dmg.zone.f)
+	print("PRIMS %d" % RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	if OS.get_cmdline_user_args().has("--tris"):
+		var rows := []
+		var walk := func(n: Node, f: Callable) -> void:
+			for ch in n.get_children(): f.call(ch, f)
+			var tri := 0; var inst := 1; var nm := str(n.get_path()).get_file()
+			if n is MeshInstance3D and n.mesh != null and n.visible:
+				for sidx in n.mesh.get_surface_count():
+					var a2 = n.mesh.surface_get_arrays(sidx)
+					tri += (a2[Mesh.ARRAY_INDEX].size() if a2[Mesh.ARRAY_INDEX] != null else a2[Mesh.ARRAY_VERTEX].size()) / 3
+				rows.append([tri, nm + " shadow=" + str(n.cast_shadow) + " par=" + str(n.get_parent().name)])
+			elif n is MultiMeshInstance3D and n.multimesh != null and n.multimesh.mesh != null:
+				var m: Mesh = n.multimesh.mesh
+				for sidx in m.get_surface_count():
+					var a2 = m.surface_get_arrays(sidx)
+					tri += (a2[Mesh.ARRAY_INDEX].size() if a2[Mesh.ARRAY_INDEX] != null else a2[Mesh.ARRAY_VERTEX].size()) / 3
+				rows.append([tri * n.multimesh.instance_count, "MM %s x%d tri=%d shadow=%s" % [m.resource_name, n.multimesh.instance_count, tri, str(n.cast_shadow)]])
+		walk.call(main.race, walk)
+		rows.sort_custom(func(a3, b3): return a3[0] > b3[0])
+		var tot := 0
+		for r in rows: tot += r[0]
+		print("TRIS total=%d" % tot)
+		for r in rows.slice(0, 14): print("  ", r[0], " ", r[1])
 	print("PERF draws=%d objs=%d proc=%.2fms phys=%.2fms nodes=%d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])

@@ -297,17 +297,6 @@ func _build_track() -> void:
 	# scenery must sit outside every barrier with room to spare for its own size
 	var far_ok := func(x: float, y: float, mn: float) -> bool: return T.clearance(x, y) > mn
 	var inst_mat := StandardMaterial3D.new(); inst_mat.vertex_color_use_as_albedo = true; inst_mat.vertex_color_is_srgb = true; inst_mat.roughness = 0.9; toon(inst_mat)
-	# tyre walls on the outside of corners
-	var tyres := []
-	for i in T.N:
-		var k := T.curv[i]
-		if absf(k) < 1.0 / 60: continue
-		var sg := -1.0 if k > 0 else 1.0
-		for row: float in [0, 1]: tyres.append([T.P(i, sg * (T.wall(i, sg) - 0.3 - row * 0.62)), i, row])
-	var tyg := CylinderMesh.new(); tyg.top_radius = 0.32; tyg.bottom_radius = 0.32; tyg.height = 0.95; tyg.radial_segments = 10; tyg.rings = 1
-	var tyre_cols := ["ff4d5a", "ffffff", "2f8cff", "ffd23f"]
-	var mm_ty := multimesh(tyg, tyres, func(it): return [Transform3D(Basis(), Vector3(it[0].x, 0.475, it[0].y)), Color.html(tyre_cols[(int(it[1]) / 2 + int(it[2])) % 4]) * (0.55 if W.night else 1.0)], inst_mat)
-	ink(mm_ty, 0.05)
 	# advertising boards along the straights
 	var ads := ["ad_rebel", "ad_volta", "ad_kestrel", "ad_slip"]; var n := 0
 	for i in range(0, T.N, 9):
@@ -443,18 +432,18 @@ func _build_track() -> void:
 		elif clr < 4.5: continue
 		elif rr < 0.45: con.append([p.x, p.y, r3, clr])
 		else: broad.append([p.x, p.y, r3, clr])
-	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 10; cone_m.rings = 1
+	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 7; cone_m.rings = 1
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
 	ink(mm_cone, 0.14)
-	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 14; crown_m.rings = 8
+	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 9; crown_m.rings = 5
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)
 	ink(mm_crown, 0.16)
-	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 6
+	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 5; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6)
 		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
@@ -496,6 +485,7 @@ func _build_track() -> void:
 ## trackside dressing, all merged or instanced (a handful of draw calls): rubber in the braking zones and patched
 ## asphalt, stacked tyre walls behind the gravel, marshal posts with flags, grass tufts and wildflowers
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
+	if OS.get_cmdline_user_args().has("--nodress"): return
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	# ---- road wear: one see-through mesh
 	var V := PackedVector3Array(); var C := PackedColorArray()
@@ -543,27 +533,6 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var mm := StandardMaterial3D.new(); mm.vertex_color_use_as_albedo = true; mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; mm.cull_mode = BaseMaterial3D.CULL_DISABLED; mm.roughness = 0.9; toon(mm)
 		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
-	# ---- tyre walls: stacks of tyres in front of the barrier behind every gravel trap
-	var tyres := []
-	for sg: float in [-1.0, 1.0]:
-		for i in T.N:
-			if T.gravel_from(i, sg) <= 0: continue
-			var a := T.P(i, sg * (T.wall(i, sg) - 0.42)); var b := T.P(i + 1, sg * (T.wall((i + 1) % T.N, sg) - 0.42))
-			var cnt := maxi(1, int(round(a.distance_to(b) / 0.7)))
-			for k in cnt:
-				tyres.append([a.lerp(b, float(k) / cnt), tyres.size()])
-	if tyres.size() > 0:
-		var tb := Geo.Builder.new()
-		var prof := []
-		for k in 4:
-			prof.append(Vector2(0.3, k * 0.23)); prof.append(Vector2(0.34, k * 0.23 + 0.06)); prof.append(Vector2(0.34, k * 0.23 + 0.17)); prof.append(Vector2(0.3, k * 0.23 + 0.23))
-		prof.append(Vector2(0.17, 0.92))
-		tb.add(Geo.lathe(prof, 9), Color.WHITE)
-		var tmesh := tb.build()
-		var paint := [Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.11, 0.11, 0.12), Color(0.9, 0.12, 0.15), Color(0.95, 0.95, 0.95), Color(0.12, 0.35, 0.85), Color(1.0, 0.78, 0.1)]
-		multimesh(tmesh, tyres, func(it):
-			var p2: Vector2 = it[0]; var c2: Color = paint[0] if (int(it[1]) / 4) % 3 != 0 else paint[4 + (int(it[1]) / 12) % 4]
-			return [Transform3D(Basis(), Vector3(p2.x, 0, p2.y)), c2 * (0.55 if W.night else 1.0)], _tyre_mat(), false)
 	# ---- marshal posts
 	var mb := Geo.Builder.new(); var posts := 0
 	var flagc := [Color(0.1, 0.75, 0.3), Color(1.0, 0.82, 0.1), Color(0.15, 0.4, 0.95)]
@@ -595,7 +564,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			if g0 > 0 and o > g0 - 0.5 and o < T.gravel_to(i, sg) + 0.5: return -1.0
 			return o
 		return w + R.randf_range(2.0, 40.0)
-	var ntuft := 900 if Q.low else 1600
+	var ntuft := 500 if Q.low else 1200
 	var tries := 0
 	while tufts.size() < ntuft and tries < ntuft * 3:
 		tries += 1
@@ -605,7 +574,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var p := T.P(i, sg * o)
 		if o > T.wall(i, sg) and T.clearance(p.x, p.y) < 1.5: continue
 		tufts.append([p, R.randf(), R.randf()])
-	var ncl := 40 if Q.low else 70
+	var ncl := 28 if Q.low else 60
 	for k in ncl:
 		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
 		var o: float = grass_spot.call(i, sg)
@@ -629,7 +598,10 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			var c2 := Color.from_hsv(gbase.h + (it[2] - 0.5) * 0.06, minf(1.0, gbase.s * 1.4), gbase.v * (0.55 + it[2] * 0.25)) * (0.5 if W.night else 1.0)
 			return [Transform3D(Basis(Vector3.UP, it[1] * 6.0).scaled(Vector3(s, s, s)), Vector3(p2.x, 0, p2.y)), c2], vc_mat(null, 1.0), false)
 	if flowers.size() > 0:
-		var fm := SphereMesh.new(); fm.radius = 0.11; fm.height = 0.12; fm.radial_segments = 6; fm.rings = 3
+		var fb := Geo.Builder.new(); var tip := Vector3(0, 0.07, 0)
+		var rim := [Vector3(0.12, 0, 0), Vector3(0, 0, 0.12), Vector3(-0.12, 0, 0), Vector3(0, 0, -0.12)]
+		for k in 4: fb.add(PackedVector3Array([rim[k], rim[(k + 1) % 4], tip]), Color.WHITE)
+		var fm := fb.build()
 		multimesh(fm, flowers, func(it):
 			var p2: Vector2 = it[0]
 			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
