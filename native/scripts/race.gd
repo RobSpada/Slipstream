@@ -866,6 +866,29 @@ func order() -> Array:
 		return a.prog > b.prog)
 	return o
 
+## the wake: a flowing band of air from the car ahead back to the player's car while it's in a tow
+var trail: MeshInstance3D
+func _trail() -> void:
+	if player == null: return
+	if trail == null:
+		trail = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(1, 1); trail.mesh = q
+		var m := ShaderMaterial.new(); m.shader = preload("res://shaders/wake.gdshader"); m.render_priority = 2
+		trail.material_override = m; trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(trail)
+	var src = player.tow_src
+	var a := smoothstep(0.08, 0.4, player.tow)
+	trail.visible = a > 0.01 and src != null
+	if not trail.visible: return
+	var o: Car = src
+	var f0 := Vector2(cos(o.hd), sin(o.hd)); var f1 := Vector2(cos(player.hd), sin(player.hd))
+	var p0 := Vector2(o.x, o.y) - f0 * o.L2            # leader's tail
+	var p1 := Vector2(player.x, player.y) + f1 * player.L2   # player's nose
+	var d := p0 - p1; var ln := d.length()
+	if ln < 0.5: trail.visible = false; return
+	var mid := (p0 + p1) * 0.5; var ang := atan2(d.y, d.x)
+	trail.transform = Transform3D(Basis(Vector3.UP, -ang) * Basis(Vector3.RIGHT, -PI / 2), Vector3(mid.x, 0.45, mid.y)).scaled_local(Vector3(ln, (o.W2 + player.W2) * 0.95, 1))
+	var mat: ShaderMaterial = trail.material_override
+	mat.set_shader_parameter("strength", a); mat.set_shader_parameter("len", ln)
+
 ## wind streaks rushing past the player's car while it's in a tow
 var streaks: Array = []; var _streak_mat: StandardMaterial3D
 func _streaks(dt: float) -> void:
@@ -894,7 +917,7 @@ func _streaks(dt: float) -> void:
 			m.position.z = float(m.get_meta("sd")) * (player.W2 + randf_range(0.2, 0.8))
 
 func _draw(dt: float) -> void:
-	_start_lights(); _streaks(dt)
+	_start_lights(); _streaks(dt); _trail()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
 	for c in cars: c.render(alpha)
@@ -979,7 +1002,7 @@ func retire() -> void:
 ## builds over half a second and drops quickly when it pulls out
 func _tow(h: float) -> void:
 	for c: Car in cars:
-		var tgt := 0.0
+		var tgt := 0.0; var src = null
 		if not (c.wrecked or c.finished) and c.speed > 14.0:
 			var f := Vector2(cos(c.hd), sin(c.hd))
 			for o: Car in cars:
@@ -990,8 +1013,11 @@ func _tow(h: float) -> void:
 				if cos(o.hd - c.hd) < 0.9: continue
 				var lat := absf(d.cross(f)); var wake := 1.0 + along * 0.028
 				if lat > wake: continue
-				tgt = maxf(tgt, (1.0 - smoothstep(7.0, 38.0, along)) * (1.0 - smoothstep(0.35 * wake, wake, lat)))
+				var v := (1.0 - smoothstep(7.0, 38.0, along)) * (1.0 - smoothstep(0.35 * wake, wake, lat))
+				if v > tgt: tgt = v; src = o
 		c.tow = move_toward(c.tow, tgt, h * (2.2 if tgt > c.tow else 4.0))
+		if src != null: c.tow_src = src
+		elif c.tow <= 0.0: c.tow_src = null
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

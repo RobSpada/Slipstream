@@ -13,7 +13,8 @@ var power: float; var grip: float; var brake_max: float; var dfF0: float; var df
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
 var style: Dictionary = Progress.default_style(); var top_y := 1.3
 var hits := 0
-var tow := 0.0      # slipstream: 0 = clean air, 1 = tucked right in behind the car ahead                                # real (non-scuff) impacts, for clean-lap stats
+var tow := 0.0      # slipstream: 0 = clean air, 1 = tucked right in behind the car ahead
+var tow_src = null  # the car whose wake it is in                                # real (non-scuff) impacts, for clean-lap stats
 var ai_power := 1.0; var ai_grip := 1.0   # adaptive-difficulty headroom for rivals (always 1 for the player)
 var dmg: Dictionary
 # state

@@ -230,7 +230,7 @@ func _towtest() -> void:
 			c.x = p.x; c.y = p.y; c.hd = atan2(T.P(i + 1, 0).y - p.y, T.P(i + 1, 0).x - p.x); c.w = 0
 			c.vx = cos(c.hd) * 30.0; c.vy = sin(c.hd) * 30.0; c.idx = i % T.N
 		place.call(P, i0)
-		place.call(lead, i0 + int(7.5 / T.ds) if with_lead else i0 + int(300 / T.ds))
+		place.call(lead, i0 + int(20.0 / T.ds) if with_lead else i0 + int(300 / T.ds))
 		R.time = 10.0
 		var mx := 0.0
 		for f in 300:
@@ -238,11 +238,11 @@ func _towtest() -> void:
 			R._tow(1.0 / 60.0)
 			for c: Car in [lead, P]: c.step(1.0 / 60.0, T)
 			mx = maxf(mx, P.tow)
-			if with_lead and f == 100:
+			if with_lead and f == 50:
 				R.active = true; R.paused = true
 				for k in 3:
 					R._draw(1.0 / 60.0); await _frames(1)
-				main.hud.info.tow = P.tow; main.hud.info.spd = int(P.speed * 3.6); main.hud.queue_redraw(); await _frames(2)
+				R._trail(); main.hud.info.tow = P.tow; main.hud.info.spd = int(P.speed * 3.6); main.hud.queue_redraw(); await _frames(2)
 				await _snap("tow_game")
 				R.active = false; R.paused = false
 			if f % 60 == 59: print("  t=%ds gap=%.1fm player=%.1f lead=%.1f tow=%.2f" % [(f + 1) / 60, Vector2(lead.x - P.x, lead.y - P.y).length(), P.speed * 3.6, lead.speed * 3.6, P.tow])
