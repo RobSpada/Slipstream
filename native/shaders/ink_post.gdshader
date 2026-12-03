@@ -18,52 +18,77 @@ uniform float fade_near = 40.0;
 uniform float fade_far = 170.0;
 uniform float crease_near = 45.0;
 uniform float crease_far = 80.0;
+// phones: reuse the 4 silhouette taps for the crease test too (5 depth reads a pixel instead of 9)
+uniform bool fast = false;
+// drifting cloud shadows, folded into this pass (no extra full-screen layer): ground position from depth
+uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
+uniform float cloud_k = 0.0;
+uniform float cloud_scale = 220.0;
+uniform vec2 wind = vec2(3.2, 1.4);
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 0.5, 1.0);
 }
 
-float lin(vec2 uv, mat4 ip) {
+// view distance of the surface at uv: only the z and w rows of the inverse projection are needed
+float lin(vec2 uv, vec4 RZ, vec4 RW) {
 	float d = texture(depth_tex, uv).r;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-	vec3 ndc = vec3(uv, d) * 2.0 - 1.0;
+	vec4 n = vec4(vec3(uv, d) * 2.0 - 1.0, 1.0);
 #else
-	vec3 ndc = vec3(uv * 2.0 - 1.0, d);
+	vec4 n = vec4(uv * 2.0 - 1.0, d, 1.0);
 #endif
-	vec4 v = ip * vec4(ndc, 1.0);
-	return -v.z / v.w;
+	return -dot(RZ, n) / dot(RW, n);
 }
 
 void fragment() {
 	vec2 px = 1.0 / VIEWPORT_SIZE;
 	vec2 uv = SCREEN_UV;
 	mat4 ip = INV_PROJECTION_MATRIX;
-	float c = lin(uv, ip);
-	// atmosphere layer under the ink
+	vec4 RZ = vec4(ip[0][2], ip[1][2], ip[2][2], ip[3][2]); vec4 RW = vec4(ip[0][3], ip[1][3], ip[2][3], ip[3][3]);
+	float c = lin(uv, RZ, RW);
+	// ---- atmosphere under the ink: cloud shadow, then the time-of-day tint, then the vignette
+	float ba = 0.0; vec3 bc = vec3(0.0);
+	if (cloud_k > 0.0) {
+		float d0 = texture(depth_tex, uv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		vec4 vp = ip * vec4(vec3(uv, d0) * 2.0 - 1.0, 1.0);
+#else
+		vec4 vp = ip * vec4(uv * 2.0 - 1.0, d0, 1.0);
+#endif
+		vec2 wxz = (INV_VIEW_MATRIX * vec4(vp.xyz / vp.w, 1.0)).xz;
+		vec2 p = (wxz + wind * TIME) / cloud_scale;
+		float n = texture(clouds, p).r * 0.7 + texture(clouds, p * 2.3 + 0.37).r * 0.3;
+		ba = cloud_k * smoothstep(0.5, 0.66, n); bc = vec3(0.06, 0.07, 0.14);
+	}
 	vec2 dv = (uv - 0.5) * vec2(1.0, 0.8);
 	float v = vig * smoothstep(0.32, 0.78, length(dv) * 1.25);
-	float ba = tint.a + v * (1.0 - tint.a);
-	vec3 bc = ba > 0.0 ? (tint.rgb * tint.a * (1.0 - v) + vig_col * v) / ba : vec3(0.0);
+	float ta = tint.a; float na = ta + ba * (1.0 - ta);
+	bc = na > 0.0 ? (tint.rgb * ta + bc * ba * (1.0 - ta)) / na : bc; ba = na;
+	na = v + ba * (1.0 - v);
+	bc = na > 0.0 ? (vig_col * v + bc * ba * (1.0 - v)) / na : bc; ba = na;
 	bool far_ = c > fade_far * 1.5;
-	// fine creases: second difference of 1/z (zero on any flat surface, seen from any angle)
-	float ic = 1.0 / c;
-	float r1 = lin(uv + vec2(px.x, 0.0), ip), l1 = lin(uv - vec2(px.x, 0.0), ip);
-	float u1 = lin(uv + vec2(0.0, px.y), ip), d1 = lin(uv - vec2(0.0, px.y), ip);
-	// 1/z is exactly linear across any flat surface, so its second difference measures bending; dividing by the
+	// ---- bold silhouettes: a real jump in depth a little way off
+	vec2 o = px * sil_px;
+	float rs = lin(uv + vec2(o.x, 0.0), RZ, RW), ls = lin(uv - vec2(o.x, 0.0), RZ, RW);
+	float us = lin(uv + vec2(0.0, o.y), RZ, RW), ds = lin(uv - vec2(0.0, o.y), RZ, RW);
+	float j = max(max(abs(rs - c) / min(rs, c), abs(ls - c) / min(ls, c)), max(abs(us - c) / min(us, c), abs(ds - c) / min(ds, c)));
+	float ja = max(max(abs(rs - c), abs(ls - c)), max(abs(us - c), abs(ds - c)));
+	// a real gap only: the track's layered surfaces (a few cm apart) and far-away grazing ground don't count
+	float sil = smoothstep(sil_gap, sil_gap * 2.0, j) * smoothstep(0.25, 0.5, ja);
+	// ---- fine creases: second difference of 1/z (zero on any flat surface, seen from any angle); dividing by the
 	// slope makes the test independent of distance and viewing angle
+	float r1 = rs, l1 = ls, u1 = us, d1 = ds;
+	if (!fast) {
+		r1 = lin(uv + vec2(px.x, 0.0), RZ, RW); l1 = lin(uv - vec2(px.x, 0.0), RZ, RW);
+		u1 = lin(uv + vec2(0.0, px.y), RZ, RW); d1 = lin(uv - vec2(0.0, px.y), RZ, RW);
+	}
+	float ic = 1.0 / c;
 	float sx = abs(1.0 / r1 + 1.0 / l1 - 2.0 * ic), gx = abs(1.0 / r1 - 1.0 / l1) * 0.5;
 	float sy = abs(1.0 / u1 + 1.0 / d1 - 2.0 * ic), gy = abs(1.0 / u1 - 1.0 / d1) * 0.5;
 	float floor_ = ic * 0.0025;
 	float bend = max(sx / (gx + floor_), sy / (gy + floor_));
 	float cr = smoothstep(crease, crease * 2.0, bend);
-	// bold silhouettes: a real jump in depth a little way off
-	vec2 o = px * sil_px;
-	float rs = lin(uv + vec2(o.x, 0.0), ip), ls = lin(uv - vec2(o.x, 0.0), ip);
-	float us = lin(uv + vec2(0.0, o.y), ip), ds = lin(uv - vec2(0.0, o.y), ip);
-	float j = max(max(abs(rs - c) / min(rs, c), abs(ls - c) / min(ls, c)), max(abs(us - c) / min(us, c), abs(ds - c) / min(ds, c)));
-	float ja = max(max(abs(rs - c), abs(ls - c)), max(abs(us - c), abs(ds - c)));
-	// a real gap only: the track's layered surfaces (a few cm apart) and far-away grazing ground don't count
-	float sil = smoothstep(sil_gap, sil_gap * 2.0, j) * smoothstep(0.25, 0.5, ja);
 	float fade = 1.0 - smoothstep(fade_near, fade_far, c);
 	// fine lines go first with distance (busy far-away detail stays clean), bold silhouettes last longer
 	float cfade = 1.0 - smoothstep(crease_near, crease_far, c);

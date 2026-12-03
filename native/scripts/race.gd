@@ -64,7 +64,6 @@ func _build_environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
-	if cloud_mat: cloud_mat.set_shader_parameter("inv_exp", 1.0 / env.tonemap_exposure)
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02; env.adjustment_contrast = W.grade[1]
@@ -83,7 +82,7 @@ func _build_environment() -> void:
 	var tn: Color = gr[0]
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
-	Ink.attach(camera, W.night, tn, gr[1])
+	Ink.attach(camera, W.night, tn, gr[1], cloud_k)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
@@ -203,14 +202,8 @@ func _build_track() -> void:
 	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(gw, gh); ground.mesh = pm
 	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm)
 	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
-	# drifting cloud shadows over the whole scene (none at night)
-	var cs_k: float = 0.0 if W.night else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
-	if cs_k > 0 and not OS.get_cmdline_user_args().has("--noclouds"):
-		var cl := MeshInstance3D.new(); var cpm := PlaneMesh.new(); cpm.size = Vector2(gw, gh); cl.mesh = cpm
-		var cmat := ShaderMaterial.new(); cmat.shader = preload("res://shaders/clouds.gdshader"); cmat.set_shader_parameter("clouds", tx_("clouds"))
-		cmat.set_shader_parameter("strength", cs_k); cmat.render_priority = 50; cloud_mat = cmat
-		cl.material_override = cmat; cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cl.position = Vector3(b.get_center().x, 16.0, b.get_center().y); add_child(cl)
+	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
+	cloud_k = 0.0 if W.night else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
 	# physics: ground plane + barrier walls (debris collides with them)
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
@@ -648,7 +641,7 @@ func _tyre_mat() -> StandardMaterial3D:
 	return _tmat
 
 var _beam_mat: StandardMaterial3D
-var cloud_mat: ShaderMaterial
+var cloud_k := 0.0
 static var _beam: ArrayMesh
 ## the road pool of one headlamp, in the car's frame (x forward): 13 m long, 0.5 m wide at the lamp, 4.4 m at the
 ## far end; brightest a couple of metres out, soft at the sides, fading to nothing at the end

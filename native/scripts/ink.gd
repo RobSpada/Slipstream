@@ -3,13 +3,16 @@ class_name Ink
 
 static var _mat: ShaderMaterial
 
-static func attach(cam: Camera3D, night := false, tint := Color(1, 1, 1, 0), vig := 0.0) -> MeshInstance3D:
+static func attach(cam: Camera3D, night := false, tint := Color(1, 1, 1, 0), vig := 0.0, clouds := 0.0) -> MeshInstance3D:
 	if _mat == null:
 		_mat = ShaderMaterial.new(); _mat.shader = preload("res://shaders/ink_post.gdshader")
 		_mat.render_priority = 100
 	var m: ShaderMaterial = _mat.duplicate()
 	if night: m.set_shader_parameter("ink", Color(0.02, 0.02, 0.05, 1.0))
 	m.set_shader_parameter("tint", tint); m.set_shader_parameter("vig", vig)
+	m.set_shader_parameter("fast", Q.low)
+	m.set_shader_parameter("cloud_k", clouds)
+	if clouds > 0: m.set_shader_parameter("clouds", load("res://tex/clouds.png"))
 	# lines keep the same look at any resolution: tuned at 780 px of 3D height
 	var vp := cam.get_viewport()
 	if vp != null:

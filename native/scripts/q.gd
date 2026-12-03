@@ -12,9 +12,9 @@ static var dpr := 1.0
 static func apply(vp: Viewport) -> void:
 	if not low: return
 	if Engine.has_singleton("JavaScriptBridge") or OS.has_feature("web"):
-		var v = JavaScriptBridge.eval("Math.min(window.devicePixelRatio || 1, 3)", true)
+		var v = JavaScriptBridge.eval("Math.min(window.devicePixelRatio || 1, 2)", true)
 		if v != null: dpr = maxf(1.0, float(v))
-	res_hi = clampf(2.3 / dpr, 0.55, 1.0); res_lo = clampf(1.7 / dpr, 0.45, 1.0)
+	res_hi = clampf(1.8 / dpr, 0.5, 1.0); res_lo = clampf(1.3 / dpr, 0.45, 1.0)
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
