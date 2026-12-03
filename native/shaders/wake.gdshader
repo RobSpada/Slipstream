@@ -35,9 +35,10 @@ void fragment() {
 			a = max(a, l * (0.45 + 0.55 * dash));
 		}
 		c = mix(col, vec3(1.0), 0.35);
-	} else if (style == 3) {   // heat shimmer: soft rippling bands of light and shade
+	} else if (style == 3) {   // heat shimmer: rippling arrows of light and shade pointing at the car in front,
+		                           // flowing toward it
 		float edge = 1.0 - smoothstep(0.3, 1.0, y);
-		float r = sin((x + flow * 0.7) * 2.2 + sin(yc * 5.0 + TIME * 4.0) * 1.2);
+		float r = sin((x + abs(yc) * 1.3 - flow * 0.7) * 2.2 + sin(yc * 5.0 + TIME * 4.0) * 0.35);
 		c = mix(vec3(0.15, 0.2, 0.3), vec3(1.0, 0.98, 0.92), r * 0.5 + 0.5);
 		a = edge * (0.12 + 0.16 * abs(r));
 	} else if (style == 4) {   // particle stream: glowing dots rushing back

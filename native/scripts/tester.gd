@@ -25,7 +25,7 @@ func _ready() -> void:
 	elif args.has("prog"): await _prog()
 	elif args.has("tow"): await _towtest()
 	elif args.has("wakes"):
-		for st in range(1, 9):
+		for st in ([3] if OS.get_cmdline_user_args().has("--one") else range(1, 9)):
 			Race.wake_style = st; shot_tag = "_%d" % st
 			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)

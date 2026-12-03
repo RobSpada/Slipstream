@@ -868,13 +868,13 @@ func order() -> Array:
 
 ## the wake: a flowing band of air from the car ahead back to the player's car while it's in a tow
 var trail: MeshInstance3D
-static var wake_style := 1
+static var wake_style := 3
 const WAKE_NAMES := ["", "Chevrons", "Air ribbons", "Heat shimmer", "Particles", "Vacuum cone", "Neon lanes", "Comic whoosh", "Tether beam"]
 const WAKE_W := [0.0, 1.7, 2.4, 1.9, 2.0, 2.6, 2.0, 2.6, 1.6]
 func _trail() -> void:
 	if player == null: return
 	if trail == null:
-		if not OS.get_cmdline_user_args().has("--wakes"): wake_style = clampi(int(Save.S.get("wake", 1)), 1, 8)
+		if not OS.get_cmdline_user_args().has("--wakes"): wake_style = clampi(int(Save.S.get("wake", 3)), 1, 8)
 		trail = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(1, 1); trail.mesh = q
 		var m := ShaderMaterial.new(); m.shader = preload("res://shaders/wake.gdshader"); m.render_priority = 2
 		trail.material_override = m; trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(trail)
