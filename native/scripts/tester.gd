@@ -144,13 +144,28 @@ func _race(spec: String) -> void:
 				cnt[k] = cnt.get(k, 0) + 1
 		walk2.call(P.root, walk2)
 		print("CARNODES ", cnt)
+		var cam: Camera3D = main.race.camera
+		var cats := {}
+		for gn in main.race.get_children():
+			if not (gn is GeometryInstance3D) or not gn.visible: continue
+			var aabb: AABB = gn.get_aabb(); var gx: Transform3D = gn.global_transform
+			var wa: AABB = gx * aabb
+			var vis := false
+			for k in 8:
+				if cam.is_position_in_frustum(wa.get_endpoint(k)): vis = true; break
+			if not vis and cam.is_position_in_frustum(wa.get_center()): vis = true
+			var key: String = gn.get_class() + ":" + (str(gn.multimesh.mesh.get_class()) if gn is MultiMeshInstance3D and gn.multimesh else (str(gn.mesh.get_class()) if gn is MeshInstance3D and gn.mesh else "?")) + ":" + (gn.material_override.get_class() if gn.material_override else "-")
+			if not cats.has(key): cats[key] = [0, 0]
+			cats[key][0] += 1
+			if vis: cats[key][1] += 1
+		for k in cats: print("   SCN ", k, " total=", cats[k][0], " in_view~", cats[k][1])
 		var c2: Car = main.race.ais[0].car
 		var walk3 := func(n: Node, f: Callable, d: int) -> void:
-			if n is MeshInstance3D and n.is_visible_in_tree():
+			if n is MeshInstance3D and n.is_visible_in_tree() and n.mesh != null:
 				var tri := 0
 				for si in n.mesh.get_surface_count():
 					var a2 = n.mesh.surface_get_arrays(si); tri += (a2[Mesh.ARRAY_INDEX].size() if a2[Mesh.ARRAY_INDEX] != null else a2[Mesh.ARRAY_VERTEX].size()) / 3
-				print("   ", "  ".repeat(d), n.get_parent().name, " tri=", tri, " mat=", (n.material_override.get_class() if n.material_override else "surf"), " shadow=", n.cast_shadow)
+				print("   ", "  ".repeat(d), n.name, "<", n.get_parent().name, " tri=", tri, " mat=", (n.material_override.get_class() if n.material_override else "surf"), " shadow=", n.cast_shadow)
 			for ch in n.get_children(): f.call(ch, f, d + 1)
 		walk3.call(c2.root, walk3, 0)
 		for r in rows.slice(0, 14): print("  ", r[0], " ", r[1])

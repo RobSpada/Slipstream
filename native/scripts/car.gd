@@ -304,7 +304,78 @@ func part_defs() -> Dictionary:
 		"lightFL": { "x": L2, "z": -W2 * 0.62, "r": 0.5, "weak": 12.0 }, "lightFR": { "x": L2, "z": W2 * 0.62, "r": 0.5, "weak": 12.0 },
 		"lightRL": { "x": -L2, "z": -W2 * 0.6, "r": 0.5, "weak": 12.0 }, "lightRR": { "x": -L2, "z": W2 * 0.6, "r": 0.5, "weak": 12.0 } }
 
+## ---- one-draw body: until a panel actually hangs or comes off, the body and all its panels draw as a single
+## merged mesh (dents still work: they are computed over the whole body). The first real panel damage splits it.
+var body_mi: MeshInstance3D; var merged := false
+var wheels_mi: MeshInstance3D
+var lamp_nodes := {}; var lamp_keys: Array = []; var lamps_mi: MeshInstance3D; var lamp_all: ShaderMaterial; var _lamp_state := {}
+func _merge() -> void:
+	if not model.has("merged"): model["merged"] = _merge_mesh()
+	body_mi.mesh = model.merged
+	for k in model.parts:
+		if part_nodes.has(k) and part_nodes[k] is MeshInstance3D: part_nodes[k].mesh = null
+	for k in lamp_nodes: lamp_nodes[k].mesh = null
+	if lamps_mi: lamps_mi.visible = true
+	merged = true; _lamp_state.clear()
+
+func _unmerge() -> void:
+	if not merged: return
+	merged = false
+	body_mi.mesh = model.body
+	for k in model.parts:
+		if part_nodes.has(k) and part_nodes[k] is MeshInstance3D: part_nodes[k].mesh = model.parts[k]
+	for k in lamp_nodes: lamp_nodes[k].mesh = model.lamps[k]
+	if lamps_mi: lamps_mi.visible = false
+	_lamp_state.clear()
+
+## concatenate meshes into one surface: [mesh, offset, uv shift]; uv_mode -1 = shift existing UVs, 0 = set UV to
+## the shift (an index), otherwise copy
+func _concat(src: Array, uv_mode: int) -> ArrayMesh:
+	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var I := PackedInt32Array()
+	var U2 := PackedVector2Array()   # material kind (paint, glass, chrome...) lives in UV2
+	for sm in src:
+		var m: Mesh = sm[0]; var off: Vector3 = sm[1]; var us: Vector2 = sm[2]
+		var xf: Transform3D = sm[3] if sm.size() > 3 else Transform3D(Basis(), off)
+		var flip := xf.basis.determinant() < 0
+		var nb := xf.basis.inverse().transposed()
+		for si in m.get_surface_count():
+			var a: Array = m.surface_get_arrays(si)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var base := V.size()
+			for p in v: V.append(xf * p)
+			var n = a[Mesh.ARRAY_NORMAL]
+			if n != null and (n as PackedVector3Array).size() == v.size():
+				for q in n: Nn.append((nb * q).normalized())
+			else:
+				for p in v: Nn.append(Vector3.UP)
+			var cc = a[Mesh.ARRAY_COLOR]
+			if cc != null and (cc as PackedColorArray).size() == v.size(): C.append_array(cc)
+			else:
+				for p in v: C.append(Color.WHITE)
+			var uu = a[Mesh.ARRAY_TEX_UV]; var u2 = a[Mesh.ARRAY_TEX_UV2]
+			var has2: bool = u2 != null and (u2 as PackedVector2Array).size() == v.size()
+			for q in v.size():
+				if uv_mode == 0: U.append(us)
+				else: U.append((uu[q] if uu != null and (uu as PackedVector2Array).size() == v.size() else Vector2.ZERO) + us)
+				U2.append(u2[q] if has2 else Vector2.ZERO)
+			var idx = a[Mesh.ARRAY_INDEX]
+			var tri := PackedInt32Array()
+			if idx != null and (idx as PackedInt32Array).size() > 0: tri = idx
+			else:
+				for q in v.size(): tri.append(q)
+			for t in range(0, tri.size(), 3):
+				if flip: I.append_array([tri[t] + base, tri[t + 2] + base, tri[t + 1] + base])
+				else: I.append_array([tri[t] + base, tri[t + 1] + base, tri[t + 2] + base])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_TEX_UV2] = U2; arr[Mesh.ARRAY_INDEX] = I
+	var out := ArrayMesh.new(); out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return out
+
+func _merge_mesh() -> ArrayMesh:
+	var srcs := [[model.body, Vector3.ZERO, Vector2.ZERO]]
+	for k in model.parts: srcs.append([model.parts[k], model.home[k], Vector2.ZERO])
+	return _concat(srcs, 1)
+
 func detach_part(k: String) -> void:
+	_unmerge()
 	var n: Node3D = part_nodes.get(k)
 	if n == null or not n.visible: return
 	if Fx.i: Fx.i.debris(n, self, 0.6, false)
@@ -333,6 +404,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
 	var bm := MeshInstance3D.new(); bm.mesh = model.body; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
+	body_mi = bm
 	# cartoon ink outline: an inverted shell around the body that dents along with it
 	var ol_sh: Shader = preload("res://shaders/outline.gdshader")
 	var mk_ol := func(off: Vector3, buckle: float) -> ShaderMaterial:
@@ -350,12 +422,12 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(blob)
 	else:
 		var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
+	# number roundels and screen banner: one mesh, one draw
 	var dsh: Shader = preload("res://shaders/decal.gdshader")
-	for e in [[model.decal, num_tex], [model.banner, banner_tex]]:
-		var m := ShaderMaterial.new(); m.shader = dsh; m.set_shader_parameter("tex", e[1]); m.set_shader_parameter("half_w", W2); mats.append(m)
-		var mi := MeshInstance3D.new(); mi.mesh = e[0]; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(mi)
-		if e[1] == num_tex: mat_decal = m
-		else: mat_banner = m
+	if not model.has("decals"): model["decals"] = _concat([[model.decal, Vector3.ZERO, Vector2.ZERO], [model.banner, Vector3.ZERO, Vector2(2.0, 0.0)]], -1)
+	var dm := ShaderMaterial.new(); dm.shader = dsh; dm.set_shader_parameter("tex", num_tex); dm.set_shader_parameter("tex2", banner_tex); dm.set_shader_parameter("half_w", W2); mats.append(dm)
+	var dmi := MeshInstance3D.new(); dmi.mesh = model.decals; dmi.material_override = dm; dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(dmi)
+	mat_decal = dm; mat_banner = dm
 	var lsh: Shader = preload("res://shaders/lamp.gdshader")
 	for k in model.parts:
 		var home: Vector3 = model.home[k]
@@ -374,10 +446,20 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		lm.set_shader_parameter("tint", Color(1.0, 0.96, 0.85) if k.begins_with("lightF") else Color.WHITE)
 		lamp_mats[k] = lm
 		var li := MeshInstance3D.new(); li.mesh = model.lamps[k]; li.material_override = lm; li.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lamp_nodes[k] = li
 		if part_nodes.has(k): part_nodes[k].add_child(li)
 		else:
 			var home: Vector3 = model.home[k]
 			li.position = home; li.set_meta("home", home); body.add_child(li); part_nodes[k] = li
+	# all four lamps in one draw while the car is intact
+	lamp_keys = model.lamps.keys()
+	if not model.has("lamps_merged"):
+		var src := []
+		for i in lamp_keys.size(): src.append([model.lamps[lamp_keys[i]], model.home[lamp_keys[i]], Vector2(float(i), 0.0)])
+		model["lamps_merged"] = _concat(src, 0)
+	lamp_all = ShaderMaterial.new(); lamp_all.shader = preload("res://shaders/lamp_multi.gdshader")
+	lamps_mi = MeshInstance3D.new(); lamps_mi.mesh = model.lamps_merged; lamps_mi.material_override = lamp_all
+	lamps_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; lamps_mi.visible = false; body.add_child(lamps_mi)
 	var clean := ShaderMaterial.new(); clean.shader = shader; clean.set_shader_parameter("scr_tex", scr_tex); clean.set_shader_parameter("crk_tex", crk_tex)
 	clean.set_shader_parameter("chrome_tint", Color.html(style.rim))
 	# underglow: a soft coloured pool on the ground under the car
@@ -398,7 +480,24 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		if not (Q.low and not is_player):
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
 		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })
+	if Q.low and in_race and not is_player:
+		# rivals on phones: all four wheels in one static draw (spin/steer are invisible from the race camera)
+		var key := "wheels4_%.3f_%.3f" % [wheels[0].px, wheels[0].py]
+		if not model.has(key):
+			var src := []
+			for i in 4:
+				var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
+				src.append([model.wheel, Vector3.ZERO, Vector2.ZERO, Transform3D(Basis().scaled(Vector3(1, 1, sd)), Vector3(W.px, r, W.py))])
+			model[key] = _concat(src, 1)
+		wheels_mi = MeshInstance3D.new(); wheels_mi.mesh = model[key]; wheels_mi.material_override = clean
+		wheels_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(wheels_mi)
+		for wn in wheel_nodes: wn.spin.mesh = null
 	_push_dents()
+	# one draw for the whole body while every panel is still on and straight
+	var intact := true
+	for k in model.parts:
+		if dmg.parts.get(k, 1.0) < 0.5: intact = false
+	if intact: _merge()
 	for k in part_nodes:
 		if dmg.parts.get(k, 1.0) <= 0: part_nodes[k].visible = false
 	for i in 4:
@@ -408,6 +507,9 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 func sync_visuals() -> void:
 	if root == null: return
 	var P: Dictionary = dmg.parts
+	if merged:
+		for k in model.parts:
+			if P.get(k, 1.0) < 0.5: _unmerge(); break
 	var hang := func(k: String, rx: float, rz: float, dy: float) -> void:
 		var m: Node3D = part_nodes.get(k)
 		if m == null or P.get(k, 0) <= 0: return
@@ -439,12 +541,22 @@ func render(alpha: float) -> void:
 	root.position = Vector3(ix, 0, iy); root.rotation.y = -h
 	var P: Dictionary = dmg.parts
 	var braking := brake > 0.15 and speed > 0.4 and not wrecked; var on := lights_on and not wrecked
-	for k in lamp_mats:
-		var ok: bool = P[k] >= 0.5; var rear: bool = k.substr(5, 1) == "R"
+	# lamp brightness/tint: only sent to the GPU when it changes
+	var en := Vector4.ZERO; var changed := false
+	for li in lamp_keys.size():
+		var k: String = lamp_keys[li]
+		var ok: bool = P.get(k, 1.0) >= 0.5; var rear: bool = k.substr(5, 1) == "R"
 		var e := 0.0
 		if ok: e = (6.0 if braking else (2.2 if on else 0.0)) if rear else (5.0 if on else 0.0)
-		lamp_mats[k].set_shader_parameter("energy", e)
-		lamp_mats[k].set_shader_parameter("tint", (Color(1.0, 0.96, 0.85) if not rear else Color.WHITE) if ok else Color(0.15, 0.15, 0.15))
+		var tn := (Color(1.0, 0.96, 0.85) if not rear else Color.WHITE) if ok else Color(0.15, 0.15, 0.15)
+		en[li] = e
+		var st := Vector2(e, 1.0 if ok else 0.0)
+		if _lamp_state.get(k, Vector2(-1, -1)) != st:
+			_lamp_state[k] = st; changed = true
+			if merged: lamp_all.set_shader_parameter("tint%d" % li, tn)
+			elif lamp_mats.has(k):
+				lamp_mats[k].set_shader_parameter("energy", e); lamp_mats[k].set_shader_parameter("tint", tn)
+	if changed and merged: lamp_all.set_shader_parameter("energy", en)
 	if not rig.is_empty():
 		for i in 2:
 			var s: Sprite3D = rig.tail[i]; var ok: bool = P["lightRR" if i == 1 else "lightRL"] >= 0.5
@@ -473,6 +585,13 @@ func render(alpha: float) -> void:
 			for i in 2: spot[i].light_energy = spot_i * (1.0 if (P["lightFL" if i == 0 else "lightFR"] >= 0.5 and on) else 0.0)
 	body.rotation = Vector3(tilt.x - clampf(ayL, -14, 14) * 0.005, 0, tilt.y + clampf(axL, -14, 14) * 0.0035)
 	body.position.y = -tilt.z
+	if wheels_mi != null:
+		var bad := false
+		for Dw in dmg.wheels:
+			if Dw.punct or Dw.off: bad = true
+		if not bad: return
+		wheels_mi.queue_free(); wheels_mi = null
+		for wn in wheel_nodes: wn.spin.mesh = model.wheel
 	for i in 4:
 		var W: Dictionary = wheels[i]; var Dw: Dictionary = dmg.wheels[i]; var wn: Dictionary = wheel_nodes[i]
 		wn.steer.rotation.y = -((delta if W.front else 0.0) + Dw.toe)

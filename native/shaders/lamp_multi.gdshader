@@ -1,0 +1,18 @@
+shader_type spatial;
+render_mode cull_disabled;
+// All four lamp lenses of a car in one draw: UV.x holds the lamp index (0..3); brightness and tint per lamp.
+uniform vec4 energy = vec4(0.0);
+uniform vec3 tint0 : source_color = vec3(1.0);
+uniform vec3 tint1 : source_color = vec3(1.0);
+uniform vec3 tint2 : source_color = vec3(1.0);
+uniform vec3 tint3 : source_color = vec3(1.0);
+
+void fragment() {
+	int i = int(UV.x + 0.5);
+	vec3 t = i == 0 ? tint0 : (i == 1 ? tint1 : (i == 2 ? tint2 : tint3));
+	float e = i == 0 ? energy.x : (i == 1 ? energy.y : (i == 2 ? energy.z : energy.w));
+	ALBEDO = COLOR.rgb * t * 0.35;
+	ROUGHNESS = 0.1;
+	METALLIC = 0.0;
+	EMISSION = COLOR.rgb * t * e;
+}
