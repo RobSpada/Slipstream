@@ -135,6 +135,24 @@ func _race(spec: String) -> void:
 		var tot := 0
 		for r in rows: tot += r[0]
 		print("TRIS total=%d" % tot)
+		var P: Car = main.race.player
+		var cnt := {}
+		var walk2 := func(n: Node, f: Callable) -> void:
+			for ch in n.get_children(): f.call(ch, f)
+			if n is GeometryInstance3D and n.is_visible_in_tree():
+				var k := n.get_class() + ("/" + str(n.mesh.get_class()) if n is MeshInstance3D and n.mesh else "")
+				cnt[k] = cnt.get(k, 0) + 1
+		walk2.call(P.root, walk2)
+		print("CARNODES ", cnt)
+		var c2: Car = main.race.ais[0].car
+		var walk3 := func(n: Node, f: Callable, d: int) -> void:
+			if n is MeshInstance3D and n.is_visible_in_tree():
+				var tri := 0
+				for si in n.mesh.get_surface_count():
+					var a2 = n.mesh.surface_get_arrays(si); tri += (a2[Mesh.ARRAY_INDEX].size() if a2[Mesh.ARRAY_INDEX] != null else a2[Mesh.ARRAY_VERTEX].size()) / 3
+				print("   ", "  ".repeat(d), n.get_parent().name, " tri=", tri, " mat=", (n.material_override.get_class() if n.material_override else "surf"), " shadow=", n.cast_shadow)
+			for ch in n.get_children(): f.call(ch, f, d + 1)
+		walk3.call(c2.root, walk3, 0)
 		for r in rows.slice(0, 14): print("  ", r[0], " ", r[1])
 	print("PERF draws=%d objs=%d proc=%.2fms phys=%.2fms nodes=%d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,

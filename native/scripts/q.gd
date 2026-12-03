@@ -1,7 +1,7 @@
 class_name Q
 ## Graphics quality profile. The browser build (WebGL, single-threaded) gets a lighter profile; the native app keeps
 ## full quality.
-static var low := OS.has_feature("web")
+static var low := OS.has_feature("web") or OS.get_cmdline_user_args().has("--low")   # (--low: test the phone profile)
 static var res_lo := 0.9 if low else 0.6
 static var res_hi := 0.9 if low else 1.0
 

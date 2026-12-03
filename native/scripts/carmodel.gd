@@ -404,19 +404,23 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# mirrored by scaling for the left
 	var prof := []
 	for p in [[0.67, -0.125], [0.9, -0.135], [0.985, -0.11], [1.0, -0.07], [1.0, 0.07], [0.985, 0.11], [0.9, 0.135], [0.67, 0.125]]: prof.append(Vector2(r * p[0], p[1]))
+	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
+	var lo := Q.low
 	var wb := Geo.Builder.new(); var s1 := 1.0
-	wb.add(Geo.lathe(prof, 22), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
-	wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.22, 18, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
-	wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.01, 18), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
-	wb.add(Geo.torus(r * 0.645, 0.02, 4, 22), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.11))
-	for k in 10:
-		var t := k * TAU / 10.0
+	wb.add(Geo.lathe(prof, 14 if lo else 22), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
+	wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.22, 12 if lo else 18, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
+	if not lo: wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.01, 18), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
+	wb.add(Geo.torus(r * 0.645, 0.02, 4, 14 if lo else 22), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.11))
+	var nsp := 5 if lo else 10
+	for k in nsp:
+		var t := k * TAU / float(nsp)
 		for tw: float in [-0.32, 0.32]:
 			wb.add(Geo.box(r * 0.5, 0.022, 0.02), c("d6dade"), "s", Geo.M(cos(t) * r * 0.36, sin(t) * r * 0.36, s1 * (0.09 + (0.006 if tw > 0 else 0.0)), 0, 0, t + tw))
 	wb.add(Geo.cylinder(0.06, 0.06, 0.04, 10), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.095, PI / 2))
-	for k in 5:
-		var t := k * TAU / 5.0
-		wb.add(Geo.cylinder(0.011, 0.011, 0.03, 6), c("9da3a9"), "c", Geo.M(cos(t) * 0.04, sin(t) * 0.04, s1 * 0.12, PI / 2))
+	if not lo:
+		for k in 5:
+			var t := k * TAU / 5.0
+			wb.add(Geo.cylinder(0.011, 0.011, 0.03, 6), c("9da3a9"), "c", Geo.M(cos(t) * 0.04, sin(t) * 0.04, s1 * 0.12, PI / 2))
 	out.wheel = wb.build()
 	# white sidewall lettering: a textured disc on each sidewall (the inner one has mirrored UVs, so on the left-hand
 	# wheels, which are mirrored, it reads the right way round from outside)

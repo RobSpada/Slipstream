@@ -12,6 +12,7 @@ var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
 var style: Dictionary = Progress.default_style(); var top_y := 1.3
+var in_race := false   # (showroom cars keep every detail)
 var hits := 0
 var tow := 0.0      # slipstream: 0 = clean air, 1 = tucked right in behind the car ahead
 var tow_src = null  # the car whose wake it is in                                # real (non-scuff) impacts, for clean-lap stats
@@ -49,6 +50,7 @@ static func summary(d: Dictionary) -> Dictionary:
 
 func _init(sp: Dictionary, o: Dictionary) -> void:
 	spec = sp; name = o.get("name", "Car"); is_player = o.get("isPlayer", false); color = o.get("color", "C80ADC"); num = o.get("num", 1)
+	in_race = o.has("num")
 	up = o.get("up", {})
 	if o.get("style") is Dictionary:
 		for k in o.style: style[k] = o.style[k]
@@ -390,8 +392,9 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
 		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
-		var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
-		brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
+		if not (Q.low and in_race and not is_player):   # rivals' lettering is invisible at race-camera distance
+			var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
+			brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
 		if not (Q.low and not is_player):
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
 		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })

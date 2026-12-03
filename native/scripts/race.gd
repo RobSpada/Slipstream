@@ -106,9 +106,17 @@ func sprite(t: Texture2D, color: Color, size: Vector2, pos: Vector3, bb: bool, p
 	parent.add_child(s); return s
 
 # ---------- mesh helpers ----------
+## a ribbon along the track, built in runs of ~100 m so off-screen runs are culled
 func strip(fn: Callable, mat: Material, uv_scale := 0.08) -> MeshInstance3D:
+	var run := maxi(10, int(100.0 / T.ds)); var first: MeshInstance3D = null
+	for s0 in range(0, T.N, run):
+		var mi := _strip_part(fn, mat, uv_scale, s0, mini(T.N, s0 + run))
+		if first == null: first = mi
+	return first
+
+func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int) -> MeshInstance3D:
 	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array()
-	for i in T.N:
+	for i in range(i0, i1):
 		var a = fn.call(i); var b = fn.call((i + 1) % T.N)
 		if a == null or b == null: continue
 		var h: float = a[3]
@@ -148,14 +156,30 @@ func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0,
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	(parent if parent else self).add_child(mi); return mi
 
+## instanced scenery, split into ~90 m cells so the renderer can skip every cell that's off screen (the race
+## camera only ever sees a small part of the circuit)
+const CELL := 90.0
 func multimesh(mesh: Mesh, list: Array, setup: Callable, mat: Material, shadow := true) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = mesh; mm.instance_count = list.size()
-	for k in list.size():
-		var r: Array = setup.call(list[k])
-		mm.set_instance_transform(k, r[0]); mm.set_instance_color(k, r[1])
-	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi); return mi
+	var cells := {}
+	for it in list:
+		var r: Array = setup.call(it)
+		var o: Vector3 = (r[0] as Transform3D).origin
+		var key := Vector2i(floori(o.x / CELL), floori(o.z / CELL))
+		if not cells.has(key): cells[key] = []
+		cells[key].append(r)
+	var first: MultiMeshInstance3D = null
+	for key in cells:
+		var rows: Array = cells[key]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = mesh; mm.instance_count = rows.size()
+		for k in rows.size():
+			mm.set_instance_transform(k, rows[k][0]); mm.set_instance_color(k, rows[k][1])
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		if first == null: first = mi
+	if first == null:
+		first = MultiMeshInstance3D.new(); add_child(first)
+	return first
 
 ## cartoon ink outline for a MultiMesh: draws the same instances again, inflated and inside-out, in ink
 func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
@@ -448,6 +472,16 @@ func _build_track() -> void:
 		var s: float = (0.6 + it[2] * 0.6)
 		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
 	ink(mm_trunk, 0.1)
+	# phones have no sun shadows: a soft blob under every tree grounds it (one quad each, culled with the rest)
+	if Q.low and not (con + broad).is_empty():
+		var shm := StandardMaterial3D.new(); shm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; shm.albedo_texture = tx_("glow")
+		shm.albedo_color = Color(0.05, 0.08, 0.06, 0.0 if W.night else (0.28 if W.wx == "overcast" or W.wet else 0.42))
+		shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; shm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		if not W.night:
+			var sq := QuadMesh.new(); sq.size = Vector2(1, 1); sq.orientation = PlaneMesh.FACE_Y
+			multimesh(sq, con + broad, func(it):
+				var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2
+				return [Transform3D(Basis().scaled(Vector3(s, 1, s * 0.85)), Vector3(it[0] + s * 0.12, 0.035, it[1] + s * 0.1)), Color.WHITE], shm, false)
 	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
 	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
 	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
