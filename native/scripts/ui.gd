@@ -212,6 +212,9 @@ func title() -> void:
 		Save.S.muted = not Save.S.muted; Sound.set_muted(Save.S.muted); Save.save(); title(), "link"))
 	r.add_child(btn("Haptics on" if Save.S.get("haptics", true) else "Haptics off", func():
 		Save.S.haptics = not Save.S.get("haptics", true); Haptics.on = Save.S.haptics; Save.save(); title(), "link"))
+	var wk := int(Save.S.get("wake", 1))
+	r.add_child(btn("Slipstream: %d %s" % [wk, Race.WAKE_NAMES[wk]], func():
+		Save.S.wake = wk % 8 + 1; Save.save(); title(), "link"))
 	r.add_child(btn("Reset save", func(): confirm("Erase all career progress, cars and money?", func():
 		Save.reset(); main_ref.refresh_show(); title()), "link"))
 

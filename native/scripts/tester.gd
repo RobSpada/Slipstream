@@ -24,6 +24,10 @@ func _ready() -> void:
 	elif args.has("livery"): await _livery()
 	elif args.has("prog"): await _prog()
 	elif args.has("tow"): await _towtest()
+	elif args.has("wakes"):
+		for st in range(1, 9):
+			Race.wake_style = st; shot_tag = "_%d" % st
+			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
@@ -210,6 +214,7 @@ func _drag(a: Vector2, b: Vector2) -> void:
 	var u := InputEventScreenTouch.new(); u.index = 0; u.position = b; u.pressed = false; Input.parse_input_event(u)
 	await _frames(1)
 
+var shot_tag := ""
 func _towtest() -> void:
 	for with_lead in [false, true]:
 		var grid := [{ "name": "Lead", "carId": "kestrel", "color": "1f6feb", "up": {}, "skill": 0.9 },
@@ -243,7 +248,7 @@ func _towtest() -> void:
 				for k in 3:
 					R._draw(1.0 / 60.0); await _frames(1)
 				R._trail(); main.hud.info.tow = P.tow; main.hud.info.spd = int(P.speed * 3.6); main.hud.queue_redraw(); await _frames(2)
-				await _snap("tow_game")
+				await _snap("tow_game" + shot_tag)
 				R.active = false; R.paused = false
 			if f % 60 == 59: print("  t=%ds gap=%.1fm player=%.1f lead=%.1f tow=%.2f" % [(f + 1) / 60, Vector2(lead.x - P.x, lead.y - P.y).length(), P.speed * 3.6, lead.speed * 3.6, P.tow])
 		print("TOW lead=%s straight=%.0fm player=%.1f km/h lead=%.1f km/h gap=%.1fm max_tow=%.2f" % [with_lead, bl * T.ds, P.speed * 3.6, lead.speed * 3.6, (lead.prog - P.prog) * T.ds, mx])
