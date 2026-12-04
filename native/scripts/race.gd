@@ -110,7 +110,7 @@ func strip(fn: Callable, mat: Material, uv_scale := 0.08) -> MeshInstance3D:
 	var run := maxi(10, int(100.0 / T.ds)); var first: MeshInstance3D = null
 	for s0 in range(0, T.N, run):
 		var mi := _strip_part(fn, mat, uv_scale, s0, mini(T.N, s0 + run))
-		if first == null: first = mi
+		if first == null and mi != null: first = mi
 	return first
 
 func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int) -> MeshInstance3D:
@@ -130,8 +130,8 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int)
 				tv = [tv[0], tv[2], tv[1]]; tu = [tu[0], tu[2], tu[1]]
 			V.append_array(tv); U.append_array(tu)
 		for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
+	if V.size() == 0: return null      # (nothing on this stretch: create nothing, so nothing is left unfreed)
 	var mi := MeshInstance3D.new()
-	if V.size() == 0: return mi
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)

@@ -23,6 +23,53 @@ func _ready() -> void:
 	elif args.has("spin"): await _spin()
 	elif args.has("livery"): await _livery()
 	elif args.has("prog"): await _prog()
+	elif args.has("soak"):
+		await _soak(args.soak)
+		await _frames(5)
+		if OS.get_cmdline_user_args().has("--orphans"): print_orphan_nodes()
+	elif args.has("leak"):
+		await _frames(5); var o0: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		for k in 3:
+			main.showroom.refresh(true); await _frames(3)
+		var o1: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		var grid := []
+		for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.85 })
+		grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+		main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 2, "grid": grid, "weather": "clear", "time": "day" })
+		await _frames(5)
+		var o2: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		main._cleanup(); main._back_to_menu(); await _frames(5)
+		var o3: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		print("LEAK start=%d after 3 showroom refreshes=%d during race=%d after race cleanup=%d" % [o0, o1, o2, o3])
+		var seen := {}
+		for id in Node.get_orphan_node_ids():
+			var n = instance_from_id(id)
+			if n is MeshInstance3D:
+				var key := "%s mat=%s meta=%s" % [str(n.mesh.get_class() if n.mesh else null) + "/" + (n.mesh.resource_name if n.mesh else ""), str(n.material_override.get_class() if n.material_override else "-") + ("/" + n.material_override.shader.resource_path.get_file() if n.material_override is ShaderMaterial else ""), str(n.get_meta_list())]
+				seen[key] = seen.get(key, 0) + 1
+		for k in seen: print("  ORPHAN x", seen[k], " ", k)
+	elif args.has("careersoak"):
+		# a whole championship per tier, through standings and payouts
+		for ti in [0, 3]:
+			Save.reset(); Save.S.opt.tut = true; Save.S.unlocked = 3; Save.S.money = 50000
+			main.ui.new_champ(ti)
+			var guard := 0
+			while Save.S.champ != null and guard < 8:
+				guard += 1
+				var rnd: int = Save.S.champ.round; var trk: String = D.TIERS[ti].rounds[rnd].track
+				var m0: int = Save.S.money
+				main.ui.race_champ(); await _frames(3)
+				var R: Race = main.race; R.active = false
+				var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.74, true); R.ais.append(bot)
+				var steps := 0; var ok := false
+				while steps < 60 * 600:
+					R._update(1.0 / 60.0); steps += 1
+					if R.done and R.end_timer <= 0.05:
+						R.active = true; R.finish_race(); await _frames(3); ok = true; break
+					if steps % 600 == 0: await get_tree().process_frame
+				print("CAREER tier %d round %d (%s): %s, money %+d, xp level %d" % [ti, rnd + 1, trk, "ok" if ok else "DID NOT FINISH", Save.S.money - m0, Progress.level()])
+				if not ok: break
+			print("CAREER tier %d done: champ cleared=%s unlocked=%d won=%s" % [ti, str(Save.S.champ == null), Save.S.unlocked, JSON.stringify(Save.S.won)])
 	elif args.has("tutshot"):
 		Save.S.opt.tut = false; main.ui.welcomed = false; main.ui.title(); await _frames(20); await _snap("welcome")
 	elif args.has("settings"):
@@ -339,6 +386,39 @@ func _spin() -> void:
 		print("SPIN %s open-area turn=%.2f  panel turn=%.2f vel=%.2f" % [scr, a1 - a0, a2 - a1, sr.vel])
 	await _frames(60)
 	print("SPIN idle vel after 1s=%.2f" % sr.vel)
+
+## QA: full races (bot player) through to the results screen; reports stuck cars, unfinished races, timings
+func _soak(spec: String) -> void:
+	var p := spec.split(","); var tracks: Array = p[0].split("+"); var conds := [["day", "clear"], ["night", "rain"]]
+	for trk in tracks:
+		for cd in conds:
+			Save.S.opt.tut = true
+			var grid := []
+			for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale", "kestrel", "vale"][k % 4], "color": D.AI_COLORS[k], "up": {}, "skill": 0.85 })
+			grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+			main._on_start({ "mode": "quick", "trackId": trk, "laps": 2, "grid": grid, "weather": cd[1], "time": cd[0] })
+			var R: Race = main.race; R.active = false
+			var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.72, true); R.ais.append(bot)
+			var stuck := {}; var worst_stuck := 0.0; var steps := 0; var t0 := Time.get_ticks_msec()
+			var done := false
+			while steps < 60 * 400:
+				R._update(1.0 / 60.0); steps += 1
+				if R.done and R.end_timer <= 0.05:
+					R.active = true; R.finish_race(); await _frames(2); done = true; break
+				if steps % 30 == 0:
+					for c: Car in R.cars:
+						if c.finished or c.wrecked or c.retired or R.time < 3: stuck[c] = 0.0; continue
+						stuck[c] = (stuck.get(c, 0.0) + 0.5) if c.speed < 1.0 else 0.0
+						worst_stuck = maxf(worst_stuck, stuck[c])
+				if steps % 600 == 0: await get_tree().process_frame
+				if main.race == null or not is_instance_valid(R) or R.is_queued_for_deletion():
+					done = true; break
+			var scr: String = main.ui.screen
+			if not done: print("  dbg time=%.1f player laps=%d finished=%s prog=%d fin_cars=%d" % [R.time, R.player.laps, R.player.finished, R.player.prog, R.cars.filter(func(c): return c.finished).size()])
+			print("SOAK %s %s/%s: %s in %.0fs sim, worst stuck %.1fs, screen=%s, wall %.1fs" % [trk, cd[0], cd[1], "FINISHED" if done else "DID NOT FINISH", steps / 60.0, worst_stuck, scr, (Time.get_ticks_msec() - t0) / 1000.0])
+			if not done and main.race != null:
+				main._cleanup(); main._back_to_menu()
+			await _frames(3)
 
 func _gantry(trk: String) -> void:
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }
