@@ -12,19 +12,52 @@ static func fresh_up() -> Dictionary:
 func default_save() -> Dictionary:
 	return { "money": 2500, "cars": { "kestrel": { "up": fresh_up(), "dmg": null, "paint": "C80ADC" } }, "current": "kestrel",
 		"unlocked": 0, "champ": null, "won": {}, "muted": false, "haptics": true, "zoom": 1,
-		"level": 1, "xp": 0, "cos": [], "ch": {}, "streak": { "day": "", "n": 0 } }
+		"level": 1, "xp": 0, "cos": [], "ch": {}, "streak": { "day": "", "n": 0 }, "ver": 2,
+		"opt": { "steer": 1.0, "swap": false, "music": 0.7, "sfx": 1.0, "mph": false, "perf": false, "tut": false } }
 
+const BAK := "user://slipstream_save.bak.json"
+const TMP := "user://slipstream_save.tmp.json"
+const VERSION := 2
+
+static func _read(path: String):
+	if not FileAccess.file_exists(path): return null
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: return null
+	var d = JSON.parse_string(f.get_as_text())
+	return d if d is Dictionary and d.has("money") else null
+
+## load the save; if it is missing or damaged, fall back to the backup of the previous save
 func load_save() -> void:
 	S = default_save()
-	if FileAccess.file_exists(PATH):
-		var f := FileAccess.open(PATH, FileAccess.READ)
-		var d = JSON.parse_string(f.get_as_text())
-		if d is Dictionary:
-			for k in d: S[k] = d[k]
+	var d = _read(PATH)
+	if d == null: d = _read(BAK)
+	if d is Dictionary:
+		for k in d: S[k] = d[k]
+	_migrate()
 
+## upgrade older saves in place (fields added since are filled from the defaults above)
+func _migrate() -> void:
+	var v := int(S.get("ver", 1))
+	if v < 2:
+		for id in S.cars:
+			if not (S.cars[id] is Dictionary): continue
+			if not S.cars[id].has("up"): S.cars[id].up = fresh_up()
+	S.ver = VERSION
+
+## crash-safe write: new data goes to a temp file first, the old save becomes the backup, then the temp file
+## takes its place - an interrupted write can never leave you without a good save
 func save() -> void:
-	var f := FileAccess.open(PATH, FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify(S))
+	var f := FileAccess.open(TMP, FileAccess.WRITE)
+	if f == null: return
+	f.store_string(JSON.stringify(S)); f.flush(); f.close()
+	if _read(TMP) == null: return
+	var dir := DirAccess.open("user://")
+	if dir == null: return
+	if dir.file_exists(PATH.get_file()):
+		if dir.file_exists(BAK.get_file()): dir.remove(BAK.get_file())
+		dir.rename(PATH.get_file(), BAK.get_file())
+	if dir.rename(TMP.get_file(), PATH.get_file()) != OK:
+		dir.copy(TMP, PATH)
 
 func reset() -> void:
 	S = default_save(); save()

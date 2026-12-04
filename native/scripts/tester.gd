@@ -23,6 +23,15 @@ func _ready() -> void:
 	elif args.has("spin"): await _spin()
 	elif args.has("livery"): await _livery()
 	elif args.has("prog"): await _prog()
+	elif args.has("settings"):
+		main.ui.settings(); await _frames(20); await _snap("settings")
+		main.ui._show_page(1); await _frames(10); await _snap("settings2")
+		Save.S.opt.swap = true; Save.S.opt.mph = true
+	elif args.has("savetest"):
+		Save.S.money = 12345; Save.save(); Save.S.money = 1; Save.save()
+		var f := FileAccess.open(Save.PATH, FileAccess.WRITE); f.store_string("{corrupt"); f.close()
+		Save.load_save(); print("SAVETEST money after corrupting the main save = ", Save.S.money, " ver=", Save.S.ver)
+		Save.S.money = 777; Save.save(); Save.load_save(); print("SAVETEST roundtrip = ", Save.S.money)
 	elif args.has("tow"): await _towtest()
 	elif args.has("wakes"):
 		for st in ([3] if OS.get_cmdline_user_args().has("--one") else range(1, 9)):

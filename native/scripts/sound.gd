@@ -56,6 +56,16 @@ func _setup_buses() -> void:
 	var eq := AudioEffectEQ6.new(); eq.set_band_gain_db(0, 4.0); eq.set_band_gain_db(1, 2.0)
 	if not Q.low: AudioServer.add_bus_effect(bus_eng, eq)
 
+var bus_music := -1
+func set_volumes(sfx: float, music: float) -> void:
+	for b in ["SFX", "Engine"]:
+		var i := AudioServer.get_bus_index(b)
+		if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(sfx, 0.0001))); AudioServer.set_bus_mute(i, sfx <= 0.001)
+	if bus_music < 0:
+		AudioServer.add_bus(); bus_music = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_music, "Music"); AudioServer.set_bus_send(bus_music, "Master")
+	AudioServer.set_bus_volume_db(bus_music, linear_to_db(maxf(music * 0.8, 0.0001))); AudioServer.set_bus_mute(bus_music, music <= 0.001)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), false)
+
 func set_muted(m: bool) -> void:
 	muted = m
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), m)

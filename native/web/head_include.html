@@ -6,6 +6,7 @@ html,body{margin:0;padding:0;background:#111216;overflow:hidden;overscroll-behav
 #slip-box>#canvas{position:absolute!important;left:0!important;top:0!important;display:block;outline:none;touch-action:none;transform-origin:0 0}
 </style>
 <script>
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}   // keep saves from being evicted
 // Always run the newest build: a home-screen web app can hold on to an old copy of the page for a while.
 window.__SLIP_BUILD = "__BUILD__";
 (function () {

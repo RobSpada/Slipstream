@@ -8,14 +8,17 @@ static var res_hi := 0.9 if low else 1.0
 ## the browser canvas runs at the screen's full pixel density (up to 3x) so text and HUD are crisp; the 3D scene
 ## renders at ~2.7 pixels per point when the phone keeps up, and steps down (to ~2) if it doesn't
 static var dpr := 1.0
+static var perf := false      # Settings > Graphics > Performance (older phones): lower 3D resolution, lighter scenery
 
 static func apply(vp: Viewport) -> void:
-	if not low: return
+	if not low:
+		vp.scaling_3d_scale = 0.75 if perf else 1.0
+		return
 	if Engine.has_singleton("JavaScriptBridge") or OS.has_feature("web"):
 		var v = JavaScriptBridge.eval("Math.min(window.devicePixelRatio || 1, 3)", true)
 		if v != null: dpr = maxf(1.0, float(v))
 	# sharpness is not negotiable: 3D at ~2.7 px/pt, never below ~2.4
-	res_hi = clampf(2.7 / dpr, 0.8, 1.0); res_lo = clampf(2.4 / dpr, 0.75, 1.0)
+	res_hi = clampf((2.1 if perf else 2.7) / dpr, 0.6, 1.0); res_lo = clampf((1.8 if perf else 2.4) / dpr, 0.55, 1.0)
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR

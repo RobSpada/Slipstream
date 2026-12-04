@@ -203,7 +203,7 @@ func _build_track() -> void:
 	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm)
 	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
 	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
-	cloud_k = 0.0 if W.night else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
+	cloud_k = 0.0 if (W.night or Q.perf) else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
 	# physics: ground plane + barrier walls (debris collides with them)
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
@@ -591,7 +591,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			if g0 > 0 and o > g0 - 0.5 and o < T.gravel_to(i, sg) + 0.5: return -1.0
 			return o
 		return w + R.randf_range(2.0, 40.0)
-	var ntuft := 500 if Q.low else 1200
+	var ntuft := 0 if Q.perf else (500 if Q.low else 1200)
 	var tries := 0
 	while tufts.size() < ntuft and tries < ntuft * 3:
 		tries += 1
@@ -601,7 +601,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var p := T.P(i, sg * o)
 		if o > T.wall(i, sg) and T.clearance(p.x, p.y) < 1.5: continue
 		tufts.append([p, R.randf(), R.randf()])
-	var ncl := 28 if Q.low else 60
+	var ncl := 0 if Q.perf else (28 if Q.low else 60)
 	for k in ncl:
 		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
 		var o: float = grass_spot.call(i, sg)

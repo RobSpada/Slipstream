@@ -41,19 +41,27 @@ func begin(r) -> void:
 	queue_redraw()
 
 # ---------------- input ----------------
-func _sz() -> Vector2: return size
+## everything is drawn inside the safe area (clear of the notch / Dynamic Island and home indicator); touches are
+## taken anywhere on screen and mapped into the same space, so a thumb near the edge still counts
+var so := Vector2.ZERO; var ss := Vector2.ZERO
+func _sz() -> Vector2: return ss if ss.x > 0 else size
+func _safe() -> void:
+	var r := Safe.rect(self); so = r.position; ss = r.size
 
 func _zone(p: Vector2) -> String:
 	# touch zones are deliberately much larger than what is drawn
 	var s := _sz(); var u := s.y / 390.0
 	if p.distance_to(Vector2(s.x - 26 * u, 28 * u)) < 24 * u: return "pause"
 	if p.distance_to(Vector2(s.x - 26 * u, 72 * u)) < 22 * u: return "zoom"
+	if Save.S.opt.get("swap", false): p.x = s.x - p.x      # left-handed layout: pedals left, wheel right
 	if p.x > s.x - 128 * u and p.y > s.y * 0.42: return "gas"
 	if p.x > s.x - 260 * u and p.y > s.y * 0.5: return "brake"
 	if p.x < s.x * 0.42 and p.y > s.y * 0.3: return "wheel"
 	return ""
 
 func _gui_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+		ev = ev.duplicate(); ev.position -= so
 	if paused_ui:
 		_menu_input(ev); return
 	if ev is InputEventScreenTouch:
@@ -83,7 +91,7 @@ func read_input(dt: float) -> Dictionary:
 		var t: Dictionary = touches[k]
 		if t.kind == "gas": gas = true
 		elif t.kind == "brake": brk = true
-		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (76.0 * u), -1, 1)
+		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (76.0 * u / float(Save.S.opt.get("steer", 1.0))), -1, 1)
 	var kb := Input.get_axis("ui_left", "ui_right")
 	if kb != 0: raw = kb
 	if Input.is_action_pressed("ui_up"): gas = true
@@ -142,6 +150,7 @@ func _dmg_col(v: float) -> Color:
 
 func _draw() -> void:
 	var _pt := Q.t()
+	_safe(); draw_set_transform(so)
 	_draw_hud()
 	Q.add("hud", _pt)
 
@@ -151,7 +160,7 @@ const MUTE := Color(1, 1, 1, 0.55)
 
 func _draw_hud() -> void:
 	if race == null: return
-	var s := size; var u := s.y / 390.0; var P = race.player
+	var s := _sz(); var u := s.y / 390.0; var P = race.player
 	# --- top-left: position + lap/time chips ---
 	var x0 := 10 * u; var y0 := 10 * u
 	var pos_s := "P%d" % info.pos
@@ -205,12 +214,13 @@ func _draw_hud() -> void:
 			draw_arc(bc, 6 * u, 0, TAU, 20, Color.WHITE, 2 * u, true)
 			draw_line(bc + Vector2(4.5, 4.5) * u, bc + Vector2(8.5, 8.5) * u, Color.WHITE, 2.2 * u, true)
 	# --- speed: small readout bottom centre ---
-	var spd_s := str(info.spd)
+	var mph: bool = Save.S.opt.get("mph", false)
+	var spd_s := str(int(round(info.spd * 0.6214)) if mph else info.spd)
 	var sw: float = font_i.get_string_size(spd_s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * u)).x
 	var sc2 := Rect2(s.x / 2 - (sw + 46 * u) / 2, s.y - 40 * u, sw + 46 * u, 30 * u)
 	_panel(sc2, GLASS, 10 * u)
 	_text(sc2.position + Vector2(9 * u, 23 * u), spd_s, int(24 * u), Color.WHITE, font_i)
-	_text(sc2.position + Vector2(12 * u + sw, 23 * u), "km/h", int(9 * u), MUTE)
+	_text(sc2.position + Vector2(12 * u + sw, 23 * u), "mph" if mph else "km/h", int(9 * u), MUTE)
 	# --- slipstream tag above the speed, with the tow strength as a bar ---
 	var tow_v: float = info.get("tow", 0.0)
 	var ta := smoothstep(0.12, 0.35, tow_v)
@@ -222,7 +232,8 @@ func _draw_hud() -> void:
 		draw_rect(Rect2(tr.position.x + 6 * u, tr.end.y - 5 * u, (tr.size.x - 12 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
 		_text(tr.position + Vector2(10 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
 	# --- steering: slim translucent wheel ---
-	var wc := Vector2(76 * u, s.y - 72 * u); var R := 48 * u
+	var swp: bool = Save.S.opt.get("swap", false)
+	var wc := Vector2(s.x - 76 * u if swp else 76 * u, s.y - 72 * u); var R := 48 * u
 	var steering := false
 	for k in touches: if touches[k].kind == "wheel": steering = true
 	var ring := Color(1, 1, 1, 0.5 if steering else 0.32)
@@ -235,8 +246,8 @@ func _draw_hud() -> void:
 	var ma := wheel_ang - PI / 2
 	draw_circle(wc + Vector2(cos(ma), sin(ma)) * R, 5 * u, MAG)
 	# --- pedals: compact, translucent, gas lights up ---
-	var gr := Rect2(s.x - 84 * u, s.y - 112 * u, 70 * u, 96 * u)
-	var bkr := Rect2(s.x - 160 * u, s.y - 84 * u, 66 * u, 68 * u)
+	var gr := Rect2(14 * u if swp else s.x - 84 * u, s.y - 112 * u, 70 * u, 96 * u)
+	var bkr := Rect2(94 * u if swp else s.x - 160 * u, s.y - 84 * u, 66 * u, 68 * u)
 	_panel(bkr, Color(0.9, 0.25, 0.28, 0.85) if brk else GLASS, 16 * u)
 	_text(bkr.position + Vector2(0, bkr.size.y / 2 + 5 * u), "BRAKE", int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bkr.size.x)
 	_panel(gr, MAG if gas else Color(MAG.r, MAG.g, MAG.b, 0.55), 16 * u)
@@ -279,7 +290,7 @@ func pause_menu(on: bool) -> void:
 	paused_ui = on; touches.clear(); queue_redraw()
 
 func _draw_menu() -> void:
-	var s := size; var u := s.y / 390.0
+	var s := _sz(); var u := s.y / 390.0
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0.04, 0.04, 0.06, 0.6))
 	var card := Rect2(s.x / 2 - 130 * u, s.y / 2 - 100 * u, 260 * u, 200 * u)
 	_panel(card, Color(1, 1, 1, 0.97), 18 * u)

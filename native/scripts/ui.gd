@@ -23,8 +23,15 @@ func blocks(p: Vector2) -> bool:
 		if c is ColorRect and c.is_visible_in_tree(): return true      # a confirm dialog is up
 	return false
 
+## menus sit inside the safe area (clear of the notch / Dynamic Island and the home indicator)
+func _fit_safe() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var r := Safe.rect(self); var vr := get_viewport_rect().size
+	offset_left = r.position.x; offset_top = r.position.y; offset_right = r.end.x - vr.x; offset_bottom = r.end.y - vr.y
+
 func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fit_safe(); get_viewport().size_changed.connect(_fit_safe)
+	apply_options.call_deferred()
 	var base: Font = load("res://fonts/Saira.ttf"); var it: Font = load("res://fonts/Saira-Italic.ttf")
 	fr = FontVariation.new(); fr.base_font = base; fr.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 500 }
 	fb = FontVariation.new(); fb.base_font = base; fb.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 700 }
@@ -208,15 +215,50 @@ func title() -> void:
 		var h := lbl("Championship in progress: %s, round %d" % [D.TIERS[ch.tier].name, ch.round + 1], 15, MUTED); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; col.add_child(h)
 	var r := hbox(14); r.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_child(r)
 	r.add_child(lbl(D.money(Save.S.money), 20, INK, fi))
-	r.add_child(btn("Sound off" if Save.S.muted else "Sound on", func():
-		Save.S.muted = not Save.S.muted; Sound.set_muted(Save.S.muted); Save.save(); title(), "link"))
-	r.add_child(btn("Haptics on" if Save.S.get("haptics", true) else "Haptics off", func():
-		Save.S.haptics = not Save.S.get("haptics", true); Haptics.on = Save.S.haptics; Save.save(); title(), "link"))
-	var wk := int(Save.S.get("wake", 3))
-	r.add_child(btn("Slipstream %d" % wk, func():
-		Save.S.wake = wk % 8 + 1; Save.save(); title(), "link"))
-	r.add_child(btn("Reset save", func(): confirm("Erase all career progress, cars and money?", func():
-		Save.reset(); main_ref.refresh_show(); title()), "link"))
+	r.add_child(btn("Settings", settings, "link"))
+
+# ---------------- settings ----------------
+const VERSION := "1.0"
+const PRIVACY_URL := "https://robspada.github.io/Slipstream/privacy.html"
+
+func _opt_row(title_s: String, labels: Array, values: Array, cur, setter: Callable) -> void:
+	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 6); body.add_child(box)   # (pages never split a row)
+	box.add_child(lbl(title_s, 15, MUTED, fb))
+	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); box.add_child(f)
+	for k in labels.size():
+		var v = values[k]
+		var on: bool = (absf(float(cur) - float(v)) < 0.01) if (v is float or v is int) and not (v is bool) else (cur == v)
+		f.add_child(btn(labels[k], func():
+			Haptics.tick(6); setter.call(v); Save.save(); apply_options(); settings(), "primary" if on else "", false, 15))
+
+## push the saved options into the running game
+func apply_options() -> void:
+	var o: Dictionary = Save.S.opt
+	Haptics.on = Save.S.get("haptics", true)
+	Sound.set_volumes(float(o.get("sfx", 1.0)), float(o.get("music", 0.7)))
+	Q.perf = bool(o.get("perf", false)); Q.apply(get_viewport())
+
+func settings() -> void:
+	screen = "settings"; layout("Settings", "title")
+	var o: Dictionary = Save.S.opt
+	h4("Controls")
+	_opt_row("Steering sensitivity", ["Low", "Normal", "High", "Max"], [0.8, 1.0, 1.2, 1.4], o.get("steer", 1.0), func(v): o.steer = v)
+	_opt_row("Layout", ["Wheel left", "Wheel right"], [false, true], o.get("swap", false), func(v): o.swap = v)
+	_opt_row("Haptics", ["On", "Off"], [true, false], Save.S.get("haptics", true), func(v): Save.S.haptics = v)
+	h4("Sound")
+	_opt_row("Music", ["Off", "Low", "Medium", "High"], [0.0, 0.35, 0.7, 1.0], o.get("music", 0.7), func(v): o.music = v)
+	_opt_row("Effects", ["Off", "Low", "Medium", "High"], [0.0, 0.4, 0.7, 1.0], o.get("sfx", 1.0), func(v): o.sfx = v)
+	h4("Display")
+	_opt_row("Speed", ["km/h", "mph"], [false, true], o.get("mph", false), func(v): o.mph = v)
+	_opt_row("Graphics", ["Best", "Performance"], [false, true], o.get("perf", false), func(v): o.perf = v)
+	_opt_row("Slipstream trail", Race.WAKE_NAMES.slice(1), range(1, 9), int(Save.S.get("wake", 3)), func(v): Save.S.wake = v)
+	h4("Other")
+	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+	f.add_child(btn("Replay tutorial", func(): o.tut = false; Save.save(); title(), "", false, 15))
+	f.add_child(btn("Privacy policy", func(): OS.shell_open(PRIVACY_URL), "", false, 15))
+	f.add_child(btn("Reset progress", func(): confirm("Erase all career progress, cars, money and unlocks?", func():
+		Save.reset(); apply_options(); main_ref.refresh_show(); title()), "", false, 15))
+	body.add_child(lbl("Slipstream %s · Rebel Sector" % VERSION, 13, MUTED))
 
 func confirm(msg: String, yes: Callable, yes_txt := "Erase") -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)
