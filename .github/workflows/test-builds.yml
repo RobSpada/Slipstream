@@ -57,6 +57,7 @@ jobs:
           echo "$v" > build/web/version.txt
           grep -o '"mainPack":"[^"]*"' build/web/index.html
           touch build/web/.nojekyll
+          cp site/*.html build/web/   # privacy policy + support page for the App Store listing
 
       - name: Publish Windows build to the windows-latest release
         env:

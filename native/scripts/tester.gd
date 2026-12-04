@@ -89,6 +89,7 @@ func _ready() -> void:
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
+	elif args.has("store"): await _store(args.store)
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
 		var arr := m.surface_get_arrays(0); var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
@@ -122,6 +123,26 @@ func _ready() -> void:
 			if n is DirectionalLight3D: n.shadow_enabled = false
 		await _frames(10); await _snap("noshadow")
 	get_tree().quit()
+
+## App Store screenshots of the menus with a clean, styled mid-career save (run with an isolated XDG_DATA_HOME)
+func _store(which: String) -> void:
+	var S: Dictionary = Save.S
+	S.money = 48250; S.level = 22; S.xp = 620; S.unlocked = 2; S.opt.tut = true
+	S.cars = { "vale": { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC",
+		"style": { "liv": 7, "p2": "ffd23a", "rim": "ffc23a", "txt": "ffd23a", "glow": "38d8ff" } },
+		"kestrel": { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC" } }
+	S.current = "vale"
+	for it in Progress.COS: if int(it.get("lvl", 99)) <= 22: S.cos.append(it.id)
+	main.ui.welcomed = true
+	main.refresh_show()
+	match which:
+		"title": main.ui.title()
+		"garage": main.ui.garage()
+		"style": main.ui.style_screen()
+		"career": main.ui.career()
+		"challenges": main.ui.challenges()
+	await _frames(40)
+	await _snap("store_" + which)
 
 func _snap(name: String) -> void:
 	await RenderingServer.frame_post_draw
