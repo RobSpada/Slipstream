@@ -8,7 +8,8 @@ var race: Race; var hud_layer: CanvasLayer; var hud
 func _ready() -> void:
 	Engine.max_fps = 60
 	Q.apply(get_viewport())
-	Sound.set_muted(Save.S.muted); Haptics.on = Save.S.get("haptics", true)
+	Save.S.muted = false; Haptics.on = Save.S.get("haptics", true)
+	Sound.music.call_deferred("menu")
 	showroom = preload("res://scripts/showroom.gd").new(); add_child(showroom)
 	ui_layer = CanvasLayer.new(); add_child(ui_layer)
 	ui = preload("res://scripts/ui.gd").new(); ui.main_ref = self; ui_layer.add_child(ui)
@@ -38,6 +39,7 @@ func _on_start(cfg: Dictionary) -> void:
 	hud.quit_pressed.connect(func():
 		get_tree().paused = false; Sound.stop_all(); _cleanup(); _back_to_menu(); ui.quick())
 	race.start(cfg, hud)
+	Sound.music("race")
 
 func _pause() -> void:
 	if race == null or not race.active: return
@@ -62,5 +64,6 @@ func _cleanup() -> void:
 	Fx.i = null
 
 func _back_to_menu() -> void:
+	Sound.music("menu")
 	showroom.visible = true; showroom.process_mode = Node.PROCESS_MODE_INHERIT; ui_layer.visible = true
 	showroom.activate()

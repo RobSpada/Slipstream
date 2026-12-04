@@ -57,12 +57,33 @@ func _setup_buses() -> void:
 	if not Q.low: AudioServer.add_bus_effect(bus_eng, eq)
 
 var bus_music := -1
+# ---- music: menu and race loops, crossfaded ----
+var mus: Array[AudioStreamPlayer] = []; var mus_cur := ""; var mus_i := 0
+func _music_bus() -> void:
+	if bus_music >= 0: return
+	AudioServer.add_bus(); bus_music = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_music, "Music"); AudioServer.set_bus_send(bus_music, "Master")
+
+func music(which: String) -> void:
+	if which == mus_cur: return
+	mus_cur = which; _music_bus()
+	if mus.is_empty():
+		for k in 2:
+			var p := AudioStreamPlayer.new(); p.bus = "Music"; p.volume_db = -80; add_child(p); mus.append(p)
+	var old := mus[mus_i]; mus_i = 1 - mus_i; var nw := mus[mus_i]
+	var tw := create_tween().set_parallel(true)
+	if old.playing: tw.tween_property(old, "volume_db", -60.0, 1.2)
+	tw.chain().tween_callback(old.stop)
+	if which == "": return
+	var st: AudioStream = load("res://audio/music_%s.ogg" % which)
+	if st is AudioStreamOggVorbis: st.loop = true
+	nw.stream = st; nw.volume_db = -40.0; nw.play()
+	create_tween().tween_property(nw, "volume_db", -6.0 if which == "race" else -4.0, 1.5)
+
 func set_volumes(sfx: float, music: float) -> void:
 	for b in ["SFX", "Engine"]:
 		var i := AudioServer.get_bus_index(b)
 		if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(sfx, 0.0001))); AudioServer.set_bus_mute(i, sfx <= 0.001)
-	if bus_music < 0:
-		AudioServer.add_bus(); bus_music = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_music, "Music"); AudioServer.set_bus_send(bus_music, "Master")
+	_music_bus()
 	AudioServer.set_bus_volume_db(bus_music, linear_to_db(maxf(music * 0.8, 0.0001))); AudioServer.set_bus_mute(bus_music, music <= 0.001)
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), false)
 
