@@ -216,6 +216,23 @@ func title() -> void:
 	var r := hbox(14); r.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_child(r)
 	r.add_child(lbl(D.money(Save.S.money), 20, INK, fi))
 	r.add_child(btn("Settings", settings, "link"))
+	if not bool(Save.S.opt.get("tut", false)) and not welcomed:
+		welcomed = true; _welcome.call_deferred()
+
+var welcomed := false
+## first launch: a short welcome that leads straight into a coached first race
+func _welcome() -> void:
+	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)
+	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); dim.add_child(cc)
+	var pc := PanelContainer.new(); var sb := StyleBoxFlat.new(); sb.bg_color = Color.WHITE; sb.set_corner_radius_all(22)
+	sb.content_margin_left = 30; sb.content_margin_right = 30; sb.content_margin_top = 24; sb.content_margin_bottom = 24
+	pc.add_theme_stylebox_override("panel", sb); cc.add_child(pc)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size = Vector2(520, 0); pc.add_child(v)
+	v.add_child(lbl("Welcome to Slipstream", 28, INK, fi))
+	v.add_child(lbl("Race touring cars, earn money and XP, upgrade and style your car, and climb four championship tiers. Your first race comes with a few quick tips.", 17, MUTED, null, true))
+	var h := hbox(10); v.add_child(h)
+	var go_b := btn("Start first race", func(): dim.queue_free(); quick(), "primary", false, 18); go_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(go_b)
+	h.add_child(btn("Later", func(): dim.queue_free(), "", false, 16))
 
 # ---------------- settings ----------------
 const VERSION := "1.0"

@@ -23,6 +23,8 @@ func _ready() -> void:
 	elif args.has("spin"): await _spin()
 	elif args.has("livery"): await _livery()
 	elif args.has("prog"): await _prog()
+	elif args.has("tutshot"):
+		Save.S.opt.tut = false; main.ui.welcomed = false; main.ui.title(); await _frames(20); await _snap("welcome")
 	elif args.has("settings"):
 		main.ui.settings(); await _frames(20); await _snap("settings")
 		main.ui._show_page(1); await _frames(10); await _snap("settings2")
@@ -101,6 +103,7 @@ func _race(spec: String) -> void:
 	var p := spec.split(","); var trk := p[0]; var tod := p[1] if p.size() > 1 else "day"; var wx := p[2] if p.size() > 2 else "clear"
 	var secs := float(p[3]) if p.size() > 3 else 12.0
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": wx, "tm": tod }
+	if OS.get_cmdline_user_args().has("--tut"): Save.S.opt.tut = false
 	main.ui.quick()
 	await _frames(2)
 	var grid := []

@@ -33,6 +33,7 @@ func _ready() -> void:
 
 func begin(r) -> void:
 	race = r; toasts.clear(); banner_txt = ""; lights_vis = true; paused_ui = false
+	tut = not bool(Save.S.opt.get("tut", false)); tut_step = 0; tut_t = 0.0; tut_hold = 0.0; steered = false
 	var b: Rect2 = r.T.bounds
 	map_pts = PackedVector2Array()
 	for i in range(0, r.T.N, 6): map_pts.append(Vector2(r.T.x[i], r.T.y[i]))
@@ -92,6 +93,7 @@ func read_input(dt: float) -> Dictionary:
 		if t.kind == "gas": gas = true
 		elif t.kind == "brake": brk = true
 		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (76.0 * u / float(Save.S.opt.get("steer", 1.0))), -1, 1)
+	if absf(raw) > 0.3: steered = true
 	var kb := Input.get_axis("ui_left", "ui_right")
 	if kb != 0: raw = kb
 	if Input.is_action_pressed("ui_up"): gas = true
@@ -134,7 +136,56 @@ func update_hud(r, dt: float) -> void:
 		if was < 0.5 and P.tow >= 0.5: Haptics.tick(12)
 	queue_redraw()
 
+# ---------------- first-race coaching ----------------
+## shown once (Settings > Replay tutorial brings it back): each tip appears when it becomes useful and points at
+## the control it's about
+var tut := false; var tut_step := 0; var tut_t := 0.0; var tut_hold := 0.0; var steered := false
+const TIPS := [
+	["Hold GAS to go", "gas"],
+	["Slide your thumb on the wheel to steer", "wheel"],
+	["Corner ahead: brake as the 200 · 100 · 50 boards count down", "brake"],
+	["Slipstream! Tuck in behind, then pull out to pass", ""],
+	["Contact damages the car. Repair it in the Garage between races", ""],
+]
+
+func _tut_update(dt: float) -> void:
+	if not tut or race == null or race.player == null: return
+	var P = race.player
+	tut_t += dt
+	var done := false
+	match tut_step:
+		0: done = race.time > 0.5 and P.speed > 9.0
+		1: done = steered and tut_t > 1.2
+		2:
+			if tut_hold <= 0.0 and _next_corner_m() < 240.0: tut_hold = 0.001
+			if tut_hold > 0.0: tut_hold += dt; done = tut_hold > 5.0
+		3:
+			if tut_hold <= 0.0 and P.tow > 0.3: tut_hold = 0.001
+			if tut_hold > 0.0: tut_hold += dt; done = tut_hold > 4.5
+			elif P.laps >= 1: done = true      # never caught a tow: skip it
+		4:
+			if tut_hold <= 0.0 and P.laps >= 1: tut_hold = 0.001
+			if tut_hold > 0.0: tut_hold += dt; done = tut_hold > 5.0
+	if done:
+		tut_step += 1; tut_t = 0.0; tut_hold = 0.0
+		if tut_step >= TIPS.size():
+			tut = false; Save.S.opt.tut = true; Save.save()
+
+func _tut_visible() -> bool:
+	if not tut: return false
+	match tut_step:
+		0, 1: return true
+		_: return tut_hold > 0.0
+
+func _next_corner_m() -> float:
+	var P = race.player; var T = race.T; var best := 1e9
+	for z in race.brake_zones:
+		var d: int = posmod(int(z[0]) - P.idx, T.N)
+		best = minf(best, d * T.ds)
+	return best
+
 func _process(_dt: float) -> void:
+	_tut_update(_dt)
 	queue_redraw()
 
 # ---------------- drawing ----------------
@@ -263,6 +314,23 @@ func _draw_hud() -> void:
 			var on := lights_go or k < lights_n
 			draw_circle(lr.position + Vector2((24 + k * 26) * u, 15 * u), 8 * u, (Color("2ecc71") if lights_go else Color("ff4d55")) if on else Color(1, 1, 1, 0.15))
 		ty = 46 * u
+	# --- coaching tip: a bright card above the speed, and a pulsing ring on the control it means ---
+	if _tut_visible():
+		var tip: Array = TIPS[tut_step]
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+		var tsz2 := int(15 * u); var tw2: float = font_b.get_string_size(tip[0], HORIZONTAL_ALIGNMENT_LEFT, -1, tsz2).x + 40 * u
+		var tr2 := Rect2(s.x / 2 - tw2 / 2, s.y * 0.2, tw2, 36 * u)
+		_panel(tr2, Color(1, 1, 1, 0.94), 14 * u)
+		draw_rect(Rect2(tr2.position.x, tr2.position.y, 6 * u, tr2.size.y), MAG)
+		_text(Vector2(tr2.position.x + 6 * u, tr2.position.y + 24 * u), tip[0], tsz2, Color(0.08, 0.08, 0.1), font_b, HORIZONTAL_ALIGNMENT_CENTER, tw2 - 6 * u)
+		var tgt := Rect2()
+		match tip[1]:
+			"gas": tgt = gr
+			"brake": tgt = bkr
+			"wheel": tgt = Rect2(wc - Vector2(R, R), Vector2(R, R) * 2)
+		if tgt.size.x > 0:
+			var g := tgt.grow((6 + 6 * pulse) * u)
+			draw_arc(g.get_center(), maxf(g.size.x, g.size.y) * 0.62, 0, TAU, 48, Color(1, 1, 1, 0.5 + 0.5 * pulse), 3.5 * u, true)
 	# --- notifications: small pills, top centre, newest on top, max 2 ---
 	var shown := 0
 	for t in toasts:
