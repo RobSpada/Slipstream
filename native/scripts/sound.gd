@@ -43,6 +43,20 @@ func _ready() -> void:
 			var p := AudioStreamPlayer.new(); p.bus = "Engine"; p.volume_db = -80; add_child(p); pair.append(p)
 		player_layers.append(pair)
 
+## Browser build: a sound is handed to Web Audio (decoded and copied over) the first time it plays, which can
+## stall that frame - the first crash, the first tyre squeal. Hand everything a race can play over while it
+## loads instead: the engines of the cars in it and every effect.
+var _registered := {}
+func prepare(car_ids: Array) -> void:
+	if not OS.has_feature("web") or not AudioServer.has_method("register_stream_as_sample"): return
+	for k in streams:
+		if _registered.has(k): continue
+		var is_eng: bool = k.begins_with("eng_")
+		if is_eng and not car_ids.any(func(id): return k.begins_with("eng_%s_" % id)): continue
+		var st: AudioStream = streams[k]
+		if not AudioServer.is_stream_registered_as_sample(st): AudioServer.register_stream_as_sample(st)
+		_registered[k] = true
+
 func _setup_buses() -> void:
 	var master := AudioServer.get_bus_index("Master")
 	var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -0.8

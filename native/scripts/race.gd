@@ -45,6 +45,10 @@ func start(c: Dictionary, hud_node) -> void:
 	_build_track()
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	_build_cars()
+	var ids := []
+	for car in cars:
+		if not ids.has(car.spec.id): ids.append(car.spec.id)
+	Sound.prepare(ids)
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
