@@ -198,8 +198,48 @@ class Builder:
 		arr[Mesh.ARRAY_VERTEX] = P; arr[Mesh.ARRAY_NORMAL] = N; arr[Mesh.ARRAY_COLOR] = col
 		arr[Mesh.ARRAY_TEX_UV] = rm; arr[Mesh.ARRAY_TEX_UV2] = kind
 		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Geo.weld(arr))
 		return m
+
+## share identical vertices through an index buffer: the same triangles, but each corner is shaded once instead
+## of once per triangle touching it (smooth panels share every vertex between ~6 triangles), so the GPU runs the
+## vertex shader (dents and all) 3-5x less often. Only exact duplicates merge, so the look is unchanged.
+static func weld(arr: Array) -> Array:
+	var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var N: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var C = arr[Mesh.ARRAY_COLOR]; var U = arr[Mesh.ARRAY_TEX_UV]; var U2 = arr[Mesh.ARRAY_TEX_UV2]
+	var n := P.size()
+	var map := {}
+	var P2 := PackedVector3Array(); var N2 := PackedVector3Array(); var C2 := PackedColorArray(); var Ua := PackedVector2Array(); var Ub := PackedVector2Array()
+	var I := PackedInt32Array(); I.resize(n)
+	for i in n:
+		var key := [P[i], N[i], C[i] if C != null else null, U[i] if U != null else null, U2[i] if U2 != null else null]
+		var j: int = map.get(key, -1)
+		if j < 0:
+			j = P2.size(); map[key] = j
+			P2.append(P[i]); N2.append(N[i])
+			if C != null: C2.append(C[i])
+			if U != null: Ua.append(U[i])
+			if U2 != null: Ub.append(U2[i])
+		I[i] = j
+	var out := []; out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = P2; out[Mesh.ARRAY_NORMAL] = N2; out[Mesh.ARRAY_INDEX] = I
+	if C != null: out[Mesh.ARRAY_COLOR] = C2
+	if U != null: out[Mesh.ARRAY_TEX_UV] = Ua
+	if U2 != null: out[Mesh.ARRAY_TEX_UV2] = Ub
+	return out
+
+## the plain triangle list of a surface (expands an index buffer)
+static func unweld(a: Array) -> Array:
+	var I = a[Mesh.ARRAY_INDEX]
+	if I == null or (I as PackedInt32Array).is_empty(): return a
+	var out := []; out.resize(Mesh.ARRAY_MAX)
+	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		var src = a[k]
+		if src == null: continue
+		var dst = src.duplicate(); dst.resize(I.size())
+		for i in I.size(): dst[i] = src[I[i]]
+		out[k] = dst
+	return out
 
 ## crease-aware smooth normals: coincident vertices share a normal only across soft edges
 static func smooth_normals(P: PackedVector3Array, crease_deg: float) -> PackedVector3Array:
@@ -231,7 +271,7 @@ static func smooth_normals(P: PackedVector3Array, crease_deg: float) -> PackedVe
 ## Outline shell for an inverted-hull ink line: same triangles, but every vertex gets the average normal of all
 ## vertices at that position (no hard edges), so pushing along it never opens cracks.
 static func outline_mesh(src: ArrayMesh, panels_only := false) -> ArrayMesh:
-	var a := src.surface_get_arrays(0)
+	var a := Geo.unweld(src.surface_get_arrays(0))
 	var P: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var N: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 	if panels_only:
 		# keep only paint and glass triangles: thin trim (antenna, wipers, handles) would turn into thick black sticks

@@ -8,6 +8,10 @@ static var res_hi := 0.9 if low else 1.0
 ## the browser canvas runs at the screen's full pixel density (up to 3x) so text and HUD are crisp; the 3D scene
 ## renders at ~2.7 pixels per point when the phone keeps up, and steps down (to ~2) if it doesn't
 static var dpr := 1.0
+## test flags: command-line user args, or ?t=--flag in the browser build (set by main.gd)
+static var argv := OS.get_cmdline_user_args()
+static func flag(name: String) -> bool:
+	return argv.has("--" + name)
 static var perf := false      # Settings > Graphics > Performance (older phones): lower 3D resolution, lighter scenery
 
 static func apply(vp: Viewport) -> void:
@@ -38,8 +42,12 @@ static func add(key: String, since: int) -> void:
 	if not prof: return
 	_acc[key] = _acc.get(key, 0) + (Time.get_ticks_usec() - since)
 
+static var ft := PackedFloat32Array(); static var _last_us := 0
 static func frame() -> void:
 	if not prof: return
+	var us := Time.get_ticks_usec()
+	if _last_us > 0 and ft.size() < 20000: ft.append((us - _last_us) / 1000.0)
+	_last_us = us
 	_frames += 1
 	var now := Time.get_ticks_msec()
 	if _t0 == 0: _t0 = now; return
@@ -52,3 +60,15 @@ static func frame() -> void:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 		Engine.get_main_loop().root.scaling_3d_scale])
 	_acc.clear(); _frames = 0; _t0 = now
+
+## frame-time distribution since ft was cleared: smoothness is about the slow frames, not the average
+static func frame_report() -> String:
+	if ft.size() < 10: return "FRAMES n=%d" % ft.size()
+	var a := ft.duplicate(); a.sort()
+	var n := a.size(); var tot := 0.0
+	for v in a: tot += v
+	var over := func(lim: float) -> int:
+		var k := 0
+		for v in a: if v > lim: k += 1
+		return k
+	return "FRAMES n=%d avg=%.2fms p50=%.2f p90=%.2f p99=%.2f max=%.1f >20ms=%d >33ms=%d >50ms=%d" % [n, tot / n, a[n / 2], a[n * 9 / 10], a[n * 99 / 100], a[n - 1], over.call(20.0), over.call(33.4), over.call(50.0)]

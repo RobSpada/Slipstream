@@ -7,7 +7,9 @@ static var i: Fx = null
 
 class PSys:
 	var mm: MultiMesh; var node: MultiMeshInstance3D; var mat: ShaderMaterial; var n := 0; var k := 0
+	var until := 0.25    # drawn only while something is alive (the first frames always draw, so the shader compiles before the start)
 	func emit(pos: Vector3, vel: Vector3, life: float, col: Color, size := 1.0, now := 0.0) -> void:
+		until = maxf(until, now + life + 0.1)
 		mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3(size, size, size)), pos))
 		mm.set_instance_custom_data(k, Color(vel.x, vel.y, vel.z, now))
 		mm.set_instance_color(k, Color(col.r, col.g, col.b, life))
@@ -36,7 +38,8 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	# skid marks
 	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
 	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; skids.mesh = q
-	skids.instance_count = 1600; skids.visible_instance_count = 0
+	skids.instance_count = 1600; skids.visible_instance_count = 1
+	skids.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), Vector3(0, -50, 0))); skids.set_instance_color(0, Color(0, 0, 0, 0))
 	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.vertex_color_use_as_albedo = true
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.albedo_color = Color(1, 1, 1, 0.45); sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var smi := MultiMeshInstance3D.new(); smi.multimesh = skids; smi.material_override = sm; smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -179,7 +182,10 @@ func _aabb(n: Node3D) -> AABB:
 func update(dt: float, focus: Vector2) -> void:
 	now += dt
 	for s in [sparks, flames, glass, smoke, spray]:
-		if s: s.mat.set_shader_parameter("now", now)
+		if s == null: continue
+		var live: bool = now < s.until
+		if s.node.visible != live: s.node.visible = live
+		if live: s.mat.set_shader_parameter("now", now)
 	shake *= pow(0.04, dt)
 	if rain_mat:
 		rain_mat.set_shader_parameter("now", now); rain_mat.set_shader_parameter("focus", focus + Vector2(0, 8))

@@ -457,5 +457,5 @@ static func _uv_mesh(P: PackedVector3Array, U: PackedVector2Array) -> ArrayMesh:
 		var tu := U[f + 1]; U[f + 1] = U[f + 2]; U[f + 2] = tu
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = P; arr[Mesh.ARRAY_NORMAL] = N; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = col
-	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Geo.weld(arr))
 	return m

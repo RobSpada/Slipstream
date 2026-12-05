@@ -6,7 +6,18 @@ var ui_layer: CanvasLayer; var ui
 var race: Race; var hud_layer: CanvasLayer; var hud
 
 func _ready() -> void:
-	Engine.max_fps = 60
+	var targs := OS.get_cmdline_user_args()
+	if OS.has_feature("web"):
+		# browser test hook: index.html?t=--live=harbour,night,clear,25&t=--x (benchmarks in a real browser)
+		var qs = JavaScriptBridge.eval("location.search", true)
+		if qs is String and qs.contains("t=--"):
+			targs = PackedStringArray()
+			for part in (qs as String).trim_prefix("?").split("&"):
+				if part.begins_with("t="): targs.append(part.substr(2).uri_decode())
+	Q.argv = targs
+	# browser: let requestAnimationFrame pace the game. Godot's own web frame limiter drops a frame whenever the
+	# browser's callback arrives a hair early, which shows up as random stutter.
+	Engine.max_fps = 0 if OS.has_feature("web") else 60
 	Q.apply(get_viewport())
 	Save.S.muted = false; Haptics.on = Save.S.get("haptics", true)
 	Sound.music.call_deferred("menu")
@@ -16,8 +27,8 @@ func _ready() -> void:
 	showroom.ui_ref = ui
 	ui.start_race.connect(_on_start)
 	showroom.activate(); ui.title()
-	if OS.get_cmdline_user_args().size() > 0:
-		var t = preload("res://scripts/tester.gd").new(); t.main = self; add_child(t)
+	if targs.size() > 0:
+		var t = preload("res://scripts/tester.gd").new(); t.main = self; t.argv = targs; add_child(t)
 
 func refresh_show() -> void:
 	showroom.refresh()

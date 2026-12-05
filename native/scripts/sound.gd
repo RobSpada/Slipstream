@@ -91,6 +91,11 @@ func set_muted(m: bool) -> void:
 	muted = m
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), m)
 
+## In the browser every volume or pitch change is a call out to Web Audio; changes too small to hear are skipped
+func _vp(p, vol: float, pitch: float) -> void:
+	if absf(p.volume_db - vol) > 0.2: p.volume_db = vol
+	if absf(p.pitch_scale - pitch) > 0.003: p.pitch_scale = pitch
+
 func _db(v: float) -> float:
 	return linear_to_db(maxf(v, 0.00001))
 
@@ -115,9 +120,15 @@ func _gearbox(E: Dictionary, spd: float, thr: float, dt: float) -> float:
 	r = maxf(E.idle + thr * 900.0 * (1.0 if spd < 2 else 0.0), wheel_rpm * ratios[gear - 1])
 	return minf(r, E.red * 1.01)
 
+## engine/tyre/wind mix: refreshed ~30 times a second (every audio change is a call out to Web Audio in the
+## browser; 30 Hz is still smooth to the ear)
+var _snd_acc := 0.0
 func update(race, dt: float) -> void:
 	var P = race.player
 	if P == null: return
+	_snd_acc += dt
+	if _snd_acc < 0.03: return
+	dt = _snd_acc; _snd_acc = 0.0
 	_set_spec(P.spec.id)
 	var E: Dictionary = ENG[P.spec.id]
 	var thr: float = P.throttle * (0.0 if P.wrecked else 1.0)
@@ -141,7 +152,7 @@ func update(race, dt: float) -> void:
 			var mute := lv < 0.003
 			if p.stream_paused != mute: p.stream_paused = mute
 			if mute: continue
-			p.volume_db = _db(lv); p.pitch_scale = pitch
+			_vp(p, _db(lv), pitch)
 	# overrun crackle: lifting off at high rpm pops through the exhaust
 	crackle_t -= dt
 	if prev_thr > 0.5 and thr < 0.2 and rpm > E.red * 0.55: crackle_t = 0.6
@@ -188,8 +199,7 @@ func update(race, dt: float) -> void:
 		if src.get_meta("key", "") != key:
 			var pp := src.get_playback_position() if src.playing else 0.0
 			src.stream = streams.get(key); src.set_meta("key", key); src.play(pp)
-		src.pitch_scale = clampf(r / RPMS[bi], 0.5, 2.0)
-		src.volume_db = -3.0 if c.throttle > 0.4 else -8.0
+		_vp(src, -3.0 if c.throttle > 0.4 else -8.0, clampf(r / RPMS[bi], 0.5, 2.0))
 
 func _loop(k: String, v: float, pitch: float) -> void:
 	var p: AudioStreamPlayer = env[k]
@@ -199,7 +209,7 @@ func _loop(k: String, v: float, pitch: float) -> void:
 		return
 	if p.stream_paused: p.stream_paused = false
 	if not p.playing: p.play()
-	p.volume_db = lerpf(p.volume_db, _db(v), 0.2); p.pitch_scale = pitch
+	_vp(p, lerpf(p.volume_db, _db(v), 0.2), pitch)
 
 func attach_rival(car) -> void:
 	var src := AudioStreamPlayer3D.new(); src.name = "eng"; src.bus = "Engine"; src.unit_size = 6.0; src.max_distance = 70.0

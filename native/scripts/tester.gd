@@ -4,9 +4,10 @@ extends Node
 
 var main
 var args := {}
+var argv := PackedStringArray()
 
 func _ready() -> void:
-	for a in OS.get_cmdline_user_args():
+	for a in argv:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
@@ -26,7 +27,7 @@ func _ready() -> void:
 	elif args.has("soak"):
 		await _soak(args.soak)
 		await _frames(5)
-		if OS.get_cmdline_user_args().has("--orphans"): print_orphan_nodes()
+		if argv.has("--orphans"): print_orphan_nodes()
 	elif args.has("leak"):
 		await _frames(5); var o0: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
 		for k in 3:
@@ -83,16 +84,19 @@ func _ready() -> void:
 		Save.S.money = 777; Save.save(); Save.load_save(); print("SAVETEST roundtrip = ", Save.S.money)
 	elif args.has("tow"): await _towtest()
 	elif args.has("wakes"):
-		for st in ([3] if OS.get_cmdline_user_args().has("--one") else range(1, 9)):
+		for st in ([3] if argv.has("--one") else range(1, 9)):
 			Race.wake_style = st; shot_tag = "_%d" % st
 			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("crash"): await _crash()
 	elif args.has("store"): await _store(args.store)
+	elif args.has("meshstat"): _meshstat()
+	elif args.has("handling"): _handling()
+	elif args.has("rigdbg"): await _rigdbg()
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
-		var arr := m.surface_get_arrays(0); var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var arr := Geo.unweld(m.surface_get_arrays(0)); var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 		var good := 0; var bad := 0; var flip := 0
 		for f in range(0, mini(P.size(), 30000), 3):
 			var fn := (P[f + 2] - P[f]).cross(P[f + 1] - P[f]).normalized()
@@ -109,7 +113,7 @@ func _ready() -> void:
 				if absf(fn.dot(N2[f + k])) > 0.7: g2 += 1
 				else: o2 += 1
 		print("RAW sphere good=%d off=%d" % [g2, o2])
-		var bm := B.build(); var a2 := bm.surface_get_arrays(0); var P3: PackedVector3Array = a2[Mesh.ARRAY_VERTEX]; var N3: PackedVector3Array = a2[Mesh.ARRAY_NORMAL]
+		var bm := B.build(); var a2 := Geo.unweld(bm.surface_get_arrays(0)); var P3: PackedVector3Array = a2[Mesh.ARRAY_VERTEX]; var N3: PackedVector3Array = a2[Mesh.ARRAY_NORMAL]
 		var g3 := 0; var o3 := 0
 		for f in range(0, P3.size(), 3):
 			var fn := (P3[f + 2] - P3[f]).cross(P3[f + 1] - P3[f]).normalized()
@@ -171,7 +175,7 @@ func _race(spec: String) -> void:
 	var p := spec.split(","); var trk := p[0]; var tod := p[1] if p.size() > 1 else "day"; var wx := p[2] if p.size() > 2 else "clear"
 	var secs := float(p[3]) if p.size() > 3 else 12.0
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": wx, "tm": tod }
-	if OS.get_cmdline_user_args().has("--tut"): Save.S.opt.tut = false
+	if argv.has("--tut"): Save.S.opt.tut = false
 	main.ui.quick()
 	await _frames(2)
 	var grid := []
@@ -194,7 +198,7 @@ func _race(spec: String) -> void:
 	var dm := []
 	for c in R.cars: dm.append("%.2f" % c.dmg.zone.f)
 	print("PRIMS %d" % RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
-	if OS.get_cmdline_user_args().has("--tris"):
+	if argv.has("--tris"):
 		var rows := []
 		var walk := func(n: Node, f: Callable) -> void:
 			for ch in n.get_children(): f.call(ch, f)
@@ -491,6 +495,7 @@ func _live(spec: String) -> void:
 	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
+	Q.ft.clear()
 	var ahead_sum := 0.0; var ahead_n := 0; var t_end := Time.get_ticks_msec() + int(secs * 1000)
 	while Time.get_ticks_msec() < t_end:
 		await get_tree().process_frame
@@ -508,6 +513,7 @@ func _live(spec: String) -> void:
 		if par is Node3D and par.get_parent() is Node3D and par.get_parent() != R: key = g.get_class() + ":car-ish"
 		cnt[key] = cnt.get(key, 0) + 1
 	print("GEOM ", cnt)
+	print(Q.frame_report())
 	print("LIVEDONE pos=%d laps=%d" % [R.order().find(R.player) + 1, R.player.laps])
 
 func _overview(trk: String) -> void:
@@ -674,3 +680,67 @@ func _pausequit(mode: String) -> void:
 	await _frames(10)
 	print("PQ after quit tap: race=", main.race, " ui_visible=", main.ui_layer.visible, " screen=", main.ui.screen, " tree_paused=", get_tree().paused)
 	await _snap("pq_after")
+
+## vertex counts of the car meshes (after welding) and how long building them takes
+func _meshstat() -> void:
+	for sp in D.CARS:
+		var t0 := Time.get_ticks_msec()
+		CarModel._cache.erase(sp.id)
+		var m: Dictionary = CarModel.get_model(sp)
+		var ms := Time.get_ticks_msec() - t0
+		var a: Array = m.body.surface_get_arrays(0)
+		var nv: int = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(); var ni: int = (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size() if a[Mesh.ARRAY_INDEX] != null else nv
+		print("MESH %s body verts=%d tris=%d build=%dms" % [sp.id, nv, ni / 3, ms])
+		var tc := func(mm) -> int:
+			if mm == null or not (mm is Mesh): return 0
+			var t := 0
+			for si in mm.get_surface_count():
+				var aa: Array = mm.surface_get_arrays(si)
+				t += ((aa[Mesh.ARRAY_INDEX] as PackedInt32Array).size() if aa[Mesh.ARRAY_INDEX] != null else (aa[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+			return t
+		var row := []
+		for k in m.parts: row.append("%s=%d" % [k, tc.call(m.parts[k])])
+		for k in m.lamps: row.append("L%s=%d" % [k, tc.call(m.lamps[k])])
+		for k in ["mech", "wheel", "brake", "decal", "proxy", "outline"]: if m.has(k): row.append("%s=%d" % [k, tc.call(m[k])])
+		print("   ", " ".join(row))
+
+## handling check: a car at speed, full throttle, steering stepped in; how far it slides and how quickly it settles
+func _handling() -> void:
+	for pl in [false, true]:
+		for st in [0.5, 0.8, 0.95, 1.0]:
+			var c := Car.new(D.car_by_id("kestrel"), { "name": "t", "isPlayer": pl, "color": "C80ADC", "up": {}, "dmg": null, "num": 1, "style": null })
+			c.vx = 32.0; c.hd = 0.0; c.throttle = 1.0; c.steer_boost = 1.15 if pl else 1.0
+			var h := 1.0 / 120.0; var max_side := 0.0; var t_turn := -1.0; var head0 := 0.0; var spd_end := 0.0; var side_end := 0.0
+			for i in 360:
+				c.steer_in = st if i < 240 else 0.0
+				c.step(h, null)
+				var lvy: float = absf(-c.vx * sin(c.hd) + c.vy * cos(c.hd))
+				max_side = maxf(max_side, lvy)
+				if i == 239: head0 = c.hd; spd_end = c.speed; side_end = lvy
+			print("HANDLING %s steer=%.1f heading_after_2s=%.0fdeg speed=%.1f max_slide=%.2fm/s slide_at_2s=%.2f slide_after_release=%.2f" % ["player" if pl else "old  ", st, rad_to_deg(head0), spd_end, max_side, side_end, absf(-c.vx * sin(c.hd) + c.vy * cos(c.hd))])
+
+func _rigdbg() -> void:
+	main.ui.q = { "track": "docklands", "laps": 3, "lvl": 1, "wx": "clear", "tm": "night" }
+	var grid := []
+	for k in 2: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	main._on_start({ "mode": "quick", "trackId": "docklands", "laps": 3, "grid": grid + [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "night" })
+	await _frames(5)
+	var c: Car = main.race.cars[0]
+	var mi: MeshInstance3D = c.rig.mi
+	var a: Array = mi.mesh.surface_get_arrays(0)
+	var u2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var seen := {}
+	for v in u2: seen[int(floor(v.x / 4.0 + 0.5))] = seen.get(int(floor(v.x / 4.0 + 0.5)), 0) + 1
+	print("RIG groups ", seen, " first ", u2.slice(0, 8), " visible=", mi.visible, " state=", c.rig.state)
+	for k in ["head", "tail", "beam", "head_col", "tail_col"]: print("RIG ", k, "=", (c.rig.mat as ShaderMaterial).get_shader_parameter(k))
+	for cc in main.race.cars:
+		cc.rig.state = ["x"]
+	await _frames(2)
+	for cc in main.race.cars:
+		(cc.rig.mat as ShaderMaterial).set_shader_parameter("tail", Vector4(1, 1, 6, 6)); cc.rig.state = [1, 1, 6, true, true]
+	main.race.active = false
+	await _frames(3)
+	await _snap("rigdbg")
+	for cc in main.race.cars: cc.rig.mi.visible = false
+	await _frames(3)
+	await _snap("rigdbg_off")

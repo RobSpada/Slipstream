@@ -98,7 +98,10 @@ func lat_mu(spd: float) -> float:
 
 func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
-	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * 1.75 * (1.0 + (steer_boost - 1.0) * 0.6))
+	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
+	# rivals keep their old, looser limit (their pace tables were calibrated on it)
+	var over := 1.25 if is_player else 1.75
+	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
 	var c := cos(hd); var s := sin(hd)
@@ -152,13 +155,17 @@ func step(dt: float, T: Track) -> void:
 		if Dw.off: pull += sd * 0.16
 		elif Dw.punct: pull += sd * 0.06
 	wT += pull * minf(spd, 30.0) / 30.0 * (1.0 if lvx >= 0 else -1.0)
-	var drifting: bool = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
-	if drifting: wT *= 1.3
+	# power slides: rivals slide whenever they steer hard on the throttle; the player's car only steps out at full
+	# lock, and less (a stable car that does what the thumb asks)
+	var drifting: bool
+	if is_player: drifting = absf(steer_in) > 0.96 and spd > 16 and thr > 0.5 and not reverse
+	else: drifting = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
+	if drifting: wT *= 1.08 if is_player else 1.3
 	if locked: wT *= 0.35
 	spin_t -= dt
 	var spinning := spin_t > 0
 	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else 11.0))
-	var grip_rate := 1.0 if spinning else (1.7 if drifting else (2.2 if locked else 6.0))
+	var grip_rate := 1.0 if spinning else ((3.5 if is_player else 1.7) if drifting else (2.2 if locked else (8.5 if is_player else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	var lim := mu * G * dt * 1.1
 	dvy = clampf(dvy, -lim, lim)
@@ -416,10 +423,9 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		olm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(olm)
 	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
 	if Q.low:
-		# browser build: no shadow maps, a soft contact shadow quad under the car instead
-		var blob := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(L2 * 2.35, W2 * 2.5); blob.mesh = qm
-		blob.material_override = _blob_mat(); blob.rotation.x = -PI / 2; blob.position.y = 0.04
-		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(blob)
+		# browser build: no shadow maps, a soft contact shadow under the car instead (the race draws every car's
+		# shadow in one batch, see Race.blobs)
+		blob_size = Vector2(L2 * 2.35, W2 * 2.5)
 	else:
 		var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
 	# number roundels and screen banner: one mesh, one draw
@@ -540,7 +546,7 @@ func render(alpha: float) -> void:
 	var h := phd + dh * alpha
 	root.position = Vector3(ix, 0, iy); root.rotation.y = -h
 	var P: Dictionary = dmg.parts
-	var braking := brake > 0.15 and speed > 0.4 and not wrecked; var on := lights_on and not wrecked
+	var braking := (brake > 0.15 and speed > 0.4 and not wrecked) or Q.flag("brakeglow"); var on := lights_on and not wrecked
 	# lamp brightness/tint: only sent to the GPU when it changes
 	var en := Vector4.ZERO; var changed := false
 	for li in lamp_keys.size():
@@ -558,25 +564,25 @@ func render(alpha: float) -> void:
 				lamp_mats[k].set_shader_parameter("energy", e); lamp_mats[k].set_shader_parameter("tint", tn)
 	if changed and merged: lamp_all.set_shader_parameter("energy", en)
 	if not rig.is_empty():
+		# the whole rig is one mesh: lights switch through its material, and only when something changed
+		var tl := [0.0, 0.0]
 		for i in 2:
-			var s: Sprite3D = rig.tail[i]; var ok: bool = P["lightRR" if i == 1 else "lightRL"] >= 0.5
-			var op := (1.0 if braking else (0.45 if on else 0.0)) if ok else 0.0
-			s.visible = op > 0; s.modulate.a = op; s.pixel_size = (0.0125 if braking else 0.0075)
+			var ok: bool = P["lightRR" if i == 1 else "lightRL"] >= 0.5
+			tl[i] = (1.0 if braking else (0.45 if on else 0.0)) if ok else 0.0
+		var tsz := 1.6 if braking else 0.96
 		var hk := func(side: float) -> bool: return P["lightFL" if side < 0 else "lightFR"] >= 0.5 and on
-		for s in rig.head:
-			var lit: bool = hk.call(s.get_meta("side")); s.visible = lit; s.modulate.a = 0.35 + 0.65 * dark
-		for bmn in rig.beams: bmn.visible = hk.call(bmn.get_meta("side"))
-		for cn in rig.cones: cn.visible = hk.call(cn.get_meta("side"))
-		if rig.refl.size() > 0:
-			var cs := cos(h); var sn := sin(h)
-			for rf in rig.refl:
-				var tail: bool = rf.get_meta("tail"); var side: float = rf.get_meta("side")
-				var lit: bool = (P["lightRL" if side < 0 else "lightRR"] >= 0.5 and (braking or on)) if tail else hk.call(side)
-				rf.visible = lit
-				if not lit: continue
-				var lxx: float = rf.get_meta("lx"); var lzz: float = rf.get_meta("lz"); var ln: float = rf.get_meta("len")
-				rf.global_position = Vector3(ix + cs * lxx - sn * lzz, 0.04, iy + sn * lxx + cs * lzz + ln * 0.42)
-				rf.modulate.a = rf.get_meta("k") * (1.6 if (tail and braking) else 1.0)
+		var ha := 0.35 + 0.65 * dark
+		var rk: float = rig.refl_k * (1.6 if braking else 1.0)
+		var rl := [rk if (P["lightRL"] >= 0.5 and (braking or on)) else 0.0, rk if (P["lightRR"] >= 0.5 and (braking or on)) else 0.0]
+		var st := [tl[0], tl[1], tsz, hk.call(-1.0), hk.call(1.0), rl[0], rl[1]]
+		if st != rig.state:
+			rig.state = st
+			var m: ShaderMaterial = rig.mat
+			m.set_shader_parameter("tail", Vector4(tl[0], tl[1], tsz, tsz))
+			m.set_shader_parameter("head", Vector4(ha if st[3] else 0.0, ha if st[4] else 0.0, 0, 0))
+			m.set_shader_parameter("beam", Vector4(1.0 if st[3] else 0.0, 1.0 if st[4] else 0.0, 0, 0))
+			m.set_shader_parameter("refl", Vector4(rl[0], rl[1], 0, 0))
+			rig.mi.visible = tl[0] > 0 or tl[1] > 0 or st[3] or st[4]   # all dark (daytime, off the brakes): no draw at all
 	if spot.size() > 0:
 		if spot.size() == 1:
 			var lit := (0.5 if P["lightFL"] >= 0.5 else 0.0) + (0.5 if P["lightFR"] >= 0.5 else 0.0)
@@ -687,6 +693,7 @@ static func car_collide(A: Car, B: Car) -> void:
 
 ## the comic ink pass draws all outlines now; the old inverted-hull shells are kept only as an option
 const HULL_OUTLINE := false
+var blob_size := Vector2.ZERO
 static var _blob: StandardMaterial3D
 static func _blob_mat() -> StandardMaterial3D:
 	if _blob: return _blob

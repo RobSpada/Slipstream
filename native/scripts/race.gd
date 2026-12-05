@@ -26,6 +26,7 @@ var tex := {}
 var add_mat_bb: StandardMaterial3D; var add_mat_flat: StandardMaterial3D
 var rumble_t := 0.0; var perf_t := 0.0; var perf_n := 0; var good := 0.0
 var base_amb := 1.0
+var blobs: MultiMeshInstance3D   # every car's contact shadow, one draw
 
 func _ready() -> void:
 	add_to_group("race")
@@ -45,9 +46,33 @@ func start(c: Dictionary, hud_node) -> void:
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	_build_cars()
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
+	if Q.low:
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
+		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q; mm.instance_count = cars.size()
+		blobs = MultiMeshInstance3D.new(); blobs.multimesh = mm; blobs.material_override = Car._blob_mat()
+		blobs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; blobs.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5))
+		add_child(blobs)
 	grid_pos = order().find(player) + 1; _last_pos = grid_pos
 	cx = player.x; cy = player.y
+	_test_flags()
 	active = true
+
+## benchmark switches (tester only): turn whole systems off to see what each costs
+func _test_flags() -> void:
+	if Q.flag("noink"):
+		var ink := camera.get_node_or_null("Ink"); if ink: ink.visible = false
+	if Q.flag("nosky"): env.background_mode = Environment.BG_COLOR; env.background_color = W.fog_col; env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = W.sky_hor; env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	if Q.flag("nofog"): env.fog_enabled = false
+	if Q.flag("noadj"): env.adjustment_enabled = false
+	if Q.flag("nofx"): fx.visible = false
+	for ch in get_children():
+		if Q.flag("noscen") and ch is MultiMeshInstance3D: ch.visible = false
+		if Q.flag("nostrip") and ch is MeshInstance3D and ch != fx: ch.visible = false
+	if Q.flag("nocars"):
+		for c in cars: if c.root: c.root.visible = false
+	if Q.flag("nohud"): hud.visible = false
+	for a in Q.argv:
+		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
@@ -139,7 +164,8 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int)
 
 static func toon(m: BaseMaterial3D) -> BaseMaterial3D:
 	# cartoon look: two-tone diffuse, crisp highlight
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON; m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	# a toon highlight on a rough surface is too faint to see: skip its per-pixel maths on matte things
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON; m.specular_mode = BaseMaterial3D.SPECULAR_TOON if m.roughness < 0.75 else BaseMaterial3D.SPECULAR_DISABLED
 	return m
 
 func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
@@ -209,7 +235,7 @@ func _build_track() -> void:
 	# road surfaces
 	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
 	if W.wet:
-		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6
+		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
 		road.albedo_color = Color(0.55, 0.55, 0.57)
 	road.uv1_scale = Vector3(1, 1, 1)
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
@@ -706,35 +732,52 @@ func _build_cars() -> void:
 			ais.append(AIDriver.new(car, T, e.get("skill", 0.9)))
 			Sound.attach_rival(car)
 
-## per-car light rig: glow on every headlamp, one beam + shaft per side, tail glows, and on a wet track mirrored
-## streaks of every lamp on the road
+## per-car light rig: glow on every headlamp, a tail glow each side, one beam pool per headlamp and, on a wet
+## track, mirrored streaks of the tail lamps on the road. Glows and beams are one mesh per car (one draw, see
+## lights.gdshader); the car switches its lights through the material.
+static var _rig_sh: Shader
 func _add_lights(car: Car) -> void:
 	var L := car.L2; var Wd := car.W2; var dk: float = W.dark
-	var rig := { "tail": [], "head": [], "beams": [], "cones": [], "refl": [] }
-	for s: float in [-1.0, 1.0]:
-		var tl := sprite(tx_("glow"), Color(1, 0.12, 0.06) * 2.5, Vector2(1.4, 0.9), Vector3(-L - 0.12, 0.76, s * Wd * 0.58), true, car.root); tl.visible = false
-		rig.tail.append(tl)
-		for zz: float in [0.47, 0.77]:
-			var h := sprite(tx_("glow"), Color(1, 0.95, 0.85) * 2.3, Vector2(0.95, 0.7), Vector3(L + 0.1, 0.605, s * Wd * zz), true, car.root); h.set_meta("side", s); h.visible = false
-			rig.head.append(h)
+	var rig := {}
+	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var U := PackedVector2Array(); var U2 := PackedVector2Array(); var C := PackedColorArray()
+	var glow := func(p: Vector3, size: Vector2, g: int) -> void:
+		var hx := size.x / 2.0; var hy := size.y / 2.0
+		for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+			V.append(p); Nn.append(Vector3.UP); U.append(Vector2((q[0] + 1) * 0.5, (1 - q[1]) * 0.5)); U2.append(Vector2(g * 4.0 + q[0] * hx, q[1] * hy)); C.append(Color.WHITE)
+	for si in 2:
+		var s := -1.0 if si == 0 else 1.0
+		glow.call(Vector3(-L - 0.12, 0.76, s * Wd * 0.58), Vector2(1.4, 0.9), 2 + si)
+		for zz: float in [0.47, 0.77]: glow.call(Vector3(L + 0.1, 0.605, s * Wd * zz), Vector2(0.95, 0.7), si)
 	if W.lights:
 		# headlight pools: one soft fan of light on the road per lamp, starting at the bumper and spreading forward
-		if _beam_mat == null:
-			_beam_mat = StandardMaterial3D.new(); _beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; _beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_beam_mat.vertex_color_use_as_albedo = true; _beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-			_beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED; _beam_mat.disable_fog = true; _beam_mat.render_priority = 1
-			_beam_mat.albedo_color = Color(1.0, 0.93, 0.78, (0.5 if W.night else 0.3) * maxf(dk, 0.5))
-		for s: float in [-1.0, 1.0]:
-			var bm := MeshInstance3D.new(); bm.mesh = _beam_mesh(); bm.material_override = _beam_mat; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			bm.position = Vector3(L + 0.15, 0.06, s * Wd * 0.6); bm.rotation.y = -s * 0.05; bm.set_meta("side", s)
-			car.root.add_child(bm); rig.beams.append(bm)
+		var bm := _beam_mesh().surface_get_arrays(0)
+		var bv: PackedVector3Array = bm[Mesh.ARRAY_VERTEX]; var bc: PackedColorArray = bm[Mesh.ARRAY_COLOR]
+		for si in 2:
+			var s := -1.0 if si == 0 else 1.0
+			var xf := Transform3D(Basis(Vector3.UP, -s * 0.05), Vector3(L + 0.15, 0.06, s * Wd * 0.6))
+			for k in bv.size():
+				V.append(xf * bv[k]); Nn.append(Vector3.UP); U.append(Vector2(0.5, 0.5)); U2.append(Vector2((4 + si) * 4.0, 0)); C.append(Color(1, 1, 1, bc[k].a))
 	if W.wet:
-		for s: float in [-1.0, 1.0]:
-			for e in [[true, -L - 0.05, s * Wd * 0.58, 3.4, 0.45, 0.25 + 0.5 * dk, Color(1, 0.1, 0.04) * 1.5]]:
-				var rf := sprite(tx_("streak"), e[6], Vector2(e[4], e[3]), Vector3.ZERO, false, self)
-				rf.set_meta("tail", e[0]); rf.set_meta("lx", e[1]); rf.set_meta("lz", e[2]); rf.set_meta("len", e[3]); rf.set_meta("k", e[5]); rf.set_meta("side", s); rf.visible = false
-				rig.refl.append(rf)
+		# tail lamps mirrored on the wet road: a long streak running down the screen from each lamp
+		for si in 2:
+			var s := -1.0 if si == 0 else 1.0
+			var p := Vector3(-L - 0.05, 0.04, s * Wd * 0.58)
+			for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+				V.append(p); Nn.append(Vector3.UP); U.append(Vector2((q[0] + 1) * 0.5, (q[1] + 1) * 0.5)); C.append(Color.WHITE)
+				U2.append(Vector2((6 + si) * 4.0 + q[0] * 0.225, q[1] * 1.7 + 3.4 * 0.42))
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_TEX_UV2] = U2; arr[Mesh.ARRAY_COLOR] = C
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if _rig_sh == null: _rig_sh = preload("res://shaders/lights.gdshader")
+	var mat := ShaderMaterial.new(); mat.shader = _rig_sh; mat.set_shader_parameter("tex", tx_("glow"))
+	mat.set_shader_parameter("beam_col", Color(1.0, 0.93, 0.78, (0.5 if W.night else 0.3) * maxf(dk, 0.5)))
+	# (the old per-lamp sprites carried these colours as vertex colours, which clamp at 1: keep that look)
+	mat.set_shader_parameter("head_col", Vector4(1.0, 0.95, 0.85, 1.0)); mat.set_shader_parameter("tail_col", Vector4(1.0, 0.12, 0.06, 1.0))
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-L - 5, -1, -6), Vector3(2 * L + 21, 4, 12))   # billboards and pools reach past the mesh's own box
+	car.root.add_child(mi)
+	rig.mi = mi; rig.mat = mat; rig.state = []; rig.refl_k = (0.25 + 0.5 * dk) if W.wet else 0.0
+	mat.set_shader_parameter("tex2", tx_("streak"))
 	car.rig = rig; car.lights_on = W.lights; car.night = W.night; car.dark = dk
 
 # ======================================================================= loop
@@ -746,24 +789,37 @@ var ai_tick := 0
 
 func _process(dt: float) -> void:
 	if not active: return
-	dt = minf(dt, 0.05)
-	_dyn_res(dt)
+	dt = _even_dt(minf(dt, 0.05))
 	var t0 := Q.t()
 	if not paused: _update(dt)
 	Q.add("update", t0); t0 = Q.t()
 	_draw(dt)
 	Q.add("draw", t0); Q.frame()
 
-func _dyn_res(dt: float) -> void:
-	perf_t += dt; perf_n += 1
-	if perf_t < 0.5: return
-	var avg := perf_t / perf_n; var vp := get_viewport(); var s := vp.scaling_3d_scale
-	var target := 1.0 / maxf(1.0, float(Engine.max_fps if Engine.max_fps > 0 else 60))
-	if avg > 0.0185 and s > Q.res_lo: vp.scaling_3d_scale = maxf(Q.res_lo, s - 0.1); good = 0
-	elif avg < 0.0168:
-		good += 0.5
-		if good >= 4 and s < Q.res_hi: vp.scaling_3d_scale = minf(Q.res_hi, s + 0.05); good = 0
-	perf_t = 0; perf_n = 0
+## Smooth motion: the display refreshes at a steady rate, but the time measured between frames jitters by a
+## millisecond or two (browser timers, the OS). Feeding that jitter into the simulation and camera makes motion
+## judder even at a steady frame rate. Each frame's time is snapped to a whole number of display refreshes; any
+## real drift is paid back gradually so game time still tracks the clock.
+var _iv := 1.0 / 60.0; var _ivs := PackedFloat32Array(); var _drift := 0.0
+func _even_dt(raw: float) -> float:
+	_ivs.append(raw)
+	if _ivs.size() >= 31:
+		var srt := _ivs.duplicate(); srt.sort()
+		var med: float = srt[srt.size() / 2]
+		# only trust a plausible refresh interval (30-144 Hz) taken from frames that hit the refresh
+		if med > 0.0068 and med < 0.034: _iv = med
+		_ivs = _ivs.slice(15)
+	var k := roundf(raw / _iv)
+	if k < 1.0 or absf(raw - k * _iv) > _iv * 0.3: _drift = 0.0; return raw
+	var q := k * _iv
+	_drift += raw - q
+	var pay := clampf(_drift, -_iv * 0.05, _iv * 0.05)
+	_drift -= pay
+	if absf(_drift) > _iv: q += _drift; _drift = 0.0
+	return q + pay
+
+# (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,
+# and the picture pumps between sharp and soft. The 3D resolution is fixed for the whole race.)
 
 func _update(dt: float) -> void:
 	var h := 1.0 / 120.0
@@ -948,11 +1004,43 @@ func _streaks(dt: float) -> void:
 			m.position.x = player.L2 + randf_range(0.5, 3.0); m.position.y = randf_range(0.25, 1.2)
 			m.position.z = float(m.get_meta("sd")) * (player.W2 + randf_range(0.2, 0.8))
 
+## Shaders compile the first time something using them is drawn, and in the browser that stalls the frame for a
+## moment. Everything that only shows up mid-race (the slipstream wake and wind streaks, a broken lamp's own
+## material) is drawn, invisibly, during the first frames on the grid, so the compile happens before the start.
+var _warm := 4; var _warm_nodes: Array = []
+func _prewarm() -> void:
+	_warm -= 1
+	var on := _warm > 0
+	if trail:
+		trail.visible = on
+		if on:
+			trail.transform = Transform3D(Basis.from_scale(Vector3(0.01, 0.01, 0.01)), Vector3(player.ix, 0.45, player.iy))
+			(trail.material_override as ShaderMaterial).set_shader_parameter("strength", 0.0)
+	if _streak_mat:
+		if on: _streak_mat.albedo_color = Color(1, 1, 1, 0)
+		for m: MeshInstance3D in streaks: m.visible = on
+	if _warm_nodes.is_empty() and on:
+		var mats: Array = player.lamp_mats.values().slice(0, 1)
+		for m in mats:
+			var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(0.001, 0.001); q.mesh = qm
+			q.material_override = m; q.position = Vector3(0, 0, -2); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			camera.add_child(q); _warm_nodes.append(q)
+	if not on:
+		for q in _warm_nodes: q.queue_free()
+		_warm_nodes.clear()
+
 func _draw(dt: float) -> void:
 	_start_lights(); _streaks(dt); _trail()
+	if _warm > 0: _prewarm()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
 	for c in cars: c.render(alpha)
+	if blobs:
+		var mm := blobs.multimesh
+		for i in cars.size():
+			var c: Car = cars[i]
+			var h: float = c.phd + wrapf(c.hd - c.phd, -PI, PI) * alpha
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y)), Vector3(c.ix, 0.04, c.iy)))
 	Q.add("carrender", _tr)
 	var P := player
 	var Z: float = [40.0, 50.0, 64.0][zoom]

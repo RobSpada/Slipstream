@@ -23,6 +23,7 @@ var map_pts := PackedVector2Array(); var map_rect := Rect2(); var map_cache := P
 var key_steer := 0.0
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # HUD dots are drawn small from a 64 px disc
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -92,15 +93,22 @@ func read_input(dt: float) -> Dictionary:
 		var t: Dictionary = touches[k]
 		if t.kind == "gas": gas = true
 		elif t.kind == "brake": brk = true
-		elif t.kind == "wheel": raw = clampf((t.x - t.x0) / (76.0 * u / float(Save.S.opt.get("steer", 1.0))), -1, 1)
+		elif t.kind == "wheel":
+			# full lock 58 pt either side of where the thumb went down. Past full lock the anchor follows the
+			# thumb, so moving back the other way starts unwinding the steering straight away.
+			var lock := 58.0 * u / float(Save.S.opt.get("steer", 1.0))
+			var dx: float = t.x - t.x0
+			if absf(dx) > lock: t.x0 = t.x - signf(dx) * lock; dx = signf(dx) * lock
+			raw = dx / lock
 	if absf(raw) > 0.3: steered = true
 	var kb := Input.get_axis("ui_left", "ui_right")
 	if kb != 0: raw = kb
 	if Input.is_action_pressed("ui_up"): gas = true
 	if Input.is_action_pressed("ui_down"): brk = true
 	var a: float = absf(raw)
-	var tgt := 0.0 if a < 0.025 else signf(raw) * pow((a - 0.025) / 0.975, 1.05)
-	steer += (tgt - steer) * minf(1.0, dt * 34.0)
+	# gentle around the middle (small corrections stay small), full lock still at the end of the throw
+	var tgt := 0.0 if a < 0.025 else signf(raw) * pow((a - 0.025) / 0.975, 1.3)
+	steer += (tgt - steer) * minf(1.0, dt * 30.0)
 	wheel_ang = steer * 2.1
 	return { "steer": steer, "gas": gas, "brake": brk }
 
@@ -189,12 +197,60 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 # ---------------- drawing ----------------
-func _panel(r: Rect2, col: Color, rad := 14.0) -> void:
-	var sb := StyleBoxFlat.new(); sb.bg_color = col; sb.set_corner_radius_all(int(rad)); sb.anti_aliasing = true
-	draw_style_box(sb, r)
+## Every HUD shape comes from one small white disc texture, tinted per use: a quarter of it is a rounded
+## corner, its middle is a solid fill, the whole is a dot. Textured rectangles sharing one texture batch
+## together on the GPU; the vector shapes they replace each cost their own draw call (~50 a frame before).
+static var _disc: ImageTexture
+const _SOLID := Rect2(30, 30, 4, 4)
+func _disc_tex() -> ImageTexture:
+	if _disc == null:
+		var n := 64; var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var a := clampf(n / 2.0 - Vector2(x + 0.5 - n / 2.0, y + 0.5 - n / 2.0).length() + 0.5, 0.0, 1.0)
+				img.set_pixel(x, y, Color(1, 1, 1, a))
+		img.generate_mipmaps(); _disc = ImageTexture.create_from_image(img)
+	return _disc
 
+func _fill(r: Rect2, col: Color) -> void:
+	if r.size.x > 0 and r.size.y > 0: draw_texture_rect_region(_disc_tex(), r, _SOLID, col)
+
+func _panel(r: Rect2, col: Color, rad := 14.0) -> void:
+	var t := _disc_tex(); var k := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var p := r.position; var e := r.end
+	draw_texture_rect_region(t, Rect2(p, Vector2(k, k)), Rect2(0, 0, 32, 32), col)
+	draw_texture_rect_region(t, Rect2(Vector2(e.x - k, p.y), Vector2(k, k)), Rect2(32, 0, 32, 32), col)
+	draw_texture_rect_region(t, Rect2(Vector2(p.x, e.y - k), Vector2(k, k)), Rect2(0, 32, 32, 32), col)
+	draw_texture_rect_region(t, Rect2(e - Vector2(k, k), Vector2(k, k)), Rect2(32, 32, 32, 32), col)
+	_fill(Rect2(p.x + k, p.y, r.size.x - 2 * k, r.size.y), col)
+	_fill(Rect2(p.x, p.y + k, k, r.size.y - 2 * k), col)
+	_fill(Rect2(e.x - k, p.y + k, k, r.size.y - 2 * k), col)
+
+func _dot(c: Vector2, r: float, col: Color) -> void:
+	draw_texture_rect(_disc_tex(), Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+
+## Text is queued and drawn after the shapes of the same layer: the GPU then gets all the shapes in a few batches
+## and all the lettering (one font texture) in a few more, instead of switching back and forth for every label.
+var _tq: Array = []
 func _text(p: Vector2, s: String, sz: int, col: Color, f: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
-	draw_string(f if f else font_b, p, s, align, w, sz, col)
+	_tq.append([f if f else font_b, p, s, align, w, sz, col])
+
+## each font size rasterises its letters the first time they're drawn: do it for everything the race can show
+## (toasts, banners, lap times) on the grid, invisibly, instead of in the middle of a corner
+var _warm_glyphs := 3
+const GLYPHS := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'%/+-—·()"
+func _warm_fonts() -> void:
+	_warm_glyphs -= 1
+	var u := _sz().y / 390.0
+	for f in [font_b, font_i]:
+		for sz in [9, 10, 11, 12, 13, 15, 18, 22, 24]:
+			draw_string(f, Vector2(0, -100), GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz * u), Color(1, 1, 1, 0))
+
+func _flush_text() -> void:
+	# same font and size together: each is its own glyph texture
+	_tq.sort_custom(func(a, b): return a[0].get_instance_id() < b[0].get_instance_id() or (a[0] == b[0] and a[5] < b[5]))
+	for t in _tq: draw_string(t[0], t[1], t[2], t[3], t[4], t[5], t[6])
+	_tq.clear()
 
 func _dmg_col(v: float) -> Color:
 	return Color("2ecc71") if v < 0.2 else (Color("f1c40f") if v < 0.5 else (Color("e67e22") if v < 0.8 else Color("e74c3c")))
@@ -202,7 +258,10 @@ func _dmg_col(v: float) -> Color:
 func _draw() -> void:
 	var _pt := Q.t()
 	_safe(); draw_set_transform(so)
+	_tq.clear()
 	_draw_hud()
+	_flush_text()
+	if _warm_glyphs > 0: _warm_fonts()
 	Q.add("hud", _pt)
 
 const GLASS := Color(0.07, 0.075, 0.09, 0.62)
@@ -231,12 +290,12 @@ func _draw_hud() -> void:
 	var cxp := dg.position.x + dg.size.x / 2; var top := dg.position.y + 6 * u
 	var bw := 10 * u; var bh := 30 * u
 	var zc := func(v: float) -> Color: return Color(1, 1, 1, 0.3) if v < 0.08 else _dmg_col(v)
-	draw_rect(Rect2(cxp - bw / 2, top + 2 * u, bw, bh * 0.3), zc.call(z.f)); draw_rect(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.7, bw, bh * 0.3), zc.call(z.r))
-	draw_rect(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.l)); draw_rect(Rect2(cxp + bw * 0.04, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.rt))
+	_fill(Rect2(cxp - bw / 2, top + 2 * u, bw, bh * 0.3), zc.call(z.f)); _fill(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.7, bw, bh * 0.3), zc.call(z.r))
+	_fill(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.l)); _fill(Rect2(cxp + bw * 0.04, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.rt))
 	for i in 4:
 		var wv: Dictionary = d.wheels[i]; var wx := cxp + (-1 if i % 2 == 0 else 1) * (bw / 2 + 3.5 * u); var wy := top + (3 if i < 2 else 23) * u
 		var c := Color(0.9, 0.2, 0.2, 0.5) if wv.off else (_dmg_col(0.9) if wv.punct else (Color(1, 1, 1, 0.3) if wv.hp > 0.92 else _dmg_col(1.0 - wv.hp)))
-		draw_rect(Rect2(wx - 2 * u, wy, 4 * u, 8 * u), c)
+		_fill(Rect2(wx - 2 * u, wy, 4 * u, 8 * u), c)
 	if info.eng < 0.995:
 		_text(Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u), "ENG %d%%" % int(round(info.eng * 100)), int(9 * u), _dmg_col(1.0 - info.eng))
 	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
@@ -253,14 +312,14 @@ func _draw_hud() -> void:
 		draw_polyline(map_cache, Color(1, 1, 1, 0.85), 2.0 * u, true)
 		for c in race.cars:
 			if c.is_player: continue
-			draw_circle(off + (Vector2(c.x, c.y) - map_rect.position) * sc, 2.2 * u, Color(c.color))
+			_dot(off + (Vector2(c.x, c.y) - map_rect.position) * sc, 2.2 * u, Color(c.color))
 		var pp: Vector2 = off + (Vector2(P.x, P.y) - map_rect.position) * sc
-		draw_circle(pp, 3.6 * u, Color.WHITE); draw_circle(pp, 2.6 * u, MAG)
+		_dot(pp, 3.6 * u, Color.WHITE); _dot(pp, 2.6 * u, MAG)
 	for k in 2:
 		var bc := Vector2(s.x - 26 * u, (28 + k * 44) * u)
-		draw_circle(bc, 16 * u, GLASS_HI)
+		_dot(bc, 16 * u, GLASS_HI)
 		if k == 0:
-			draw_rect(Rect2(bc.x - 5 * u, bc.y - 6 * u, 3.5 * u, 12 * u), Color.WHITE); draw_rect(Rect2(bc.x + 1.5 * u, bc.y - 6 * u, 3.5 * u, 12 * u), Color.WHITE)
+			_fill(Rect2(bc.x - 5 * u, bc.y - 6 * u, 3.5 * u, 12 * u), Color.WHITE); _fill(Rect2(bc.x + 1.5 * u, bc.y - 6 * u, 3.5 * u, 12 * u), Color.WHITE)
 		else:
 			draw_arc(bc, 6 * u, 0, TAU, 20, Color.WHITE, 2 * u, true)
 			draw_line(bc + Vector2(4.5, 4.5) * u, bc + Vector2(8.5, 8.5) * u, Color.WHITE, 2.2 * u, true)
@@ -280,7 +339,7 @@ func _draw_hud() -> void:
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
 		var tr := Rect2(s.x / 2 - (tws + 20 * u) / 2, sc2.position.y - 26 * u, tws + 20 * u, 21 * u)
 		_panel(tr, Color(0.1, 0.55, 1.0, 0.55 * ta), 8 * u)
-		draw_rect(Rect2(tr.position.x + 6 * u, tr.end.y - 5 * u, (tr.size.x - 12 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
+		_fill(Rect2(tr.position.x + 6 * u, tr.end.y - 5 * u, (tr.size.x - 12 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
 		_text(tr.position + Vector2(10 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
 	# --- steering: slim translucent wheel ---
 	var swp: bool = Save.S.opt.get("swap", false)
@@ -293,9 +352,9 @@ func _draw_hud() -> void:
 	for k: int in [1, 2]:
 		var a: float = wheel_ang + PI / 2 + k * TAU / 3.0
 		draw_line(wc, wc + Vector2(cos(a), sin(a)) * R, ring, 3 * u, true)
-	draw_circle(wc, 7 * u, ring)
+	_dot(wc, 7 * u, ring)
 	var ma := wheel_ang - PI / 2
-	draw_circle(wc + Vector2(cos(ma), sin(ma)) * R, 5 * u, MAG)
+	_dot(wc + Vector2(cos(ma), sin(ma)) * R, 5 * u, MAG)
 	# --- pedals: compact, translucent, gas lights up ---
 	var gr := Rect2(14 * u if swp else s.x - 84 * u, s.y - 112 * u, 70 * u, 96 * u)
 	var bkr := Rect2(94 * u if swp else s.x - 160 * u, s.y - 84 * u, 66 * u, 68 * u)
@@ -312,8 +371,9 @@ func _draw_hud() -> void:
 		_panel(lr, GLASS_HI, 15 * u)
 		for k in 3:
 			var on := lights_go or k < lights_n
-			draw_circle(lr.position + Vector2((24 + k * 26) * u, 15 * u), 8 * u, (Color("2ecc71") if lights_go else Color("ff4d55")) if on else Color(1, 1, 1, 0.15))
+			_dot(lr.position + Vector2((24 + k * 26) * u, 15 * u), 8 * u, (Color("2ecc71") if lights_go else Color("ff4d55")) if on else Color(1, 1, 1, 0.15))
 		ty = 46 * u
+	_flush_text()   # overlays below draw over the base HUD, text included
 	# --- coaching tip: a bright card above the speed, and a pulsing ring on the control it means ---
 	if _tut_visible():
 		var tip: Array = TIPS[tut_step]
@@ -321,7 +381,7 @@ func _draw_hud() -> void:
 		var tsz2 := int(15 * u); var tw2: float = font_b.get_string_size(tip[0], HORIZONTAL_ALIGNMENT_LEFT, -1, tsz2).x + 40 * u
 		var tr2 := Rect2(s.x / 2 - tw2 / 2, s.y * 0.2, tw2, 36 * u)
 		_panel(tr2, Color(1, 1, 1, 0.94), 14 * u)
-		draw_rect(Rect2(tr2.position.x, tr2.position.y, 6 * u, tr2.size.y), MAG)
+		_fill(Rect2(tr2.position.x, tr2.position.y, 6 * u, tr2.size.y), MAG)
 		_text(Vector2(tr2.position.x + 6 * u, tr2.position.y + 24 * u), tip[0], tsz2, Color(0.08, 0.08, 0.1), font_b, HORIZONTAL_ALIGNMENT_CENTER, tw2 - 6 * u)
 		var tgt := Rect2()
 		match tip[1]:
@@ -341,16 +401,17 @@ func _draw_hud() -> void:
 		var a: float = clampf(t.t / 0.4, 0, 1)
 		var tr := Rect2(s.x / 2 - tw / 2, ty, tw, 24 * u)
 		_panel(tr, Color(GLASS_HI.r, GLASS_HI.g, GLASS_HI.b, GLASS_HI.a * a), 12 * u)
-		draw_circle(tr.position + Vector2(11 * u, 12 * u), 3.5 * u, Color(acc, a))
+		_dot(tr.position + Vector2(11 * u, 12 * u), 3.5 * u, Color(acc, a))
 		_text(Vector2(tr.position.x + 10 * u, ty + 16.5 * u), t.msg, int(12 * u), Color(1, 1, 1, a), null, HORIZONTAL_ALIGNMENT_CENTER, tw)
 		ty += 28 * u
 	if banner_txt != "":
 		var bw2: float = font_i.get_string_size(banner_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * u)).x + 48 * u
 		var brr := Rect2(s.x / 2 - bw2 / 2, s.y * 0.36, bw2, 46 * u)
 		_panel(brr, GLASS_HI, 16 * u)
-		draw_rect(Rect2(brr.position.x + 16 * u, brr.end.y - 4 * u, brr.size.x - 32 * u, 2 * u), MAG)
+		_fill(Rect2(brr.position.x + 16 * u, brr.end.y - 4 * u, brr.size.x - 32 * u, 2 * u), MAG)
 		_text(Vector2(brr.position.x, brr.position.y + 31 * u), banner_txt, int(24 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bw2)
-	if paused_ui: _draw_menu()
+	if paused_ui:
+		_flush_text(); _draw_menu()
 
 # ---------------- pause menu ----------------
 var menu_btns: Array = []
@@ -359,7 +420,7 @@ func pause_menu(on: bool) -> void:
 
 func _draw_menu() -> void:
 	var s := _sz(); var u := s.y / 390.0
-	draw_rect(Rect2(Vector2.ZERO, s), Color(0.04, 0.04, 0.06, 0.6))
+	_fill(Rect2(Vector2.ZERO, s), Color(0.04, 0.04, 0.06, 0.6))
 	var card := Rect2(s.x / 2 - 130 * u, s.y / 2 - 100 * u, 260 * u, 200 * u)
 	_panel(card, Color(1, 1, 1, 0.97), 18 * u)
 	_text(card.position + Vector2(0, 38 * u), "Paused", int(24 * u), INK, font_i, HORIZONTAL_ALIGNMENT_CENTER, card.size.x)
