@@ -82,7 +82,9 @@ void fragment() {
 			float craze = smoothstep(0.7, 1.0, a);
 			albedo = mix(albedo, vec3(0.7, 0.75, 0.8), max(ln * 0.9, craze * 0.4));
 			rough = mix(rough, 0.55, max(ln, craze * 0.8));
-			if (a > 0.93 && c < (a - 0.93) * 9.0) discard;
+			// glass knocked out: the hole reads dark (cabin shadow). Not a discard: any discard in this shader
+			// would stop phone GPUs skipping hidden car pixels for every car, every frame
+			if (a > 0.93 && c < (a - 0.93) * 9.0) { albedo = vec3(0.05, 0.05, 0.07); rough = 1.0; }
 		}
 	} else if (v_dmg > 0.01) {
 		vec3 p = v_op * 1.15;
