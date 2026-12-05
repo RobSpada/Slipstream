@@ -26,8 +26,12 @@ uniform float cloud_k = 0.0;
 uniform float cloud_scale = 220.0;
 uniform vec2 wind = vec2(3.2, 1.4);
 
+varying vec3 v_ray;   // view-space direction through this pixel, scaled to z = -1 (for the cloud shadows)
+
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 0.5, 1.0);
+	vec4 r = INV_PROJECTION_MATRIX * vec4(VERTEX.xy, 1.0, 1.0);
+	v_ray = r.xyz / r.w; v_ray /= -v_ray.z;
 }
 
 // view distance of the surface at uv: only the z and w rows of the inverse projection are needed
@@ -50,13 +54,8 @@ void fragment() {
 	// ---- atmosphere under the ink: cloud shadow, then the time-of-day tint, then the vignette
 	float ba = 0.0; vec3 bc = vec3(0.0);
 	if (cloud_k > 0.0) {
-		float d0 = texture(depth_tex, uv).r;
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-		vec4 vp = ip * vec4(vec3(uv, d0) * 2.0 - 1.0, 1.0);
-#else
-		vec4 vp = ip * vec4(uv * 2.0 - 1.0, d0, 1.0);
-#endif
-		vec2 wxz = (INV_VIEW_MATRIX * vec4(vp.xyz / vp.w, 1.0)).xz;
+		// the surface's position from the depth already read: along this pixel's view ray, c metres deep
+		vec2 wxz = (INV_VIEW_MATRIX * vec4(v_ray * c, 1.0)).xz;
 		vec2 p = (wxz + wind * TIME) / cloud_scale;
 		float n = texture(clouds, p).r * 0.7 + texture(clouds, p * 2.3 + 0.37).r * 0.3;
 		ba = cloud_k * smoothstep(0.5, 0.66, n); bc = vec3(0.06, 0.07, 0.14);
@@ -94,7 +93,7 @@ void fragment() {
 	float cfade = 1.0 - smoothstep(crease_near, crease_far, c);
 	float a = far_ ? 0.0 : max(sil * fade, cr * crease_alpha * cfade) * ink.a;
 	float fa = a + ba * (1.0 - a);
-	if (fa < 0.004) discard;
-	ALBEDO = (ink.rgb * a + bc * ba * (1.0 - a)) / fa;
+	// (no discard for empty pixels: on phone GPUs a discard in a full-screen pass costs more than blending zero)
+	ALBEDO = fa > 0.0 ? (ink.rgb * a + bc * ba * (1.0 - a)) / fa : vec3(0.0);
 	ALPHA = fa;
 }

@@ -108,7 +108,7 @@ func read_input(dt: float) -> Dictionary:
 	var a: float = absf(raw)
 	# gentle around the middle (small corrections stay small), full lock still at the end of the throw
 	var tgt := 0.0 if a < 0.025 else signf(raw) * pow((a - 0.025) / 0.975, 1.3)
-	steer += (tgt - steer) * minf(1.0, dt * 30.0)
+	steer += (tgt - steer) * minf(1.0, dt * 50.0)   # follows the thumb within a frame or two
 	wheel_ang = steer * 2.1
 	return { "steer": steer, "gas": gas, "brake": brk }
 

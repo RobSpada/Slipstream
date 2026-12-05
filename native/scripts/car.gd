@@ -164,7 +164,9 @@ func step(dt: float, T: Track) -> void:
 	if locked: wT *= 0.35
 	spin_t -= dt
 	var spinning := spin_t > 0
-	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else 11.0))
+	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
+	# car is what makes steering feel heavy and laggy on a touch screen
+	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if is_player else 11.0)))
 	var grip_rate := 1.0 if spinning else ((3.5 if is_player else 1.7) if drifting else (2.2 if locked else (8.5 if is_player else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	var lim := mu * G * dt * 1.1
