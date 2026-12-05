@@ -1,1 +1,5 @@
 .DS_Store
+
+# export caches
+native/.godot/exported/
+native/.godot/editor/export-*
