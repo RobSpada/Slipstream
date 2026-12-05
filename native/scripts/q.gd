@@ -72,3 +72,10 @@ static func frame_report() -> String:
 		for v in a: if v > lim: k += 1
 		return k
 	return "FRAMES n=%d avg=%.2fms p50=%.2f p90=%.2f p99=%.2f max=%.1f >20ms=%d >33ms=%d >50ms=%d" % [n, tot / n, a[n / 2], a[n * 9 / 10], a[n * 99 / 100], a[n - 1], over.call(20.0), over.call(33.4), over.call(50.0)]
+
+## the web build's id (stamped into the page by the deploy), so a screenshot says which build was running
+static func build_id() -> String:
+	if OS.has_feature("web"):
+		var v = JavaScriptBridge.eval("window.__SLIP_BUILD || ''", true)
+		if v is String and v != "" and not v.contains("BUILD"): return v
+	return "dev"

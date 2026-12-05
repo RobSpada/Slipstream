@@ -27,6 +27,7 @@ var add_mat_bb: StandardMaterial3D; var add_mat_flat: StandardMaterial3D
 var rumble_t := 0.0; var perf_t := 0.0; var perf_n := 0; var good := 0.0
 var base_amb := 1.0
 var blobs: MultiMeshInstance3D   # every car's contact shadow, one draw
+var last_script_us := 0          # this frame's game logic time (Settings > Performance test)
 
 func _ready() -> void:
 	add_to_group("race")
@@ -794,11 +795,12 @@ var ai_tick := 0
 func _process(dt: float) -> void:
 	if not active: return
 	dt = _even_dt(minf(dt, 0.05))
-	var t0 := Q.t()
+	var t0 := Q.t(); var ts := t0
 	if not paused: _update(dt)
 	Q.add("update", t0); t0 = Q.t()
 	_draw(dt)
 	Q.add("draw", t0); Q.frame()
+	last_script_us = Q.t() - ts
 
 ## Smooth motion: the display refreshes at a steady rate, but the time measured between frames jitters by a
 ## millisecond or two (browser timers, the OS). Feeding that jitter into the simulation and camera makes motion

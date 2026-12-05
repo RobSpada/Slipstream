@@ -232,6 +232,7 @@ func _dot(c: Vector2, r: float, col: Color) -> void:
 ## Text is queued and drawn after the shapes of the same layer: the GPU then gets all the shapes in a few batches
 ## and all the lettering (one font texture) in a few more, instead of switching back and forth for every label.
 var _tq: Array = []
+var last_us := 0
 func _text(p: Vector2, s: String, sz: int, col: Color, f: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 	_tq.append([f if f else font_b, p, s, align, w, sz, col])
 
@@ -263,6 +264,7 @@ func _draw() -> void:
 	_flush_text()
 	if _warm_glyphs > 0: _warm_fonts()
 	Q.add("hud", _pt)
+	last_us = Q.t() - _pt
 
 const GLASS := Color(0.07, 0.075, 0.09, 0.62)
 const GLASS_HI := Color(0.07, 0.075, 0.09, 0.8)

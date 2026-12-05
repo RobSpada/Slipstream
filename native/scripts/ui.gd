@@ -275,7 +275,24 @@ func settings() -> void:
 	f.add_child(btn("Privacy policy", func(): OS.shell_open(PRIVACY_URL), "", false, 15))
 	f.add_child(btn("Reset progress", func(): confirm("Erase all career progress, cars, money and unlocks?", func():
 		Save.reset(); apply_options(); main_ref.refresh_show(); title()), "", false, 15))
-	body.add_child(lbl("Slipstream %s · Rebel Sector" % VERSION, 13, MUTED))
+	f.add_child(btn("Performance test", func(): confirm("A 60-second race drives itself while parts of the picture switch off one by one, then shows how long each frame took on this phone. Hands off until it finishes.", func():
+		var pt = preload("res://scripts/perftest.gd").new(); main_ref.add_child(pt); pt.start(main_ref), "Start"), "", false, 15))
+	body.add_child(lbl("Slipstream %s · build %s · Rebel Sector" % [VERSION, Q.build_id()], 13, MUTED))
+
+## results of Settings > Performance test: one screenshot of this tells where the frame time goes on this phone
+func perf_results(rows: Array, info: Dictionary) -> void:
+	screen = "perf_results"; layout("Performance", "settings")
+	body.add_child(lbl("Build %s · %s · 3D %.0f%% · %s" % [info.build, info.screen, info.res3d * 100.0, info.gpu], 13, MUTED, null, true))
+	var g := GridContainer.new(); g.columns = 5; g.add_theme_constant_override("h_separation", 18); g.add_theme_constant_override("v_separation", 6); body.add_child(g)
+	for h in ["Test", "Frame", "fps", "Slow", "Logic"]: g.add_child(lbl(h, 13, MUTED, fb))
+	var base: float = rows[0].avg if rows.size() > 0 else 1.0
+	for r in rows:
+		g.add_child(lbl(r.name, 15, INK, fb))
+		g.add_child(lbl("%.1f ms" % r.avg, 15, INK if r == rows[0] else (Color("16a36a") if r.avg < base * 0.85 else INK)))
+		g.add_child(lbl("%d" % int(round(1000.0 / maxf(r.avg, 0.1))), 15, INK))
+		g.add_child(lbl("%d%%" % int(round(r.slow)), 15, INK))
+		g.add_child(lbl("%.1f ms" % r.script, 15, INK))
+	body.add_child(lbl("Frame = average time per frame (16.7 ms = smooth 60 fps). Slow = frames over 20 ms. Logic = the game's own code per frame. Take a screenshot of this screen.", 12, MUTED, null, true))
 
 func confirm(msg: String, yes: Callable, yes_txt := "Erase") -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)

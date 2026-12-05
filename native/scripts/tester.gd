@@ -94,6 +94,10 @@ func _ready() -> void:
 	elif args.has("meshstat"): _meshstat()
 	elif args.has("handling"): _handling()
 	elif args.has("rigdbg"): await _rigdbg()
+	elif args.has("perftest"):
+		var pt = preload("res://scripts/perftest.gd").new(); main.add_child(pt); pt.start(main)
+		while is_instance_valid(pt): await _frames(10)
+		await _frames(20); await _snap("perftest")
 	elif args.has("normals"):
 		var m: ArrayMesh = CarModel.get_model(D.CARS[0]).body
 		var arr := Geo.unweld(m.surface_get_arrays(0)); var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
