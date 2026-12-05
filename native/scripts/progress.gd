@@ -180,6 +180,8 @@ static func weekly_reward() -> Dictionary: return { "cash": 3000, "xp": 600, "it
 ## how much a race moves a challenge on
 static func _step(c: Dictionary, s: Dictionary) -> int:
 	var fin: bool = not s.dnf
+	# a time trial is a race of one: it can't count towards wins, podiums, overtakes or fastest laps
+	if s.mode == "trial" and not c.t in ["races", "clean", "wet", "night"]: return 0
 	match c.t:
 		"races": return 1 if fin else 0
 		"podium": return 1 if fin and s.pos <= 3 else 0
@@ -208,6 +210,11 @@ static func _weekly_item() -> Dictionary:
 # ------------------------------------------------------------------ the race payout
 static func race_xp(s: Dictionary) -> Array:
 	var L := []
+	if s.mode == "trial":
+		# time trials: no positions to win; laps driven and clean laps count
+		L.append(["Time trial run", 40])
+		if s.clean > 0: L.append(["%d clean laps" % s.clean, s.clean * 20])
+		return L
 	if s.dnf:
 		L.append(["Took part", 40]); return L
 	L.append(["Finished P%d" % s.pos, 50 + (s.field - s.pos + 1) * 30])

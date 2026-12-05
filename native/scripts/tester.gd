@@ -95,6 +95,9 @@ func _ready() -> void:
 	elif args.has("handling"): _handling()
 	elif args.has("rigdbg"): await _rigdbg()
 	elif args.has("puffs"): await _puffs()
+	elif args.has("reftimes"): await _reftimes()
+	elif args.has("trialflow"): await _trialflow()
+	elif args.has("trialstart"): await _trialstart()
 	elif args.has("perftest"):
 		var pt = preload("res://scripts/perftest.gd").new(); main.add_child(pt); pt.start(main)
 		while is_instance_valid(pt): await _frames(10)
@@ -762,3 +765,68 @@ func _puffs() -> void:
 			R.fx.dust(P.x + 3 + randf() * 2, P.y + (randf() - 0.5) * 3, 0, 0)
 		await _frames(1)
 	await _snap("puffs")
+
+## reference laps for the time-trial medals: a fast AI driver in each car on each track (dry, day, no upgrades),
+## driving the player's own handling. Prints a REF table for trial.gd.
+func _reftimes() -> void:
+	var cars_ids: Array = D.CARS.map(func(c): return c.id)
+	var only := str(args.get("reftimes", ""))
+	var out := []
+	for t in D.TRACKS:
+		if only != "" and only != "true" and not only.split(",").has(t.id): continue
+		for cid in cars_ids:
+			var g := [{ "name": "You", "isPlayer": true, "carId": cid, "color": "C80ADC", "up": {}, "dmg": null }]
+			main._on_start({ "mode": "trial", "trackId": t.id, "laps": 3, "grid": g, "weather": "clear", "time": "day", "targets": [], "pb": 0.0 })
+			var R: Race = main.race
+			R.ais.append(AIDriver.new(R.player, R.T, 1.0))
+			var steps := 0
+			var t0 := Time.get_ticks_msec()
+			while R.active and not R.player.finished and steps < 60 * 400:
+				R._update(1.0 / 60.0); steps += 1
+			var bl: float = R.run_best
+			out.append('"%s/%s": %.2f' % [t.id, cid, bl])
+			print("REFLAP %s %s %.2f laps=%s" % [t.id, cid, bl, str(R.lap_times)])
+			main._cleanup(); main._back_to_menu()
+			await _frames(2)
+	print("REFTABLE {" + ", ".join(out) + "}")
+
+## time trial end to end: run 1 sets a best lap (AI-driven), run 2 races its ghost; screenshots of the ghost and
+## the gap on the HUD, and of the results screen
+func _trialflow() -> void:
+	Save.S.current = "kestrel"
+	for run in 2:
+		main.ui._trial_go("harbour")
+		await _frames(2)
+		var R: Race = main.race
+		R.ais.append(AIDriver.new(R.player, R.T, 0.95 if run == 0 else 0.9))
+		var steps := 0
+		while R.active and not R.player.finished and steps < 60 * 300:
+			R._update(1.0 / 60.0); steps += 1
+			if run == 1 and R.player.laps == 1 and R.time - R.lap_start > 20.0 and steps % 30 == 0:
+				R._draw(1.0 / 60.0); break
+		if run == 1:
+			R.cx = R.player.x; R.cy = R.player.y; R.cvx = 0; R.cvy = 0; R.svx = 0; R.svy = 0; R.look_x = 0; R.look_y = 0
+			R.lap_start = R.time - (R._gh_k - 8) * Trial.GHOST_DT   # (test only) pull the ghost alongside to look at it
+			for k in 30: R._draw(1.0 / 60.0)   # camera onto the car after the fast-forward
+			await _frames(4)
+			print("TRIALHUD delta=%.2f has=%s ghost_vis=%s pb=%.2f ghost=%s player=(%.1f,%.1f) aabb=%s" % [R.delta, R.has_delta, R.ghost_car.visible, float(R.cfg.get("pb", 0.0)), R.ghost_car.global_position, R.player.x, R.player.y, R.ghost_car.get_aabb()])
+			R.trial = false   # (test only) freeze the ghost next to the car to look at it
+			R.ghost_car.visible = true; R.ghost_car.transform = Transform3D(Basis(Vector3.UP, -R.player.hd), Vector3(R.player.x + 3.0, 0, R.player.y + 3.0))
+			await _frames(3)
+			await _snap("trial_ghost")
+			R.trial = true
+			while R.active and not R.player.finished and steps < 60 * 400:
+				R._update(1.0 / 60.0); steps += 1
+		R.finish_race()
+		await _frames(6)
+		print("TRIALRUN %d best=%.2f pb=%.2f medal=%d money=%d" % [run, R.run_best if is_instance_valid(R) else -1.0, Trial.best("harbour"), Trial.medal("harbour"), Save.S.money])
+		await _snap("trial_results_%d" % run)
+	main.ui.trials(); await _frames(4); await _snap("trial_menu")
+	main.ui.daily_race(); await _frames(4); await _snap("daily_menu")
+	main.ui.title(); await _frames(4); await _snap("title_new")
+
+func _trialstart() -> void:
+	main.ui._trial_go("harbour")
+	await _frames(40)
+	print("CAM ", main.race.camera.global_position, " cur=", main.race.camera.current, " vpcam=", get_viewport().get_camera_3d())
+	await _snap("trial_start")

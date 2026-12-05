@@ -28,6 +28,14 @@ var rumble_t := 0.0; var perf_t := 0.0; var perf_n := 0; var good := 0.0
 var base_amb := 1.0
 var blobs: MultiMeshInstance3D   # every car's contact shadow, one draw
 var last_script_us := 0          # this frame's game logic time (Settings > Performance test)
+## time trial / daily race: alone on track, every lap timed, the best lap recorded as a ghost
+var trial := false
+var ghost_data := PackedFloat32Array()   # the ghost being raced: [x, y, heading, track index] every Trial.GHOST_DT
+var ghost_car: MeshInstance3D
+var run_ghost := PackedFloat32Array()    # this run's best lap so far
+var run_best := 0.0
+var _gh_cur := PackedFloat32Array(); var _gh_next := 0.0; var _gh_k := 0
+var delta := 0.0; var has_delta := false
 
 func _ready() -> void:
 	add_to_group("race")
@@ -45,7 +53,9 @@ func start(c: Dictionary, hud_node) -> void:
 	_build_environment()
 	_build_track()
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
+	trial = cfg.get("mode", "") in ["trial", "daily"]
 	_build_cars()
+	if trial: _setup_ghost()
 	var ids := []
 	for car in cars:
 		if not ids.has(car.spec.id): ids.append(car.spec.id)
@@ -915,6 +925,7 @@ func _update(dt: float) -> void:
 			if pacer != null: pacer.step(h, time, cars)
 			_stats(h)
 			for c in cars: _track(c)
+			if trial: _ghost_sample()
 		Q.add("coll", _t)
 	if steps >= max_steps: acc = 0
 	var _te := Q.t()
@@ -964,7 +975,8 @@ func _update(dt: float) -> void:
 	Q.add("snd", _te)
 	if not done and (P.finished or P.wrecked):
 		done = true; end_timer = 3.0 if P.wrecked else 2.5
-		hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
+		if trial: hud.banner("Wrecked" if P.wrecked else "Run complete · best " + D.fmt_time(run_best if run_best > 0 else null))
+		else: hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
 	if done:
 		end_timer -= dt
 		if end_timer <= 0: finish_race()
@@ -981,8 +993,11 @@ func _track(c: Car) -> void:
 			if P_clean(c): clean_laps += 1
 			_lap_hits = c.hits; _lap_off = 0.0
 			if best == null or lt < best: best = lt
-			if c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
-		if c.is_player: lap_start = time
+			if trial: _trial_lap(lt)
+			elif c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
+		if c.is_player:
+			lap_start = time
+			if trial: _gh_cur = PackedFloat32Array(); _gh_next = 0.0; _gh_k = 0
 		if c.laps >= 1:
 			var lt2: float = time - car_lap_start.get(c, 0.0)
 			if not field_best.has(c) or lt2 < field_best[c]: field_best[c] = lt2
@@ -991,6 +1006,66 @@ func _track(c: Car) -> void:
 	c.idx = ni; c.prog = c.laps * T.N + ni
 	if not c.finished and c.laps >= cfg.laps:
 		c.finished = true; c.finish_time = time
+
+# ---------------- time trial: ghosts ----------------
+func _setup_ghost() -> void:
+	ghost_data = cfg.get("ghost", PackedFloat32Array())
+	# the ghost: your best lap's car, see-through
+	var spec := D.car_by_id(cfg.get("ghost_car", player.spec.id) if cfg.get("ghost_car", "") != "" else player.spec.id)
+	var m: Dictionary = CarModel.get_model(spec)
+	ghost_car = MeshInstance3D.new(); ghost_car.mesh = m.body
+	var gm := StandardMaterial3D.new(); gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS; gm.albedo_color = Color(0.6, 0.88, 1.0, 0.45)
+	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ghost_car.material_override = gm; ghost_car.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ghost_car.visible = false; add_child(ghost_car)
+
+func _ghost_sample() -> void:
+	var P := player
+	if P.laps < 0 or P.finished: return
+	var lt := time - lap_start
+	while lt >= _gh_next:
+		_gh_cur.append(P.x); _gh_cur.append(P.y); _gh_cur.append(P.hd); _gh_cur.append(float(P.idx))
+		_gh_next += Trial.GHOST_DT
+	# live gap to the ghost: your lap time now against the ghost's when it was at this point of the track
+	var n := ghost_data.size() / 4
+	if n > 10:
+		while _gh_k < n - 1 and int(ghost_data[_gh_k * 4 + 3]) < P.idx and absf(ghost_data[_gh_k * 4 + 3] - P.idx) < T.N * 0.5: _gh_k += 1
+		has_delta = _gh_k > 0 and _gh_k < n - 1
+		if has_delta: delta = lt - _gh_k * Trial.GHOST_DT
+
+func _trial_lap(lt: float) -> void:
+	var pb := float(cfg.get("pb", 0.0))
+	var tg: Array = cfg.get("targets", [])
+	var line := "Lap %s" % D.fmt_time(lt)
+	if run_best <= 0.0 or lt < run_best:
+		run_best = lt; run_ghost = _gh_cur
+	if pb <= 0.0 or lt < pb:
+		line += " · new best!"
+		cfg.pb = lt
+		ghost_data = _gh_cur   # race this lap from now on
+		Haptics.pulse(2, 40)
+	else: line += " · +%.2f" % (lt - pb)
+	if not tg.is_empty():
+		var m := Trial.medal_of(lt, tg)
+		if m > 0: line += " · " + Trial.MEDALS[m]
+	hud.toast(line, 0)
+
+func _ghost_show() -> void:
+	if ghost_car == null: return
+	var P := player
+	var n := ghost_data.size() / 4
+	var lt := time - lap_start
+	if n < 2 or P.laps < 0 or P.finished or lt < 0.0:
+		ghost_car.visible = false; return
+	var f := lt / Trial.GHOST_DT; var i := int(f)
+	if i >= n - 1:
+		ghost_car.visible = false; return
+	var a := f - i
+	var gx := lerpf(ghost_data[i * 4], ghost_data[i * 4 + 4], a); var gy := lerpf(ghost_data[i * 4 + 1], ghost_data[i * 4 + 5], a)
+	var gh := ghost_data[i * 4 + 2] + wrapf(ghost_data[i * 4 + 6] - ghost_data[i * 4 + 2], -PI, PI) * a
+	ghost_car.visible = true
+	ghost_car.transform = Transform3D(Basis(Vector3.UP, -gh), Vector3(gx, 0.0, gy))
 
 func order() -> Array:
 	var o := cars.duplicate()
@@ -1099,6 +1174,7 @@ func _prewarm() -> void:
 
 func _draw(dt: float) -> void:
 	_start_lights(); _streaks(dt); _trail()
+	if trial: _ghost_show()
 	if _warm > 0: _prewarm()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
@@ -1236,6 +1312,7 @@ func finish_race() -> void:
 	out.stats = { "grid": grid_pos, "pos": out.playerPos, "dnf": out.dnf, "overtakes": overtakes, "clean": clean_laps,
 		"laps": maxi(0, P.laps), "fastest": fastest, "track": T.def.id, "weather": cfg.get("weather", "clear"), "time": cfg.get("time", "day"),
 		"mode": cfg.get("mode", "quick"), "field": cars.size(), "dmg": (dsum.body + dsum.wheel + dsum.mech) / 3.0, "hits": P.hits }
+	if trial: out.run_best = run_best; out.ghost = run_ghost
 	active = false; Sound.stop_all()
 	finished.emit(out)
 

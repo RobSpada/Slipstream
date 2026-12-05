@@ -203,7 +203,13 @@ func title() -> void:
 	var logo := hbox(0); logo.alignment = BoxContainer.ALIGNMENT_CENTER
 	logo.add_child(lbl("SLIP", 72, MAG, fi)); logo.add_child(lbl("STREAM", 72, INK, fi)); col.add_child(logo)
 	col.add_child(level_bar())
-	col.add_child(big("Career", career, true)); col.add_child(big("Quick race", quick))
+	col.add_child(big("Career", career, true))
+	var qr := hbox(10); col.add_child(qr)
+	for e in [["Quick race", quick], ["Time trial", trials]]:
+		var b0 := big(e[0], e[1]); b0.size_flags_horizontal = Control.SIZE_EXPAND_FILL; qr.add_child(b0)
+	var dst := Trial.daily_state()
+	var dbt := big("Daily race" + ("  ✓" if dst.paid else ""), daily_race); dbt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; qr.add_child(dbt)
+	if not dst.paid: dbt.add_theme_color_override("font_color", MAG)
 	var gr := hbox(10); col.add_child(gr)
 	var gb := big("Garage", garage); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(gb)
 	Progress.refresh()
@@ -611,8 +617,95 @@ func results(out: Dictionary, info: Dictionary) -> void:
 			else: career(), true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
 		var gb := big("Garage", garage); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(gb)
 	else:
-		var nb := big("Race again", quick, true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
+		var nb := big("Race again", main_ref.retry, true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
+		var cb2 := big("Change race", quick); cb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(cb2)
 		var mb := big("Menu", title); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(mb)
+
+# ---------------- time trials and the daily race ----------------
+var tsel := "harbour"
+
+func _you() -> Dictionary:
+	var c: Dictionary = Save.S.cars[Save.S.current]
+	return { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(c) }
+
+func _medal_lbl(m: int, sz := 15) -> Label:
+	return lbl(Trial.MEDALS[m] if m > 0 else "No medal", sz, Color.html(Trial.MEDAL_COL[m]) if m > 0 else MUTED, fb)
+
+func trials() -> void:
+	screen = "trials"; layout("Time trial", "title")
+	body.add_child(lbl("Three laps alone, timed from the line. Race the ghost of your best lap and earn bronze, silver and gold on every track.", 15, MUTED, null, true))
+	h4("Track")
+	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+	for t in D.TRACKS:
+		var m := Trial.medal(t.id)
+		var b := btn(t.name + ("  " + ["", "●", "●●", "●●●"][m] if m > 0 else ""), func(): tsel = t.id; trials(), "primary" if t.id == tsel else "", false, 15)
+		if m > 0 and t.id != tsel: b.add_theme_color_override("font_color", Color.html(Trial.MEDAL_COL[m]))
+		f.add_child(b)
+	var tg := Trial.targets(tsel, Save.S.current)
+	var pb := Trial.best(tsel); var m := Trial.medal(tsel)
+	h4("%s in your %s" % [D.track_by_id(tsel).name, D.car_by_id(Save.S.current).name])
+	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 22); body.add_child(g)
+	for k in [3, 2, 1]:
+		g.add_child(lbl(Trial.MEDALS[k], 15, Color.html(Trial.MEDAL_COL[k]), fb))
+		g.add_child(lbl(D.fmt_time(tg[k - 1]), 15, INK))
+		g.add_child(lbl(("+" + D.money(Trial.MEDAL_CASH[k])) if m < k else "won", 14, MUTED))
+	var pr := hbox(12); body.add_child(pr)
+	pr.add_child(lbl("Your best  " + (D.fmt_time(pb) if pb > 0 else "—"), 16, INK, fb)); pr.add_child(_medal_lbl(m))
+	body.add_child(pin(big("Start", func():
+		var tid := tsel
+		main_ref.again = func(): _trial_go(tid)
+		_trial_go(tid), true)))
+
+func _trial_go(tid: String) -> void:
+	var rec := Trial.rec(tid)
+	start_race.emit({ "mode": "trial", "trackId": tid, "laps": 3, "grid": [_you()], "weather": "clear", "time": "day",
+		"targets": Trial.targets(tid, Save.S.current), "pb": Trial.best(tid), "ghost": rec.get("ghost", PackedFloat32Array()), "ghost_car": rec.get("car", "") })
+
+func daily_race() -> void:
+	screen = "daily"; layout("Daily race", "title")
+	var d := Trial.daily(); var st := Trial.daily_state()
+	var tg := Trial.targets(d.track, Save.S.current, d.weather, d.time)
+	body.add_child(lbl("A new challenge every day, the same for every driver.", 15, MUTED, null, true))
+	body.add_child(lbl("%s · %s · %s" % [d.name, D.TOD[d.time].name, D.WX[d.weather].name], 24, INK, fi))
+	body.add_child(lbl("Set a lap under %s for %s and %d XP. Three laps per run, as many runs as you like." % [D.fmt_time(tg[1]), D.money(d.cash), d.xp], 17, INK, fb, true))
+	var r := hbox(14); body.add_child(r)
+	r.add_child(lbl("Today's best  " + (D.fmt_time(st.best) if st.best > 0 else "—"), 16, INK))
+	r.add_child(lbl("Reward collected" if st.paid else "Not beaten yet", 15, Color("16a36a") if st.paid else MUTED, fb))
+	body.add_child(lbl("Your %s, fresh. Come back tomorrow for a new track." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
+	body.add_child(pin(big("Race", func():
+		main_ref.again = _daily_go
+		_daily_go(), true)))
+
+func _daily_go() -> void:
+	var d := Trial.daily(); var rec := Trial.rec("daily:" + d.key)
+	start_race.emit({ "mode": "daily", "trackId": d.track, "laps": 3, "grid": [_you()], "weather": d.weather, "time": d.time, "daily": d,
+		"targets": Trial.targets(d.track, Save.S.current, d.weather, d.time), "pb": float(rec.get("best", 0.0)), "ghost": rec.get("ghost", PackedFloat32Array()), "ghost_car": rec.get("car", "") })
+
+func trial_results(out: Dictionary, info: Dictionary) -> void:
+	screen = "title"; layout("Daily race" if info.mode == "daily" else "Time trial", "")
+	var r: Dictionary = info.rec; var lap: float = info.lap; var tg: Array = info.targets
+	var head := hbox(16); body.add_child(head)
+	head.add_child(lbl(D.fmt_time(lap) if lap > 0 else "No lap", 48, MAG, fi))
+	var hv := VBoxContainer.new(); head.add_child(hv)
+	if lap > 0:
+		if r.pb: hv.add_child(lbl("New personal best!" + (" (%.2f faster)" % (r.pb_before - lap) if r.pb_before > 0 else ""), 17, Color("16a36a"), fb))
+		elif r.pb_before > 0: hv.add_child(lbl("Best %s (+%.2f)" % [D.fmt_time(r.pb_before), lap - r.pb_before], 16, MUTED))
+		var got := Trial.medal_of(lap, tg)
+		hv.add_child(_medal_lbl(got, 18))
+	if info.mode == "daily":
+		var d: Dictionary = info.daily
+		if info.daily_paid: body.add_child(lbl("Daily race beaten: +%s and %d XP" % [D.money(d.cash), d.xp], 17, INK, fb))
+		elif Trial.daily_state().paid: body.add_child(lbl("Today's reward is already collected. New track tomorrow.", 15, MUTED, null, true))
+		else: body.add_child(lbl("Target %s: %s to go." % [D.fmt_time(tg[1]), ("%.2fs" % (lap - tg[1])) if lap > 0 else "set a lap"], 16, INK, null, true))
+	else:
+		var g := GridContainer.new(); g.columns = 2; g.add_theme_constant_override("h_separation", 22); body.add_child(g)
+		for k in [3, 2, 1]:
+			g.add_child(lbl(Trial.MEDALS[k], 15, Color.html(Trial.MEDAL_COL[k]), fb)); g.add_child(lbl(D.fmt_time(tg[k - 1]), 15, INK))
+		if r.cash > 0: body.add_child(lbl("New medal: +" + D.money(r.cash), 17, INK, fb))
+	if out.has("rep"): rewards_block(out.rep, 0)
+	var act := hbox(10); body.add_child(pin(act))
+	var nb := big("Try again", main_ref.retry, true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
+	var tb := big("Tracks" if info.mode == "trial" else "Menu", trials if info.mode == "trial" else title); tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(tb)
 
 func chips(opts: Array, cur, cb: Callable) -> void:
 	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
@@ -642,6 +735,9 @@ func quick() -> void:
 		q.wx = v; quick())
 	body.add_child(lbl("You drive your %s in fresh condition. 8 AI rivals. Damage doesn't carry over." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
 	body.add_child(pin(big("Race", func():
+		main_ref.again = _quick_go; _quick_go(), true)))
+
+func _quick_go() -> void:
 		var t: Dictionary = D.TIERS[q.lvl]; var c: Dictionary = Save.S.cars[Save.S.current]
 		var up := { "engine": t.aiUp, "tyres": t.aiUp, "brakes": t.aiUp, "aero": t.aiUp, "chassis": t.aiUp }
 		var names := D.DRIVERS.duplicate(); names.shuffle(); var cols := D.AI_COLORS.duplicate(); cols.shuffle()
@@ -649,4 +745,4 @@ func quick() -> void:
 		for k in 8: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
 		grid.insert(4, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]) })
 		start_race.emit({ "mode": "quick", "trackId": q.track, "laps": q.laps, "grid": grid,
-			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm }), true)))
+			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm })

@@ -37,6 +37,16 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		if race and race.active: _pause()
 
+## builds a fresh copy of the last race's setup, for "Race again" / "Try again" / Restart (set by the screen that
+## started it)
+var again: Callable
+
+func retry() -> void:
+	get_tree().paused = false; Sound.stop_all()
+	if race: _cleanup()
+	if again.is_valid(): again.call()
+	else: _back_to_menu(); ui.title()
+
 func _on_start(cfg: Dictionary) -> void:
 	showroom.visible = false; showroom.process_mode = Node.PROCESS_MODE_DISABLED; ui_layer.visible = false
 	hud_layer = CanvasLayer.new(); add_child(hud_layer)
@@ -47,6 +57,7 @@ func _on_start(cfg: Dictionary) -> void:
 		get_tree().paused = false; race.resume())
 	hud.retire_pressed.connect(func():
 		get_tree().paused = false; race.paused = false; hud.pause_menu(false); race.retire())
+	hud.restart_pressed.connect(retry)
 	hud.quit_pressed.connect(func():
 		get_tree().paused = false; Sound.stop_all(); _cleanup(); _back_to_menu(); ui.quick())
 	race.start(cfg, hud)
@@ -59,6 +70,8 @@ func _pause() -> void:
 
 func _end(cfg: Dictionary, out: Dictionary) -> void:
 	_cleanup(); _back_to_menu()
+	if cfg.mode in ["trial", "daily"]:
+		_end_trial(cfg, out); return
 	var cash := 0
 	if cfg.mode != "career" and not out.dnf:
 		# quick races pay too (a third of career prize money)
@@ -66,6 +79,28 @@ func _end(cfg: Dictionary, out: Dictionary) -> void:
 	if out.has("stats"): out.rep = Progress.award(out.stats)
 	if cfg.mode == "career": ui.after_champ(out)
 	else: ui.results(out, { "mode": "quick", "cash": cash })
+
+## time trial / daily race: keep the best lap and its ghost, pay new medals or today's daily reward
+func _end_trial(cfg: Dictionary, out: Dictionary) -> void:
+	var daily: bool = cfg.mode == "daily"
+	var tg: Array = cfg.targets; var lap: float = out.get("run_best", 0.0)
+	var key: String = ("daily:" + cfg.daily.key) if daily else cfg.trackId
+	var r := Trial.record(key, Save.S.current, lap, out.get("ghost", PackedFloat32Array()), tg, not daily)
+	Save.S.money += r.cash
+	var info := { "mode": cfg.mode, "track": cfg.trackId, "targets": tg, "rec": r, "lap": lap, "daily": cfg.get("daily", {}), "cash": r.cash, "daily_paid": false }
+	if daily:
+		var st := Trial.daily_state()
+		if lap > 0.0 and (st.best <= 0.0 or lap < st.best): st.best = lap
+		if not st.paid and lap > 0.0 and lap <= tg[1]:
+			st.paid = true; info.daily_paid = true
+			Save.S.money += int(cfg.daily.cash); info.cash += int(cfg.daily.cash)
+		Save.S.daily_trial = st
+	if out.has("stats"):
+		out.stats.mode = "trial"
+		out.rep = Progress.award(out.stats)
+		if info.daily_paid: Progress.add_xp(int(cfg.daily.xp), out.rep); out.rep.xp += int(cfg.daily.xp)
+	Save.save()
+	ui.trial_results(out, info)
 
 func _cleanup() -> void:
 	if race:

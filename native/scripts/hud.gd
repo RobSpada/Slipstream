@@ -6,6 +6,7 @@ signal pause_pressed
 signal resume_pressed
 signal retire_pressed
 signal quit_pressed
+signal restart_pressed
 
 const MAG := Color("C80ADC")
 const INK := Color("15171b")
@@ -274,16 +275,27 @@ func _draw_hud() -> void:
 	var s := _sz(); var u := s.y / 390.0; var P = race.player
 	# --- top-left: position + lap/time chips ---
 	var x0 := 10 * u; var y0 := 10 * u
-	var pos_s := "P%d" % info.pos
+	var pos_s := ("DAILY" if race.cfg.mode == "daily" else "TRIAL") if race.trial else "P%d" % info.pos
 	var pw: float = font_i.get_string_size(pos_s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * u)).x
 	var pc := Rect2(x0, y0, pw + 36 * u, 34 * u)
 	_panel(pc, MAG, 10 * u)
 	_text(pc.position + Vector2(9 * u, 25 * u), pos_s, int(22 * u), Color.WHITE, font_i)
-	_text(pc.position + Vector2(11 * u + pw, 25 * u), "/%d" % info.n, int(11 * u), Color(1, 1, 1, 0.8), font_i)
+	if not race.trial: _text(pc.position + Vector2(11 * u + pw, 25 * u), "/%d" % info.n, int(11 * u), Color(1, 1, 1, 0.8), font_i)
 	var lc := Rect2(pc.end.x + 6 * u, y0, 84 * u, 34 * u)
 	_panel(lc, GLASS, 10 * u)
 	_text(lc.position + Vector2(9 * u, 13 * u), "LAP %d/%d" % [info.lap, info.laps], int(9 * u), MUTE)
-	_text(lc.position + Vector2(9 * u, 28 * u), D.fmt_time(info.time), int(13 * u), Color.WHITE)
+	var lap_now: float = maxf(0.0, race.time - race.lap_start) if race.trial and race.player.laps >= 0 else info.time
+	_text(lc.position + Vector2(9 * u, 28 * u), D.fmt_time(lap_now), int(13 * u), Color.WHITE)
+	if race.trial:
+		# your best, and the live gap to the ghost (green = ahead of it)
+		var pb: float = float(race.cfg.get("pb", 0.0))
+		var bc := Rect2(lc.end.x + 6 * u, y0, 96 * u, 34 * u)
+		_panel(bc, GLASS, 10 * u)
+		_text(bc.position + Vector2(9 * u, 13 * u), "BEST " + (D.fmt_time(pb) if pb > 0.0 else "—"), int(9 * u), MUTE)
+		if race.has_delta and race.player.laps >= 0:
+			var dl: float = race.delta
+			_text(bc.position + Vector2(9 * u, 28 * u), ("−" if dl < 0 else "+") + "%.2f" % absf(dl), int(13 * u), Color("4ade80") if dl < 0 else Color("ff6b6b"))
+		elif race.player.laps < 0: _text(bc.position + Vector2(9 * u, 28 * u), "flying lap", int(11 * u), MUTE)
 	# --- damage glyph (only the parts that are hurt light up) ---
 	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
 	var dg := Rect2(x0, y0 + 40 * u, 30 * u, 44 * u)
@@ -422,12 +434,13 @@ func pause_menu(on: bool) -> void:
 func _draw_menu() -> void:
 	var s := _sz(); var u := s.y / 390.0
 	_fill(Rect2(Vector2.ZERO, s), Color(0.04, 0.04, 0.06, 0.6))
-	var card := Rect2(s.x / 2 - 130 * u, s.y / 2 - 100 * u, 260 * u, 200 * u)
+	var nb := 2 if race.cfg.mode == "career" else 3
+	var card := Rect2(s.x / 2 - 130 * u, s.y / 2 - (100 + (nb - 2) * 29) * u, 260 * u, (200 + (nb - 2) * 58) * u)
 	_panel(card, Color(1, 1, 1, 0.97), 18 * u)
 	_text(card.position + Vector2(0, 38 * u), "Paused", int(24 * u), INK, font_i, HORIZONTAL_ALIGNMENT_CENTER, card.size.x)
 	var career: bool = race.cfg.mode == "career"
-	_text(card.position + Vector2(0, 58 * u), "Retiring counts as a DNF and keeps the damage." if career else "Quick race — nothing carries over.", int(10 * u), Color(0.4, 0.42, 0.46), null, HORIZONTAL_ALIGNMENT_CENTER, card.size.x)
-	menu_btns = [["Resume", "resume"], ["Retire", "retire"] if career else ["Quit race", "quit"]]
+	_text(card.position + Vector2(0, 58 * u), "Retiring counts as a DNF and keeps the damage." if career else ("Time trial: your best lap is kept." if race.trial else "Quick race — nothing carries over."), int(10 * u), Color(0.4, 0.42, 0.46), null, HORIZONTAL_ALIGNMENT_CENTER, card.size.x)
+	menu_btns = [["Resume", "resume"], ["Retire", "retire"]] if career else [["Resume", "resume"], ["Restart", "restart"], ["Quit", "quit"]]
 	for k in menu_btns.size():
 		var br := Rect2(card.position.x + 24 * u, card.position.y + (74 + k * 58) * u, card.size.x - 48 * u, 48 * u)
 		menu_btns[k].append(br)
@@ -443,3 +456,4 @@ func _menu_input(ev: InputEvent) -> void:
 					"resume": resume_pressed.emit()
 					"retire": retire_pressed.emit()
 					"quit": quit_pressed.emit()
+					"restart": restart_pressed.emit()
