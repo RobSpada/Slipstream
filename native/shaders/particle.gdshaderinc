@@ -11,6 +11,9 @@ uniform float a0 = 1.0;           // base alpha
 uniform float fade_in = 12.0;
 uniform bool stick = false;       // stop on the ground (glass, sparks)
 uniform bool cartoon = false;     // solid cartoon puffs (smoke, dust) instead of soft mist (rain spray)
+// the cartoon puff, drawn once into a texture (r = shade, g = highlight, a = body): one texture read a pixel
+// instead of working out the bumpy outline, ink rim and highlight per pixel (puffs cover a lot of screen)
+uniform sampler2D puff : filter_linear_mipmap;
 varying vec4 v_col;
 varying float v_t;
 
@@ -35,7 +38,13 @@ void vertex() {
 		vec3 wp = p0 + disp;
 		wp.y = max(wp.y, 0.04);
 		float size = sz * s0 * (1.0 + grow * t);
-		wp += (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * size;
+		vec2 cxy = VERTEX.xy;
+		if (cartoon) {
+			// each puff turned its own way so the bumps differ; it shrinks away at the end of its life
+			float an = fract(sin(dot(p0.xz, vec2(12.9898, 78.233)) + INSTANCE_CUSTOM.w * 3.1) * 43758.5) * 6.2832;
+			cxy = mat2(vec2(cos(an), sin(an)), vec2(-sin(an), cos(an))) * cxy * (1.0 - 0.45 * t * t);
+		}
+		wp += (INV_VIEW_MATRIX[0].xyz * cxy.x + INV_VIEW_MATRIX[1].xyz * cxy.y) * size;
 		POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wp, 1.0);
 		float al = a0 * pow(1.0 - t, 1.3) * min(1.0, t * fade_in);
 		v_col = vec4(COLOR.rgb, al); v_t = t;
@@ -52,20 +61,9 @@ void fragment() {
 		ALBEDO = v_col.rgb;
 		ALPHA = m * v_col.a;
 	} else {
-	// cartoon puff: a solid bumpy cloud blob with an ink rim and a highlight, that shrinks away instead of
-	// turning into soft fog
-	vec2 q = UV * 2.0 - 1.0;
-	float r = length(q);
-	float ang = atan(q.y, q.x);
-	float edge = (0.78 + 0.07 * sin(ang * 5.0 + v_col.r * 9.0) + 0.04 * sin(ang * 9.0 + 1.7)) * (1.0 - 0.45 * v_t * v_t);
-	float body = 1.0 - smoothstep(edge - 0.05, edge, r);
-	if (body < 0.02) discard;
-	float rim = smoothstep(edge - 0.16, edge - 0.1, r);
-	float hi = 1.0 - smoothstep(0.18, 0.24, length(q - vec2(-0.28, -0.3)));
-	vec3 c = v_col.rgb * mix(1.0, 0.72, rim);
-	c = mix(c, vec3(1.0), hi * 0.35 * (1.0 - rim));
-	ALBEDO = c;
-	ALPHA = body * clamp(v_col.a * 1.8, 0.0, 0.9);
+	vec4 pf = texture(puff, UV);
+	ALBEDO = mix(v_col.rgb * pf.r, vec3(1.0), pf.g);
+	ALPHA = pf.a * clamp(v_col.a * 1.8, 0.0, 0.9);
 	}
 #endif
 }

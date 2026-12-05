@@ -24,6 +24,7 @@ var shake := 0.0
 var flash_t := 99.0; var next_bolt := 10.0
 var rain_mat: ShaderMaterial; var ripple_mat: ShaderMaterial
 var spray_col := Color.WHITE
+var thin := 1.0   # share of smoke/dust/spray actually emitted (slower phones shed some, see Race._govern)
 var track: Track
 
 func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
@@ -32,8 +33,9 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	sparks = _psys(500, add_sh, dot, { "gravity": 14.0, "s0": 0.16, "grow": 0.0, "a0": 1.0, "fade_in": 40.0, "stick": true })
 	flames = _psys(240, add_sh, dot, { "gravity": -2.0, "drag": 3.0, "s0": 0.32, "grow": 0.6, "a0": 1.0, "fade_in": 30.0 })
 	glass = _psys(400, add_sh, dot, { "gravity": 14.0, "s0": 0.07, "grow": 0.0, "a0": 0.9, "fade_in": 40.0, "stick": true })
-	smoke = _psys(500, mix_sh, dot, { "gravity": -0.6, "drag": 1.6, "s0": 1.0, "grow": 1.7, "a0": 0.45, "cartoon": true })
-	spray = _psys(700, mix_sh, dot, { "gravity": -0.3, "drag": 2.0, "s0": 0.8, "grow": 4.0, "a0": 0.24 }) if conditions.wet else null
+	smoke = _psys(500, mix_sh, dot, { "gravity": -0.6, "drag": 1.6, "s0": 1.0, "grow": 1.7, "a0": 0.45, "cartoon": true, "puff": _puff_tex() })
+	# rain spray is big soft quads stacked on top of each other: on phones half as many, each a bit denser
+	spray = _psys(700, mix_sh, dot, { "gravity": -0.3, "drag": 2.0, "s0": 0.8, "grow": 4.0, "a0": 0.36 if Q.low else 0.24 }) if conditions.wet else null
 	spray_col = (conditions.fog_col as Color) * (1.6 if conditions.night else 1.12)
 	# skid marks
 	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
@@ -45,6 +47,24 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	var smi := MultiMeshInstance3D.new(); smi.multimesh = skids; smi.material_override = sm; smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	smi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5)); add_child(smi)
 	if conditions.wet: _make_rain(conditions)
+
+## the cartoon puff (bumpy outline, ink rim, highlight), drawn once
+static var _puff: ImageTexture
+static func _puff_tex() -> ImageTexture:
+	if _puff: return _puff
+	var n := 128; var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var q := Vector2((x + 0.5) / n * 2.0 - 1.0, (y + 0.5) / n * 2.0 - 1.0)
+			var r := q.length(); var ang := atan2(q.y, q.x)
+			var edge := 0.78 + 0.07 * sin(ang * 5.0 + 3.0) + 0.04 * sin(ang * 9.0 + 1.7)
+			var aa := 1.5 / n * 2.0
+			var body := 1.0 - smoothstep(edge - aa, edge, r)
+			var rim := smoothstep(edge - 0.16, edge - 0.1, r)
+			var hi := 1.0 - smoothstep(0.18, 0.24, (q - Vector2(-0.28, -0.3)).length())
+			img.set_pixel(x, y, Color(lerpf(1.0, 0.72, rim), hi * 0.35 * (1.0 - rim), 0.0, body))
+	img.generate_mipmaps(); _puff = ImageTexture.create_from_image(img)
+	return _puff
 
 func _psys(n: int, sh: Shader, tex: Texture2D, params: Dictionary) -> PSys:
 	var s := PSys.new(); s.n = n
@@ -98,15 +118,17 @@ func shards(car: Car, lx: float, ly: float, n: int) -> void:
 		glass.emit(Vector3(x + (randf() - 0.5) * 0.8, 0.7 + randf() * 0.5, y + (randf() - 0.5) * 0.8), Vector3(car.vx * 0.8 + (randf() - 0.5) * 6, 1 + randf() * 3, car.vy * 0.8 + (randf() - 0.5) * 6), 5 + randf() * 5, Color(0.8 * b, 0.9 * b, 1.0 * b), 1.0, now)
 
 func puff(x: float, y: float, h: float, dark: bool, cvx: float, cvy: float) -> void:
+	if thin < 1.0 and randf() > thin: return
 	var g := (0.12 + randf() * 0.08) if dark else (0.72 + randf() * 0.15)
 	smoke.emit(Vector3(x + (randf() - 0.5) * 0.6, h, y + (randf() - 0.5) * 0.6), Vector3(cvx * 0.3 + (randf() - 0.5), 1.2 + randf(), cvy * 0.3 + (randf() - 0.5)), 1.3 + randf() * 0.9, Color(g, g, g * 1.02), 1.3 if dark else 1.0, now)
 
 func dust(x: float, y: float, cvx: float, cvy: float) -> void:
+	if thin < 1.0 and randf() > thin: return
 	var g := 0.5 + randf() * 0.12
 	smoke.emit(Vector3(x + (randf() - 0.5) * 0.5, 0.4, y + (randf() - 0.5) * 0.5), Vector3(cvx * 0.25 + (randf() - 0.5) * 2, 0.6 + randf(), cvy * 0.25 + (randf() - 0.5) * 2), 0.9 + randf() * 0.7, Color(g * 0.62, g * 0.5, g * 0.34), 0.9, now)
 
 func spray_at(x: float, y: float, cvx: float, cvy: float, big: bool) -> void:
-	if spray == null: return
+	if spray == null or (thin < 1.0 and randf() > thin): return
 	var red := 0.35 if (W.night and randf() < 0.35) else 0.0
 	spray.emit(Vector3(x - cvx * 0.04 + (randf() - 0.5) * 0.5, 0.25 + randf() * 0.2, y - cvy * 0.04 + (randf() - 0.5) * 0.5), Vector3(cvx * 0.55 + (randf() - 0.5) * 2.4, 0.6 + randf() * 1.3, cvy * 0.55 + (randf() - 0.5) * 2.4),
 		0.6 + randf() * 0.6, Color(minf(1.5, spray_col.r + red), spray_col.g * (1 - red), spray_col.b * (1 - red)), 1.75 if big else 1.0, now)

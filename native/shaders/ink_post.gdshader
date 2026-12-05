@@ -20,6 +20,7 @@ uniform float crease_near = 45.0;
 uniform float crease_far = 80.0;
 // phones: reuse the 4 silhouette taps for the crease test too (5 depth reads a pixel instead of 9)
 uniform bool fast = false;
+uniform bool creases = true;       // fine crease lines (off on phones that are struggling: silhouettes stay)
 // drifting cloud shadows, folded into this pass (no extra full-screen layer): ground position from depth
 uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cloud_k = 0.0;
@@ -82,12 +83,15 @@ void fragment() {
 		r1 = lin(uv + vec2(px.x, 0.0), RZ, RW); l1 = lin(uv - vec2(px.x, 0.0), RZ, RW);
 		u1 = lin(uv + vec2(0.0, px.y), RZ, RW); d1 = lin(uv - vec2(0.0, px.y), RZ, RW);
 	}
+	float cr = 0.0;
+	if (creases) {
 	float ic = 1.0 / c;
 	float sx = abs(1.0 / r1 + 1.0 / l1 - 2.0 * ic), gx = abs(1.0 / r1 - 1.0 / l1) * 0.5;
 	float sy = abs(1.0 / u1 + 1.0 / d1 - 2.0 * ic), gy = abs(1.0 / u1 - 1.0 / d1) * 0.5;
 	float floor_ = ic * 0.0025;
 	float bend = max(sx / (gx + floor_), sy / (gy + floor_));
-	float cr = smoothstep(crease, crease * 2.0, bend);
+	cr = smoothstep(crease, crease * 2.0, bend);
+	}
 	float fade = 1.0 - smoothstep(fade_near, fade_far, c);
 	// fine lines go first with distance (busy far-away detail stays clean), bold silhouettes last longer
 	float cfade = 1.0 - smoothstep(crease_near, crease_far, c);

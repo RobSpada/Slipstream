@@ -60,6 +60,10 @@ func start(c: Dictionary, hud_node) -> void:
 	grid_pos = order().find(player) + 1; _last_pos = grid_pos
 	cx = player.x; cy = player.y
 	_test_flags()
+	get_viewport().scaling_3d_scale = Q.res_hi
+	govern = Q.argv.is_empty() or Q.flag("govern")
+	if Q.low and govern: _set_quality(int(Save.S.opt.get("qauto", 0)))
+	_warm_world()
 	active = true
 
 ## benchmark switches (tester only): turn whole systems off to see what each costs
@@ -173,6 +177,12 @@ static func toon(m: BaseMaterial3D) -> BaseMaterial3D:
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON; m.specular_mode = BaseMaterial3D.SPECULAR_TOON if m.roughness < 0.75 else BaseMaterial3D.SPECULAR_DISABLED
 	return m
 
+## phones: the big flat surfaces (the ground, the dry track) are lit per vertex instead of per pixel. They're
+## flat, so the sun lands on them exactly the same either way, and they fill most of the screen (~3 million
+## pixels at full resolution) - the lighting maths then runs a handful of times instead of millions.
+static func flat_lit(m: BaseMaterial3D) -> void:
+	if Q.low and not Q.flag("pixlit"): m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+
 func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = rough
 	if t: m.albedo_texture = t
@@ -231,7 +241,7 @@ func _build_track() -> void:
 	if W.night: gc = gc * 0.55
 	if W.tod == "dusk": gc = gc.lerp(Color.html("8a7a50"), 0.2)
 	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(gw, gh); ground.mesh = pm
-	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm)
+	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm); flat_lit(gm)
 	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
 	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
 	cloud_k = 0.0 if (W.night or Q.perf) else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
@@ -239,6 +249,7 @@ func _build_track() -> void:
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
 	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
+	if not W.wet: flat_lit(road)
 	if W.wet:
 		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
 		road.albedo_color = Color(0.55, 0.55, 0.57)
@@ -794,6 +805,7 @@ var ai_tick := 0
 
 func _process(dt: float) -> void:
 	if not active: return
+	_govern(dt)
 	dt = _even_dt(minf(dt, 0.05))
 	var t0 := Q.t(); var ts := t0
 	if not paused: _update(dt)
@@ -823,6 +835,40 @@ func _even_dt(raw: float) -> float:
 	_drift -= pay
 	if absf(_drift) > _iv: q += _drift; _drift = 0.0
 	return q + pay
+
+## Keeping the frame rate on slower phones. If frames keep missing the display's refresh, the race sheds the
+## least visible extras first, one step at a time, and never goes back up mid-race (no flicker between looks):
+##   1: cloud shadows and the fine crease lines off (the bold outlines stay)
+##   2: half the smoke, dust and spray
+##   3: no outline pass
+##   4: 3D drawn at 85%, 5: 70% (last resort - only a phone that can't keep up otherwise gets here)
+## The level reached is remembered for the next race on this phone (Settings > Graphics resets it).
+var govern := true   # off for tests and Settings > Performance test (they measure the full look)
+var qlvl := 0; var _gw_t := 0.0; var _gw_n := 0; var _gw_slow := 0; var _gw_sum := 0.0; var _gw_hold := 4.0
+func _govern(raw: float) -> void:
+	if not Q.low or paused or not govern: return
+	_gw_hold -= raw
+	if _gw_hold > 0: return   # the first seconds (and right after a step) settle in first
+	_gw_n += 1; _gw_sum += raw
+	if raw > 0.0205: _gw_slow += 1
+	_gw_t += raw
+	if _gw_t < 2.5: return
+	var bad := _gw_slow > _gw_n * 0.2 or _gw_sum / _gw_n > 0.0185
+	_gw_t = 0.0; _gw_n = 0; _gw_slow = 0; _gw_sum = 0.0
+	if bad and qlvl < 5:
+		_set_quality(qlvl + 1); _gw_hold = 2.0
+		Save.S.opt.qauto = qlvl
+
+func _set_quality(l: int) -> void:
+	qlvl = l
+	if l > 0: print("QUALITY level ", l)
+	var ink := camera.get_node_or_null("Ink")
+	if ink:
+		var m: ShaderMaterial = (ink as MeshInstance3D).material_override
+		if l >= 1: m.set_shader_parameter("cloud_k", 0.0); m.set_shader_parameter("creases", false)
+		ink.visible = l < 3
+	fx.thin = 0.5 if l >= 2 else 1.0
+	if l >= 4: get_viewport().scaling_3d_scale = Q.res_hi * (0.85 if l == 4 else 0.7)
 
 # (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,
 # and the picture pumps between sharp and soft. The 3D resolution is fixed for the whole race.)
@@ -879,7 +925,7 @@ func _update(dt: float) -> void:
 		if W.wet and c.speed > 6:
 			for i in 4:
 				if c.dmg.wheels[i].off: continue
-				var Wh: Dictionary = c.wheels[i]; var nE: float = dt * c.speed * (0.35 if i < 2 else 1.1)
+				var Wh: Dictionary = c.wheels[i]; var nE: float = dt * c.speed * (0.35 if i < 2 else 1.1) * (0.5 if Q.low else 1.0)
 				for k in int(nE + randf()): fx.spray_at(Wh.wx, Wh.wy, c.vx, c.vy, i >= 2 and c.speed > 22 and randf() < 0.3)
 		for i in 4:
 			var Wh: Dictionary = c.wheels[i]; var Dw: Dictionary = c.dmg.wheels[i]
@@ -1009,6 +1055,22 @@ func _streaks(dt: float) -> void:
 		if m.position.x < -player.L2 - 3.0:
 			m.position.x = player.L2 + randf_range(0.5, 3.0); m.position.y = randf_range(0.25, 1.2)
 			m.position.z = float(m.get_meta("sd")) * (player.W2 + randf_range(0.2, 0.8))
+
+## Every building, tree, sign and stand type gets its shaders compiled the first time it's drawn - in the
+## browser that's a stall, and it used to happen as each one first scrolled into view on the opening lap.
+## A small hidden view looks down on the whole circuit for the first couple of frames, so everything is
+## drawn (and compiled) once while the grid is still waiting for the lights.
+func _warm_world() -> void:
+	var b := T.bounds
+	var sv := SubViewport.new(); sv.size = Vector2i(96, 64); sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	sv.msaa_3d = get_viewport().msaa_3d
+	var cam := Camera3D.new(); cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(b.size.x, b.size.y) + 120.0; cam.far = 2000.0
+	cam.position = Vector3(b.get_center().x, 400.0, b.get_center().y + 1.0)
+	sv.add_child(cam); add_child(sv)
+	cam.look_at(Vector3(b.get_center().x, 0, b.get_center().y), Vector3.UP); cam.current = true
+	for k in 3: await get_tree().process_frame
+	sv.queue_free()
 
 ## Shaders compile the first time something using them is drawn, and in the browser that stalls the frame for a
 ## moment. Everything that only shows up mid-race (the slipstream wake and wind streaks, a broken lamp's own

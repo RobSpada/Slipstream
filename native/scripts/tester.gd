@@ -94,6 +94,7 @@ func _ready() -> void:
 	elif args.has("meshstat"): _meshstat()
 	elif args.has("handling"): _handling()
 	elif args.has("rigdbg"): await _rigdbg()
+	elif args.has("puffs"): await _puffs()
 	elif args.has("perftest"):
 		var pt = preload("res://scripts/perftest.gd").new(); main.add_child(pt); pt.start(main)
 		while is_instance_valid(pt): await _frames(10)
@@ -748,3 +749,16 @@ func _rigdbg() -> void:
 	for cc in main.race.cars: cc.rig.mi.visible = false
 	await _frames(3)
 	await _snap("rigdbg_off")
+	await _frames(5)
+	print("STATICDRAWS ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+
+func _puffs() -> void:
+	main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "day" })
+	await _frames(30)
+	var R: Race = main.race; var P: Car = R.player
+	for f in 40:
+		for k in 3:
+			R.fx.puff(P.x - 3 + randf() * 2, P.y + (randf() - 0.5) * 3, 0.4, k == 0, 0, 0)
+			R.fx.dust(P.x + 3 + randf() * 2, P.y + (randf() - 0.5) * 3, 0, 0)
+		await _frames(1)
+	await _snap("puffs")
