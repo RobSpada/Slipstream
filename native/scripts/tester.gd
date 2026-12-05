@@ -720,8 +720,8 @@ func _handling() -> void:
 				c.step(h, null)
 				var lvy: float = absf(-c.vx * sin(c.hd) + c.vy * cos(c.hd))
 				max_side = maxf(max_side, lvy)
-				if i == 239: head0 = c.hd; spd_end = c.speed; side_end = lvy
-			print("HANDLING %s steer=%.1f heading_after_2s=%.0fdeg speed=%.1f max_slide=%.2fm/s slide_at_2s=%.2f slide_after_release=%.2f" % ["player" if pl else "old  ", st, rad_to_deg(head0), spd_end, max_side, side_end, absf(-c.vx * sin(c.hd) + c.vy * cos(c.hd))])
+				if i == 239: head0 = atan2(c.vy, c.vx); spd_end = c.speed; side_end = lvy
+			print("HANDLING %s steer=%.1f path_turned_2s=%.0fdeg speed=%.1f max_slide=%.2fm/s slide_at_2s=%.2f slide_after_release=%.2f" % ["player" if pl else "old  ", st, rad_to_deg(head0), spd_end, max_side, side_end, absf(-c.vx * sin(c.hd) + c.vy * cos(c.hd))])
 
 func _rigdbg() -> void:
 	main.ui.q = { "track": "docklands", "laps": 3, "lvl": 1, "wx": "clear", "tm": "night" }

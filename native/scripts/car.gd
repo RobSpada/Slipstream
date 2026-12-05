@@ -100,7 +100,7 @@ func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
 	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
 	# rivals keep their old, looser limit (their pace tables were calibrated on it)
-	var over := 1.25 if is_player else 1.75
+	var over := 1.6 if is_player else 1.75
 	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
@@ -136,7 +136,8 @@ func step(dt: float, T: Track) -> void:
 	var roll := mass * G * (0.015 + 0.05 * grass / 4.0 + 0.42 * gravel / 4.0 + 0.03 * punW + 0.25 * offW)
 	# ABS-style braking: a hard stop with steering intact. The wheels only lock when you stamp on the brake while
 	# steering at (nearly) full lock - then the car slides: less steering, less side grip, a little less stopping.
-	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse
+	# (the player's car never locks up: braking into a corner while steering must still turn the car)
+	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not is_player
 	var Fb := brk * brake_max * (0.88 if locked else 1.0)
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along
 	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - 0.6 * tow) * lvx * absf(lvx)
@@ -169,7 +170,8 @@ func step(dt: float, T: Track) -> void:
 	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if is_player else 11.0)))
 	var grip_rate := 1.0 if spinning else ((3.5 if is_player else 1.7) if drifting else (2.2 if locked else (8.5 if is_player else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
-	var lim := mu * G * dt * 1.1
+	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
+	var lim := mu * G * dt * (1.4 if is_player else 1.1)
 	dvy = clampf(dvy, -lim, lim)
 	lvy += dvy
 	var scr := 0.0
