@@ -170,7 +170,10 @@ func _shot_menu(which: String) -> void:
 		"garage": main.ui.garage()
 		"quick": main.ui.quick()
 		"career": main.ui.career()
-	await _frames(20)
+		"title": main.ui.title()
+		"podium":
+			main.ui.title(); main.showroom.podium(1)
+	await _frames(40)
 	for n in main.ui.get_children(): _dump(n, 0)
 	await _snap(which)
 

@@ -122,6 +122,8 @@ func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	var root := MarginContainer.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 18)
 	add_child(root)
+	_enter(root)
+	if main_ref: main_ref.showroom.podium(0)
 	var row := hbox(18); root.add_child(row)
 	var left := VBoxContainer.new(); left.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(left)
 	var top := hbox(12); left.add_child(top)
@@ -142,6 +144,12 @@ func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	body.modulate.a = 0.0; pinbox.modulate.a = 0.0
 	_paginate.call_deferred(_layout_id)
 	return body
+
+## screens slide in from the right and fade up (a quarter of a second, eased)
+func _enter(root: Control) -> void:
+	root.modulate.a = 0.0; root.position.x = 36.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(root, "modulate:a", 1.0, 0.22); tw.tween_property(root, "position:x", 0.0, 0.28)
 
 func pin(n: Control) -> Control:
 	n.set_meta("pin", true); return n
@@ -192,10 +200,16 @@ func go(where: String) -> void:
 # ---------------- screens ----------------
 func title() -> void:
 	screen = "title"; clear_screen()
-	if main_ref: main_ref.showroom.menu_side = false
+	if main_ref: main_ref.showroom.menu_side = false; main_ref.showroom.podium(0)
 	var root := MarginContainer.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 28)
-	add_child(root)
+	# a soft light veil behind the title column, so the menu reads cleanly over the garage
+	var veil := TextureRect.new(); var gt := GradientTexture2D.new(); var gg := Gradient.new()
+	gg.set_color(0, Color(0.97, 0.96, 0.99, 0.0)); gg.set_color(1, Color(0.97, 0.96, 0.99, 0.88)); gg.add_point(0.35, Color(0.97, 0.96, 0.99, 0.55))
+	gt.gradient = gg; gt.width = 256; gt.height = 4; veil.texture = gt; veil.stretch_mode = TextureRect.STRETCH_SCALE
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT); veil.anchor_left = 0.42; veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(veil); move_child(veil, 0)
+	add_child(root); _enter(root)
 	var row := hbox(0); root.add_child(row)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sp)
 	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(470, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 12); row.add_child(col)
@@ -583,6 +597,7 @@ func after_champ(out: Dictionary) -> void:
 
 func results(out: Dictionary, info: Dictionary) -> void:
 	screen = "title"; layout("Results", "")
+	if main_ref: main_ref.showroom.podium(0 if out.dnf else int(out.playerPos))
 	var head := hbox(14); body.add_child(head)
 	head.add_child(lbl("DNF" if out.dnf else "P%d" % out.playerPos, 54, MAG, fi))
 	var hv := VBoxContainer.new(); head.add_child(hv)
