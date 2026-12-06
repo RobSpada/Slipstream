@@ -1255,6 +1255,7 @@ func _set_quality(l: int) -> void:
 	fx.thin = 0.5 if l >= 2 else 1.0
 	# a phone that's still struggling at level 3 loses the trackside props (a draw or two and their vertices)
 	for n in prop_nodes: n.visible = l < 3
+	if fx.amb_node: fx.amb_node.visible = l < 2
 	if l >= 4: get_viewport().scaling_3d_scale = Q.res_hi * (0.85 if l == 4 else 0.7)
 
 # (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,

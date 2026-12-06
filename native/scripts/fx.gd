@@ -157,7 +157,9 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 			amb_mat.set_shader_parameter("col", Color(1.6, 1.8, 0.6)); amb_mat.set_shader_parameter("col2", Color(1.2, 1.9, 0.9))
 			amb_mat.set_shader_parameter("box", Vector3(90, 4, 70)); amb_mat.set_shader_parameter("y0", 0.4)
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = amb_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(mi)
+	mi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(mi); amb_node = mi
+
+var amb_node: MeshInstance3D
 
 # ---------- emitters (track x/y map to world x/z) ----------
 func spark(x: float, y: float, h: float, n: int, cvx: float, cvy: float) -> void:
