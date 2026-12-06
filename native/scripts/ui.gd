@@ -62,6 +62,34 @@ func _ready() -> void:
 	theme_.set_stylebox("panel", "PanelContainer", _sb(BG, 14, 20))
 	theme = theme_
 
+## make a label's text shrink (never below min_px) until it fits the width its container gives it
+func fit(l: Label, min_px := 9) -> Label:
+	l.clip_text = true
+	var f0: int = l.get_theme_font_size("font_size")
+	l.set_meta("fs0", f0)
+	var refit := func():
+		if not is_instance_valid(l) or l.size.x < 4: return
+		var f: Font = l.get_theme_font("font"); var sz: int = l.get_meta("fs0")
+		while sz > min_px and f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > l.size.x - 1:
+			sz -= 1
+		if sz != l.get_theme_font_size("font_size"): l.add_theme_font_size_override("font_size", sz)
+	l.resized.connect(refit); refit.call_deferred()
+	return l
+
+## the same for a button's own text (its width comes from the layout, not from the text)
+func fit_btn(b: Button, min_px := 11) -> Button:
+	b.clip_text = true
+	b.set_meta("fs0", b.get_theme_font_size("font_size"))
+	var refit := func():
+		if not is_instance_valid(b) or b.size.x < 4: return
+		var sb: StyleBox = b.get_theme_stylebox("normal"); var room: float = b.size.x - sb.get_margin(SIDE_LEFT) - sb.get_margin(SIDE_RIGHT)
+		var f: Font = b.get_theme_font("font"); var sz: int = b.get_meta("fs0")
+		while sz > min_px and f.get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > room:
+			sz -= 1
+		if sz != b.get_theme_font_size("font_size"): b.add_theme_font_size_override("font_size", sz)
+	b.resized.connect(refit); refit.call_deferred()
+	return b
+
 ## a flat box: colour, corner radius, padding, slant, and an optional darker bottom edge (a pressable lip)
 func _sb(c: Color, rad := 6, pad := 12, skew := 0.0, lip := Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(rad); s.skew = Vector2(skew, 0)
@@ -103,22 +131,22 @@ func btn(t: String, cb: Callable, kind := "", disabled := false, sz := 18) -> Bu
 
 func big(t: String, cb: Callable, primary := false, disabled := false) -> Button:
 	var b := btn(t.to_upper(), cb, "primary" if primary else "", disabled, 22); b.custom_minimum_size = Vector2(0, 60)
-	b.add_theme_font_override("font", fi); return b
+	b.add_theme_font_override("font", fi); fit_btn(b, 13); return b
 
 ## a rich button: icon, title and a line under it (title screen tiles, career cards)
 func tile(icon: String, title_s: String, sub: String, cb: Callable, kind := "", h := 80.0, tsz := 22) -> Button:
 	var b := btn("", cb, kind, false, 16); b.custom_minimum_size = Vector2(0, h)
 	var m := MarginContainer.new(); _fill_parent(m); m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for k in ["left", "right"]: m.add_theme_constant_override("margin_" + k, 22)
+	m.add_theme_constant_override("margin_left", int(16 + h * SK * 0.5)); m.add_theme_constant_override("margin_right", int(12 + h * SK * 0.5))
 	b.add_child(m)
-	var row := hbox(14); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(row)
-	if icon != "": row.add_child(Icon.make(icon, Color.WHITE if kind == "primary" else YEL, minf(h * 0.42, 40)))
+	var row := hbox(10); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(row)
+	if icon != "": row.add_child(Icon.make(icon, Color.WHITE if kind == "primary" else YEL, minf(h * 0.36, 36)))
 	var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_theme_constant_override("separation", 0); row.add_child(v)
-	var tl := lbl(title_s.to_upper(), tsz, Color.WHITE, fi); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(tl)
+	var tl := lbl(title_s.to_upper(), tsz, Color.WHITE, fi); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(fit(tl, 11))
 	if sub != "":
 		var sl := lbl(sub, 13, Color(1, 1, 1, 0.78) if kind == "primary" else MUTED, fb); sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; sl.clip_text = true; v.add_child(sl)
+		v.add_child(fit(sl, 9))
 	b.set_meta("row", row)
 	return b
 
@@ -304,7 +332,7 @@ func title() -> void:
 	add_child(root); _enter(root)
 	var row := hbox(0); root.add_child(row)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sp)
-	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(520, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 10); row.add_child(col)
+	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(560, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 10); row.add_child(col)
 	title_col = col
 	# logo
 	var logo := hbox(0)
@@ -625,7 +653,7 @@ func career() -> void:
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_theme_constant_override("separation", 0); row.add_child(v)
 		v.add_child(lbl(t.name.to_upper(), 22, Color.WHITE if not locked else MUTED, fi))
-		var tl := lbl(" · ".join(names), 13, MUTED, fb); tl.clip_text = true; tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; v.add_child(tl)
+		var tl := lbl(" · ".join(names), 13, MUTED, fb); v.add_child(fit(tl, 10))
 		var sr := hbox(14); v.add_child(sr)
 		sr.add_child(lbl(status, 13, (MAG_HI if in_prog else (GOOD if won else MUTED)), fb))
 		sr.add_child(lbl(D.money(D.PRIZES[0] * t.mult) + " a win", 13, YEL if not locked else MUTED, fb))
@@ -876,8 +904,8 @@ func track_card(t: Dictionary, sel: bool, cb: Callable, badge := "", badge_col :
 	var v := VBoxContainer.new(); _fill_parent(v); v.offset_left = 6; v.offset_right = -6; v.offset_top = 6; v.offset_bottom = -4
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_theme_constant_override("separation", 2); b.add_child(v)
 	var th := TrackThumb.make(t.id, Color.WHITE if sel else Color(1, 1, 1, 0.75), 2.6); th.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(th)
-	var nm := lbl(t.name, 11, Color.WHITE if sel else MUTED, fb); nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; nm.clip_text = true
-	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; nm.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(nm)
+	var nm := lbl(t.name, 11, Color.WHITE if sel else MUTED, fb); nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(fit(nm, 8))
 	if badge != "":
 		var bl := lbl(badge, 11, badge_col, fb); bl.position = Vector2(8, 4); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(bl)
 	return b
