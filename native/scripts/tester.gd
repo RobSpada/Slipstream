@@ -184,13 +184,17 @@ func _race(spec: String) -> void:
 	var secs := float(p[3]) if p.size() > 3 else 12.0
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": wx, "tm": tod }
 	if argv.has("--tut"): Save.S.opt.tut = false
+	for a in argv:
+		if a.begins_with("--zoom="): Save.S.zoom = int(a.substr(7))
 	main.ui.quick()
 	await _frames(2)
 	var grid := []
 	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
 	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null, "style": { "liv": 7, "p2": "ffd23a", "rim": "ffc23a", "txt": "ffd23a", "glow": "38d8ff" } })
+	var tb := Time.get_ticks_msec()
 	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
+	print("BUILD %d ms" % (Time.get_ticks_msec() - tb))
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
 	var t0 := Time.get_ticks_usec(); var n := 0
@@ -205,7 +209,7 @@ func _race(spec: String) -> void:
 	var fr_ms := (Time.get_ticks_usec() - tr) / 1000.0 / 30
 	var dm := []
 	for c in R.cars: dm.append("%.2f" % c.dmg.zone.f)
-	print("PRIMS %d" % RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	print("PRIMS %d DRAWS %d PROPS %d LOGOS %d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), R.prop_count, R.logo_count])
 	if argv.has("--tris"):
 		var rows := []
 		var walk := func(n: Node, f: Callable) -> void:
@@ -267,6 +271,12 @@ func _race(spec: String) -> void:
 	print("RACE %s sim=%.2fms/frame frame=%.1fms laps=%d pos=%d debris=%d zoneF=%s verts=%d" % [spec, sim_ms, fr_ms, R.player.laps, R.order().find(R.player) + 1, R.fx.debris_list.size(), ",".join(dm),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	await _snap("race_%s_%s_%s" % [trk, tod, wx])
+	if args.has("props"):
+		R.active = false
+		for k in R.prop_seen:
+			var at: Vector2 = R.prop_seen[k]
+			R.camera.position = Vector3(at.x + 9, 13, at.y + 12); R.camera.look_at(Vector3(at.x, 2.5, at.y), Vector3.UP)
+			await _frames(3); await _snap("prop_%s_%s" % [trk, k])
 	if args.has("close"):
 		var P: Car = R.player; R.active = false
 		R.camera.position = Vector3(P.ix + 6, 4, P.iy + 7); R.camera.look_at(Vector3(P.ix, 0.6, P.iy), Vector3.UP)

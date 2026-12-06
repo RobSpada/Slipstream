@@ -8,6 +8,8 @@ signal quit_to(where: String)
 
 var cfg: Dictionary
 var T: Track
+var TH: Dictionary   # the circuit's look (D.THEMES)
+var _keep := []      # [x, y, r]: no props here (pit building, grandstands)
 var W: Dictionary
 var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer
 var time := -3.2; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
@@ -47,7 +49,7 @@ func tx_(name: String) -> Texture2D:
 # ======================================================================= setup
 func start(c: Dictionary, hud_node) -> void:
 	cfg = c; hud = hud_node
-	T = Track.new(D.track_by_id(c.trackId))
+	T = Track.new(D.track_by_id(c.trackId)); TH = D.theme(T.def.id)
 	W = D.conditions(c.get("time", "day"), c.get("weather", "clear"))
 	zoom = int(Save.S.get("zoom", 1))
 	_build_environment()
@@ -99,7 +101,7 @@ func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
 	var sky := Sky.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = preload("res://shaders/sky.gdshader")
 	sky_mat.set_shader_parameter("top", W.sky_top); sky_mat.set_shader_parameter("hor", W.sky_hor)
-	sky_mat.set_shader_parameter("gnd", (Color.html(T.def.ground) * (0.35 if W.night else 0.75)))
+	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if W.night else 0.75)))
 	sky_mat.set_shader_parameter("sun_col", W.sun_col); sky_mat.set_shader_parameter("sun_e", 0.0 if W.night else (0.4 if W.wx != "clear" else 1.0))
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
 	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -173,7 +175,17 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int)
 			if ((tv[1] as Vector3) - tv[0]).cross((tv[2] as Vector3) - tv[0]).y > 0:
 				tv = [tv[0], tv[2], tv[1]]; tu = [tu[0], tu[2], tu[1]]
 			V.append_array(tv); U.append_array(tu)
-		for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
+		if a.size() > 4:
+			# per-edge colours: the p0/q0 edge takes [2], the p1/q1 edge takes [4]
+			for k in range(V.size() - 6, V.size()):
+				var e: Vector3 = V[k]
+				if e.is_equal_approx(p0): C.append(a[2])
+				elif e.is_equal_approx(p1): C.append(a[4])
+				elif e.is_equal_approx(q0): C.append(b[2])
+				else: C.append(b[4])
+				Nn.append(Vector3.UP)
+		else:
+			for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
 	if V.size() == 0: return null      # (nothing on this stretch: create nothing, so nothing is left unfreed)
 	var mi := MeshInstance3D.new()
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U
@@ -241,18 +253,76 @@ func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
 	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o)
 
 # ======================================================================= track scene
+## ground colour for the time of day and weather
+func _lit_ground(c: Color) -> Color:
+	if W.wet: c = c.lerp(Color.html("4a524a"), 0.35) * 0.7
+	if W.night: c = c * 0.55
+	if W.tod == "dusk": c = c.lerp(Color.html("8a7a50"), 0.2)
+	c.a = 1.0
+	return c
+
+## the ground: one grid mesh (16 m cells) whose vertex colours carry broad, soft colour drifts and the circuit's
+## second ground colour in blotches (snow on the Alpine Ring, red earth at Serra, bare sand by the coast...). The
+## colour rides on the vertices, so it costs the GPU nothing per pixel: still one draw, same texture as before.
+var _gn: FastNoiseLite; var _gp: FastNoiseLite; var _patch_c: Color; var _patch_t := 1.0
+func _ground_setup(gc: Color) -> void:
+	_gn = FastNoiseLite.new(); _gn.seed = hash(T.def.id); _gn.frequency = 1.0 / 160.0; _gn.fractal_octaves = 2
+	_gp = FastNoiseLite.new(); _gp.seed = hash(T.def.id) + 7; _gp.frequency = 1.0 / 85.0; _gp.fractal_octaves = 3
+	var pa: Array = TH.get("patch", ["000000", 0.0])
+	_patch_c = _lit_ground(Color.html(pa[0]) * 0.92); _patch_t = 0.3 - float(pa[1]) * 0.55
+
+## the ground colour at a point (a = the patch noise, 0..1; the ground shader cuts the patches from it)
+func ground_at(x: float, y: float, gc: Color) -> Color:
+	var n := _gn.get_noise_2d(x, y)
+	var c := Color.from_hsv(gc.h + n * 0.025, gc.s * (1.0 - n * 0.12), gc.v * (1.0 + n * 0.13))
+	c.a = clampf(_gp.get_noise_2d(x, y) * 0.5 + 0.5, 0.0, 1.0)
+	return c
+
+static var _gshader: Shader
+func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
+	if _gshader == null:
+		_gshader = Shader.new()
+		var code: String = (load("res://shaders/ground.gdshader") as Shader).code
+		if Q.low and not Q.flag("pixlit"): code = code.replace("render_mode diffuse_toon,", "render_mode vertex_lighting, diffuse_toon,")
+		_gshader.code = code
+	var m := ShaderMaterial.new(); m.shader = _gshader
+	var pa: Array = TH.get("patch", ["000000", 0.0])
+	m.set_shader_parameter("tex", gtex); m.set_shader_parameter("blob", tx_("noise_blob"))
+	m.set_shader_parameter("patch_tex", tx_("noise_" + TH.get("patch_tex", "grass")))
+	m.set_shader_parameter("patch_col", _patch_c)
+	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
+	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
+	m.set_shader_parameter("rim", TH.get("rim", 0.1))
+	return m
+
+func _ground_mesh(r: Rect2, gc: Color) -> ArrayMesh:
+	_ground_setup(gc)
+	var cell := 16.0
+	var nx := int(ceil(r.size.x / cell)) + 1; var ny := int(ceil(r.size.y / cell)) + 1
+	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array(); var I := PackedInt32Array()
+	V.resize(nx * ny); C.resize(nx * ny); U.resize(nx * ny); Nn.resize(nx * ny); Nn.fill(Vector3.UP)
+	for j in ny:
+		for i in nx:
+			var x := r.position.x + i * cell; var y := r.position.y + j * cell; var k := j * nx + i
+			V[k] = Vector3(x, 0, y); U[k] = Vector2(x / 24.0, y / 24.0); C[k] = ground_at(x, y, gc)
+	for j in ny - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			I.append_array([a, a + 1, a + nx, a + 1, a + nx + 1, a + nx])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_INDEX] = I
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
 func _build_track() -> void:
 	var b := T.bounds
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
-	var gbase := Color.html(T.def.ground)
-	var gc := Color.from_hsv(gbase.h + 0.03, minf(1.0, gbase.s * 1.55), gbase.v * 0.78)
-	if W.wet:
-		gc = gc.lerp(Color.html("4a524a"), 0.35) * 0.7
-	if W.night: gc = gc * 0.55
-	if W.tod == "dusk": gc = gc.lerp(Color.html("8a7a50"), 0.2)
-	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(gw, gh); ground.mesh = pm
-	var gm := StandardMaterial3D.new(); gm.albedo_color = gc; gm.albedo_texture = tx_("noise_grass"); gm.uv1_scale = Vector3(gw / 24.0, gh / 24.0, 1); gm.roughness = 0.95; toon(gm); flat_lit(gm)
-	ground.material_override = gm; ground.position = Vector3(b.get_center().x, 0, b.get_center().y); add_child(ground)
+	var gbase := Color.html(TH.get("ground", T.def.ground))
+	var sat_k := 1.55 if TH.tex == "grass" else 1.1
+	var gc := _lit_ground(Color.from_hsv(gbase.h + 0.03, minf(1.0, gbase.s * sat_k), gbase.v * 0.78))
+	var gtex := tx_("noise_" + TH.tex)
+	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ground.material_override = _ground_mat(gtex); add_child(ground)
 	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
 	cloud_k = 0.0 if (W.night or Q.perf) else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
 	# physics: ground plane + barrier walls (debris collides with them)
@@ -268,17 +338,35 @@ func _build_track() -> void:
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
-	var verge_mat: StandardMaterial3D = vc_mat(tx_("noise_grass"), 0.95)
-	strip(func(i): return [T.P(i, -T.wn[i]), T.P(i, T.wp[i]), verge, 0.012], verge_mat)
+	var verge_mat: StandardMaterial3D = vc_mat(gtex, 0.95)
+	strip(func(i):
+		var a := T.P(i, -T.wn[i]); var bb := T.P(i, T.wp[i])
+		var ca := ground_at(a.x, a.y, gc) * 1.08; var cb := ground_at(bb.x, bb.y, gc) * 1.08; ca.a = 1.0; cb.a = 1.0
+		return [a, bb, ca, 0.012, cb], verge_mat)
 	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40, 0.42, 0.48), 0.02], road)
 	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35, 0.365, 0.42), 0.022], road)
+	var tcol := func(h: String, k := 1.0) -> Color:
+		var c := Color.html(h) * (dim * k); c.a = 1.0
+		return c
+	var kerb_a: Color = tcol.call(TH.kerb[0], 0.94); var kerb_b: Color = tcol.call(TH.kerb[1], 0.97)
+	var paint: Array = TH.get("paint", ["ffffff", "ffffff"])
+	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
 	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
 	var gravel_col := Color(0.78, 0.68, 0.52) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		strip(func(i):
 			if absf(T.curv[i]) < 1.0 / 75: return null
-			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), L.call(0.92, 0.035, 0.045) if int(i / 1.5) % 2 == 0 else L.call(0.98, 0.98, 0.98), 0.035], road)
+			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), kerb_a if int(i / 1.5) % 2 == 0 else kerb_b, 0.035], road)
+		# painted run-off on the outside of the corners (the circuit's colours, in broad blocks)
+		if TH.has("paint"):
+			strip(func(i):
+				if absf(T.curv[i]) < 1.0 / 110: return null
+				var o1 := minf(D.HW + 3.4, T.wall(i, sg) - 0.4)
+				var g0 := T.gravel_from(i, sg)
+				if g0 > 0: o1 = minf(o1, g0 - 0.4)
+				if o1 < D.HW + 1.8: return null
+				return [T.P(i, sg * (D.HW + 1.3)), T.P(i, sg * o1), paint_a if int(i / 3) % 2 == 0 else paint_b, 0.03], road)
 		# gravel traps in the run-off: a band of at most ~11 m behind a strip of grass, with a darker grass lip
 		var g_end := func(i: int) -> float: return T.gravel_to(i, sg)
 		strip(func(i):
@@ -296,12 +384,13 @@ func _build_track() -> void:
 		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
 		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
 	# barriers: concrete blocks alternating white / red with a dark base (mesh + collision)
+	var wall_a := Color.html(TH.wall[0]) * 0.95; var wall_b := Color.html(TH.wall[1]) * 0.9
 	var wp := PackedVector3Array(); var wc := PackedColorArray(); var faces := PackedVector3Array()
 	for sg: float in [-1.0, 1.0]:
 		for i in T.N:
 			var a := T.P(i, sg * (T.wall(i, sg) + 0.25)); var bq := T.P((i + 1) % T.N, sg * (T.wall((i + 1) % T.N, sg) + 0.25))
 			var blk := (i / 3) % 2 == 0
-			for q in [[0.0, 0.25, Color(0.22, 0.23, 0.26)], [0.25, 1.0, Color(0.95, 0.95, 0.95) if blk else Color(0.84, 0.2, 0.22)]]:
+			for q in [[0.0, 0.25, Color(0.22, 0.23, 0.26)], [0.25, 1.0, wall_a if blk else wall_b]]:
 				var h0: float = q[0]; var h1: float = q[1]
 				var v := [Vector3(a.x, h0, a.y), Vector3(bq.x, h0, bq.y), Vector3(a.x, h1, a.y), Vector3(bq.x, h0, bq.y), Vector3(bq.x, h1, bq.y), Vector3(a.x, h1, a.y)]
 				wp.append_array(v)
@@ -415,6 +504,7 @@ func _build_track() -> void:
 	var i0 := (T.N - int(round(70 / T.ds))) % T.N; var i1 := T.N - int(round(6 / T.ds)); var im2 := (i0 + i1) / 2
 	var pp := T.P(im2, -(T.wn[im2] + 16)); var plen := (i1 - i0) * T.ds
 	if far_ok.call(pp.x, pp.y, plen * 0.5 + 2):
+		_keep.append([pp.x, pp.y, plen * 0.5 + 8.0])
 		var grp := Node3D.new(); grp.position = Vector3(pp.x, 0, pp.y); grp.rotation.y = T.yaw(im2); add_child(grp)
 		box(plen, 5, 10, Color.html("aeb5bd"), Vector3(0, 2.5, 0), 0, grp); box(plen + 2, 0.4, 13, Color.html("3a3f48"), Vector3(0, 5.2, 1.5), 0, grp)
 		box(plen, 0.6, 0.3, Color.html("C80ADC"), Vector3(0, 4.7, 5.05), 0, grp)
@@ -427,6 +517,7 @@ func _build_track() -> void:
 	for i in range(30, T.N, step):
 		var p := T.P(i, T.wp[i] + 14)
 		if not far_ok.call(p.x, p.y, 15.0): continue
+		_keep.append([p.x, p.y, 17.0])
 		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
 		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("3fa7ff") if r2 % 2 else Color.html("ffffff"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
 		box(27, 0.3, 6.5, Color.html("ff4d6d"), Vector3(0, 5.2, -0.5), 0, grp)
@@ -478,9 +569,9 @@ func _build_track() -> void:
 		for k in 7: spots.append(Vector3(cos(k * 0.9), 0.22, sin(k * 0.9)).normalized())
 		sky_mat.set_shader_parameter("spots", spots); sky_mat.set_shader_parameter("spot_n", 7); sky_mat.set_shader_parameter("spot_e", 6.0 * W.flood)
 	# trees and buildings (seeded)
-	var con := []; var broad := []; var blds := []
+	var con := []; var broad := []; var blds := []; var xtra := []
 	var nn := 0
-	while nn < 1100 and con.size() + broad.size() + blds.size() < 480:
+	while nn < 1100 and con.size() + broad.size() + blds.size() + xtra.size() < 480:
 		nn += 1
 		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
 		var dd := T.wall(i, sg) + 7 + R.randf() * 90
@@ -499,8 +590,17 @@ func _build_track() -> void:
 			if crowded: continue
 			blds.append([p.x, p.y, r3, clr])
 		elif clr < 4.5: continue
-		elif rr < 0.45: con.append([p.x, p.y, r3, clr])
-		else: broad.append([p.x, p.y, r3, clr])
+		else:
+			# the landscape decides what grows: palms by the sea, cypresses and umbrella pines in Italy, firs in the
+			# mountains, boulders and cacti in the desert (those come from the prop library, see _props)
+			var bio: String = TH.biome; var r4 := R.randf()
+			if bio == "desert":
+				if clr > 9.0: xtra.append(["boulder" if r4 < 0.45 else ("cactus" if r4 < 0.8 else "palm"), p.x, p.y, (1.2 + r3 * 2.2) if r4 < 0.45 else (0.9 + r3 * 0.5), r3 * TAU])
+			elif bio in ["coast", "isle", "tropic"] and r4 < 0.5 and clr > 6.0: xtra.append(["palm", p.x, p.y, 0.9 + r3 * 0.5, r3 * TAU])
+			elif bio == "italy" and r4 < 0.6 and clr > 6.0: xtra.append(["cypress" if r4 < 0.38 else "stonepine", p.x, p.y, 0.85 + r3 * 0.4, r3 * TAU])
+			elif bio == "alpine" and r4 < 0.15 and clr > 9.0: xtra.append(["boulder", p.x, p.y, 1.0 + r3 * 1.6, r3 * TAU])
+			elif rr < (0.8 if bio in ["alpine", "forest"] else (0.12 if bio in ["coast", "isle", "tropic", "desert"] else 0.45)): con.append([p.x, p.y, r3, clr])
+			else: broad.append([p.x, p.y, r3, clr])
 	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 7; cone_m.rings = 1
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
@@ -518,18 +618,16 @@ func _build_track() -> void:
 		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
 	ink(mm_trunk, 0.1)
 	# phones have no sun shadows: a soft blob under every tree grounds it (one quad each, culled with the rest)
-	if Q.low and not (con + broad).is_empty():
-		var shm := StandardMaterial3D.new(); shm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; shm.albedo_texture = tx_("glow")
-		shm.albedo_color = Color(0.05, 0.08, 0.06, 0.0 if W.night else (0.28 if W.wx == "overcast" or W.wet else 0.42))
-		shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; shm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		if not W.night:
-			var sq := QuadMesh.new(); sq.size = Vector2(1, 1); sq.orientation = PlaneMesh.FACE_Y
-			multimesh(sq, con + broad, func(it):
-				var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2
-				return [Transform3D(Basis().scaled(Vector3(s, 1, s * 0.85)), Vector3(it[0] + s * 0.12, 0.035, it[1] + s * 0.1)), Color.WHITE], shm, false)
+	var blob_at := []
+	for it in con + broad:
+		blob_at.append([it[0], it[1], (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2])
 	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
 	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
 	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
+	if TH.biome == "desert":
+		pl = ["f0d6a8", "e8b98a", "f5e3c0", "d99a6c", "efc9a0", "fff0d6"]; roofs = ["c9794a", "b0603a", "d9a877", "a8552e", "e0b07a", "c98a5a"]
+	elif TH.biome in ["alpine", "forest"]:
+		pl = ["f2e6d0", "e8d4b0", "fff4e0", "d9c4a0", "f0dcc0", "e6d8c8"]; roofs = ["8a3a2a", "5a3a2a", "a8452e", "4a4a52", "7a2a2a", "6a4a3a"]
 	var mm_b := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
@@ -538,6 +636,16 @@ func _build_track() -> void:
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.0, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.5, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
 	_dress(R, far_ok)
+	_grass_logos(R)
+	_props(R, blds, xtra, blob_at)
+	if Q.low and not W.night and not blob_at.is_empty():
+		var shm := StandardMaterial3D.new(); shm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; shm.albedo_texture = tx_("glow")
+		shm.albedo_color = Color(0.05, 0.08, 0.06, 0.28 if W.wx == "overcast" or W.wet else 0.42)
+		shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; shm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var sq := QuadMesh.new(); sq.size = Vector2(1, 1); sq.orientation = PlaneMesh.FACE_Y
+		multimesh(sq, blob_at, func(it):
+			var s: float = it[2]
+			return [Transform3D(Basis().scaled(Vector3(s, 1, s * 0.85)), Vector3(it[0] + s * 0.12, 0.035, it[1] + s * 0.1)), Color.WHITE], shm, false)
 	ink(mm_r, 0.035, true)
 	# low drifting mist sheets
 	if W.mist > 0:
@@ -619,6 +727,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var sg := 1.0 if posts % 2 == 0 else -1.0
 		var p := T.P(i, sg * (T.wall(i, sg) + 3.2))
 		if not far_ok.call(p.x, p.y, 2.6): continue
+		_keep.append([p.x, p.y, 2.5])
 		var yaw := T.yaw(i); var tr := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0, p.y))
 		var add_box := func(w: float, h: float, d: float, x: float, y: float, z: float, c: Color) -> void:
 			mb.add(Geo.box(w, h, d), c * (0.55 if W.night else 1.0), "t", tr * Geo.M(x, y, z))
@@ -643,7 +752,8 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			if g0 > 0 and o > g0 - 0.5 and o < T.gravel_to(i, sg) + 0.5: return -1.0
 			return o
 		return w + R.randf_range(2.0, 40.0)
-	var ntuft := 0 if Q.perf else (500 if Q.low else 1200)
+	var veg: float = { "city": 0.25, "desert": 0.6 }.get(TH.biome, 1.0)
+	var ntuft := 0 if Q.perf else int((500 if Q.low else 1200) * veg)
 	var tries := 0
 	while tufts.size() < ntuft and tries < ntuft * 3:
 		tries += 1
@@ -653,7 +763,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var p := T.P(i, sg * o)
 		if o > T.wall(i, sg) and T.clearance(p.x, p.y) < 1.5: continue
 		tufts.append([p, R.randf(), R.randf()])
-	var ncl := 0 if Q.perf else (28 if Q.low else 60)
+	var ncl := 0 if Q.perf else int((28 if Q.low else 60) * (0.3 if veg < 1.0 else 1.0))
 	for k in ncl:
 		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
 		var o: float = grass_spot.call(i, sg)
@@ -685,6 +795,136 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			var p2: Vector2 = it[0]
 			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
 			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if W.night else 1.0)], vc_mat(null, 1.0), false)
+
+## the circuit's trackside props (Props): dense in the band just behind the barriers, which is what the race camera
+## actually sees, thinning out further back; plus the far trees the landscape asked for (xtra). One MultiMesh per
+## 90 m cell holds every kind, so a screenful of rocks, palms and containers is a draw call or two.
+func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) -> void:
+	if Q.flag("noprops"): return
+	var pr: Dictionary = TH.get("props", {})
+	var kinds: Array = pr.keys()
+	for it in xtra:
+		if not kinds.has(it[0]): kinds.append(it[0])
+	if kinds.is_empty(): return
+	var wsum := 0.0
+	for k in pr: wsum += float(pr[k])
+	var items: Array = xtra.duplicate()
+	var free := func(x: float, y: float, r: float) -> bool:
+		for k in _keep:
+			if Vector2(x - k[0], y - k[1]).length() < r + k[2]: return false
+		for o in blds:
+			if Vector2(x - o[0], y - o[1]).length() < r + 12.0 + o[2] * 8.0: return false
+		return true
+	var step := maxi(1, int(round(4.5 / T.ds)))
+	for i in range(0, T.N, step):
+		for sg: float in [-1.0, 1.0]:
+			if R.randf() > 0.7: continue
+			var r := R.randf() * wsum; var kind: String = pr.keys()[0]
+			for k in pr:
+				r -= float(pr[k])
+				if r <= 0.0: kind = k; break
+			var sz: Array = Props.SIZE[kind]; var rad: float = sz[0]; var back := 3.5 if sz[1] else 0.0
+			var off := T.wall(i, sg) + 1.0 + rad + back + pow(R.randf(), 1.7) * 28.0
+			var p := T.P(i, sg * off) + Vector2(R.randf_range(-2.5, 2.5), R.randf_range(-2.5, 2.5))
+			if T.clearance(p.x, p.y) < rad + 0.6 + back or not free.call(p.x, p.y, rad): continue
+			var sc := 0.8 + R.randf() * 0.45; var yaw := R.randf() * TAU
+			if kind == "container":
+				yaw = T.yaw(i) + (0.0 if R.randf() < 0.7 else PI / 2)
+				items.append([kind, p.x, p.y, 1.0, yaw])
+				if R.randf() < 0.45: items.append([kind, p.x, p.y, 1.0, yaw, 2.59])   # stacked
+				continue
+			items.append([kind, p.x, p.y, sc, yaw])
+			# rocks, bushes and scrub come in little groups
+			if kind in ["rock", "bush", "scrub", "hay", "cactus"] and R.randf() < 0.5:
+				for k in R.randi_range(1, 2):
+					var q := p + Vector2(R.randf_range(-1, 1), R.randf_range(-1, 1)).normalized() * rad * R.randf_range(1.3, 2.0)
+					if T.clearance(q.x, q.y) > rad * 0.7 + 0.6: items.append([kind, q.x, q.y, sc * R.randf_range(0.55, 0.8), R.randf() * TAU])
+	var ids := {}
+	for k in kinds.size(): ids[kinds[k]] = k
+	var lib := Props.library(kinds, TH.biome)
+	var cpal := ["d23a2a", "2a6cff", "1e9e50", "ff8a1a", "ffd21f", "8a4ad6", "e8e8e8"]
+	var dimk := (0.5 if W.night else 1.0) * (0.85 if W.wet else 1.0)
+	var cells := {}
+	for it in items:
+		var kind: String = it[0]; var x: float = it[1]; var y: float = it[2]; var sc: float = it[3]
+		var h: float = it[5] if it.size() > 5 else 0.0
+		var col := Color(1, 1, 1) * R.randf_range(0.9, 1.08)
+		if kind == "container": col = Color.html(cpal[R.randi_range(0, cpal.size() - 1)])
+		col = col * dimk; col.a = 1.0
+		var tr := Transform3D(Basis(Vector3.UP, it[4]).scaled(Vector3(sc, sc * R.randf_range(0.9, 1.1), sc)), Vector3(x, h, y))
+		var key := Vector2i(floori(x / CELL), floori(y / CELL))
+		if not cells.has(key): cells[key] = []
+		cells[key].append([tr, col, ids[kind]])
+		if Props.SIZE[kind][1] and h == 0.0: blob_at.append([x, y, Props.SIZE[kind][0] * sc * 2.6])
+	var mat := Props.material()
+	for key in cells:
+		var rows: Array = cells[key]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
+		mm.mesh = lib; mm.instance_count = rows.size()
+		for k in rows.size():
+			mm.set_instance_transform(k, rows[k][0]); mm.set_instance_color(k, rows[k][1]); mm.set_instance_custom_data(k, Color(rows[k][2] / 16.0, 0, 0, 0))
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not Q.low else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi); prop_nodes.append(mi)
+	prop_count = items.size()
+	for it in items:
+		if not prop_seen.has(it[0]) and (it.size() < 6): prop_seen[it[0]] = Vector2(it[1], it[2])
+
+var prop_count := 0; var logo_count := 0; var prop_nodes: Array[Node3D] = []
+var prop_seen := {}   # kind -> where one stands (tester close-ups)
+
+## sponsor names painted on the grass of the wide run-off areas, as at real circuits (one atlas, a few quads per cell)
+func _grass_logos(R: RandomNumberGenerator) -> void:
+	if Q.flag("noprops"): return
+	var rows := 4; var cells := {}
+	var i := int(40 / T.ds); var n := 0; var side := 1.0
+	var ln := 15.0; var wd := ln * 0.25
+	while i < T.N:
+		var placed := false
+		for sg: float in [side, -side]:
+			# on the grass just behind the barrier of a straight, where the camera sweeps past it
+			var span := int(10.0 / T.ds); var ok := true
+			for k in range(-span, span + 1):
+				if absf(T.curv[(i + k + T.N) % T.N]) > 1.0 / 150.0: ok = false; break
+			if not ok: continue
+			var lat := T.wall(i, sg) + 1.6 + wd * 0.5
+			var c := T.P(i, sg * lat); var yaw := T.yaw(i)
+			var f := Vector2(cos(yaw), -sin(yaw))
+			for u in [-0.5, 0.0, 0.5]:
+				var q: Vector2 = c + f * ln * u
+				if T.clearance(q.x, q.y) < wd * 0.5 + 1.0: ok = false; break
+				for kz in _keep:
+					if Vector2(q.x - kz[0], q.y - kz[1]).length() < kz[2] + 3.0: ok = false; break
+			if not ok: continue
+			for u in [-0.4, 0.0, 0.4]:
+				var q: Vector2 = c + f * ln * u
+				_keep.append([q.x, q.y, 3.2])
+			var key := Vector2i(floori(c.x / CELL), floori(c.y / CELL))
+			if not cells.has(key): cells[key] = []
+			cells[key].append([c, yaw + (PI if sg < 0 else 0.0), ln, wd, n % rows]); n += 1
+			if not prop_seen.has("logo"): prop_seen["logo"] = c
+			placed = true; side = -sg; break
+		i += int((160.0 if placed else 20.0) / T.ds)
+	logo_count = n
+	if cells.is_empty(): return
+	var m := StandardMaterial3D.new(); m.albedo_texture = tx_("grass_logos"); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; m.vertex_color_use_as_albedo = true; m.roughness = 1.0; toon(m); flat_lit(m)
+	var a := 0.8 * (0.7 if W.wet else 1.0)
+	var lc := (Color(0.92, 0.3, 0.24) if TH.biome == "desert" else Color(1, 1, 1)) * (0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)); lc.a = a
+	for key in cells:
+		var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray(); var Nn := PackedVector3Array()
+		for it in cells[key]:
+			var c: Vector2 = it[0]; var yaw: float = it[1]; var hl: float = it[2] * 0.5; var hw: float = it[3] * 0.5; var row: int = it[4]
+			var f := Vector2(cos(yaw), -sin(yaw)); var sd := Vector2(-f.y, f.x)
+			var q := [c - f * hl - sd * hw, c + f * hl - sd * hw, c + f * hl + sd * hw, c - f * hl + sd * hw]
+			var v0 := float(row) / rows; var v1 := float(row + 1) / rows
+			var uv := [Vector2(1, v1), Vector2(0, v1), Vector2(0, v0), Vector2(1, v0)]
+			for t in [[0, 2, 1], [0, 3, 2]]:
+				for k in t:
+					V.append(Vector3(q[k].x, 0.02, q[k].y)); U.append(uv[k]); C.append(lc); Nn.append(Vector3.UP)
+		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_NORMAL] = Nn
+		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.cull_mode = BaseMaterial3D.CULL_DISABLED; add_child(mi)
 
 var _tmat: StandardMaterial3D
 func _tyre_mat() -> StandardMaterial3D:
@@ -878,6 +1118,8 @@ func _set_quality(l: int) -> void:
 		if l >= 1: m.set_shader_parameter("cloud_k", 0.0); m.set_shader_parameter("creases", false)
 		ink.visible = l < 3
 	fx.thin = 0.5 if l >= 2 else 1.0
+	# a phone that's still struggling at level 3 loses the trackside props (a draw or two and their vertices)
+	for n in prop_nodes: n.visible = l < 3
 	if l >= 4: get_viewport().scaling_3d_scale = Q.res_hi * (0.85 if l == 4 else 0.7)
 
 # (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,
