@@ -275,7 +275,11 @@ func _race(spec: String) -> void:
 		R.active = false
 		for k in R.prop_seen:
 			var at: Vector2 = R.prop_seen[k]
+			if k == "landmark":
+				R.camera.position = Vector3(at.x, 45, at.y + 14 + 25); R.camera.look_at(Vector3(at.x, 0, at.y + 14), Vector3.UP)
+				await _frames(3); await _snap("prop_%s_%s_far" % [trk, k])
 			R.camera.position = Vector3(at.x + 9, 13, at.y + 12); R.camera.look_at(Vector3(at.x, 2.5, at.y), Vector3.UP)
+			if k == "landmark": R.camera.position = Vector3(at.x + 14, 22, at.y + 34); R.camera.look_at(Vector3(at.x, 8, at.y), Vector3.UP)
 			await _frames(3); await _snap("prop_%s_%s" % [trk, k])
 	if args.has("close"):
 		var P: Car = R.player; R.active = false

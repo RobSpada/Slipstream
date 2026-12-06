@@ -573,6 +573,7 @@ func _build_track() -> void:
 		for k in 7: spots.append(Vector3(cos(k * 0.9), 0.22, sin(k * 0.9)).normalized())
 		sky_mat.set_shader_parameter("spots", spots); sky_mat.set_shader_parameter("spot_n", 7); sky_mat.set_shader_parameter("spot_e", 6.0 * W.flood)
 	# trees and buildings (seeded)
+	_landmark()
 	var con := []; var broad := []; var blds := []; var xtra := []
 	var nn := 0
 	while nn < 1100 and con.size() + broad.size() + blds.size() + xtra.size() < 480:
@@ -582,10 +583,11 @@ func _build_track() -> void:
 		var p := T.P(i, sg * dd)
 		var clr := T.clearance(p.x, p.y)
 		var rr := R.randf(); var r3 := R.randf()
+		if _in_keep(p.x, p.y, 6.0): continue
 		var is_bld: bool = (T.def.get("city", false) and rr < 0.55) or rr >= 0.85
 		if is_bld:
 			var half := Vector2(10 + r3 * 12, 10 + fmod(r3 * 7, 1.0) * 12).length() / 2
-			if clr < half + 4: continue
+			if clr < half + 4 or _in_keep(p.x, p.y, half + 2.0): continue
 			# no building piles: keep a street's width between neighbours
 			var crowded := false
 			for o in blds:
@@ -929,6 +931,46 @@ func _grass_logos(R: RandomNumberGenerator) -> void:
 		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_NORMAL] = Nn
 		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.cull_mode = BaseMaterial3D.CULL_DISABLED; add_child(mi)
+
+func _in_keep(x: float, y: float, r: float) -> bool:
+	for k in _keep:
+		if Vector2(x - k[0], y - k[1]).length() < r + k[2]: return true
+	return false
+
+## the circuit's landmark (Landmarks): the closest spot behind the barrier where all of it, and the lean of its
+## height towards the camera, stays clear of the road - preferably on the far (top-of-screen) side of the track
+var landmark: Landmarks
+func _landmark() -> void:
+	if Q.flag("noprops"): return
+	var kind: String = Landmarks.BY_TRACK.get(T.def.id, "")
+	if kind == "": return
+	var sh: Array = Landmarks.SHAPE[kind]; var pts: Array = sh[0]; var rad: float = sh[1]; var hgt: float = sh[2]
+	var lean := Vector2(0, hgt * 0.55)
+	var best := Vector2.INF; var best_s := -INF
+	for pass_ in 2:
+		var step := maxi(1, int(8.0 / T.ds))
+		for i in range(0, T.N, step):
+			for sg: float in [-1.0, 1.0]:
+				var nrm := Vector2(T.nx[i], T.ny[i]) * sg
+				if pass_ == 0 and nrm.y > -0.45: continue   # first try: only spots north of the road
+				for extra: float in [2.0, 8.0, 16.0]:
+					var off: float = T.wall(i, sg) + rad + extra
+					var p := T.P(i, sg * off)
+					var ok := true
+					for q: Vector2 in pts:
+						var a := p + q
+						if T.clearance(a.x, a.y) < rad + 1.5 or _in_keep(a.x, a.y, rad): ok = false; break
+						var b := a + lean
+						if T.clearance(b.x, b.y) < 2.5: ok = false; break
+					if not ok: continue
+					var sc: float = -off + absf(T.curv[i]) * 300.0
+					if sc > best_s: best_s = sc; best = p
+					break
+		if best != Vector2.INF: break
+	if best == Vector2.INF: return
+	landmark = Landmarks.new(kind, W); landmark.position = Vector3(best.x, 0, best.y); add_child(landmark); landmark.build()
+	for q: Vector2 in pts: _keep.append([best.x + q.x, best.y + q.y, rad + 1.0])
+	prop_seen["landmark"] = best
 
 var _tmat: StandardMaterial3D
 func _tyre_mat() -> StandardMaterial3D:
