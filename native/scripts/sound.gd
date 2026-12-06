@@ -31,9 +31,9 @@ func _ready() -> void:
 		if s: streams[nm.trim_suffix(".wav")] = s
 	for k in streams:
 		var s = streams[k]
-		if s is AudioStreamWAV and (k.begins_with("eng_") or k in ["squeal", "road", "wind", "rain", "scrape", "rumble", "turbo"]):
+		if s is AudioStreamWAV and (k.begins_with("eng_") or k.begins_with("amb_") or k in ["squeal", "road", "wind", "rain", "scrape", "rumble", "turbo", "crowd"]):
 			s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = int(s.get_length() * s.mix_rate) - 1
-	for k in ["road", "wind", "squeal", "scrape", "rumble", "rain", "turbo"]:
+	for k in ["road", "wind", "squeal", "scrape", "rumble", "rain", "turbo", "amb", "crowd"]:
 		var p := AudioStreamPlayer.new(); p.bus = "SFX"; p.stream = streams.get(k); p.volume_db = -80; add_child(p); env[k] = p
 	for i in 12:
 		var p := AudioStreamPlayer.new(); p.bus = "SFX"; add_child(p); pool.append(p)
@@ -189,6 +189,12 @@ func update(race, dt: float) -> void:
 		elif W.grass: kerb = maxf(kerb, 0.5)
 	_loop("rumble", kerb * clampf(spd / 12.0, 0, 1), 1.0)
 	_loop("rain", wet * 0.35, 1.0)
+	# the place: a landscape bed under everything, and the grandstand crowd swelling as you pass
+	_loop("amb", (0.12 if wet > 0.0 else 0.26), 1.0)
+	var cd := 1e9
+	for st: Vector2 in race.stands: cd = minf(cd, st.distance_to(Vector2(P.x, P.y)))
+	var cheer_k: float = race.life.cheer_all if race.life else 0.0
+	_loop("crowd", clampf(0.55 / (1.0 + pow(cd / 28.0, 2)) + cheer_k * 0.35, 0.0, 0.7), 1.0)
 	# rivals: 3D sources on the nearest cars (browser build: only the 3 closest)
 	var near_lim := 60.0
 	if Q.low:
@@ -270,3 +276,17 @@ func thunder(dist: float) -> void: play("thunder_near" if dist < 0.45 else "thun
 func beep(go: bool) -> void: play("beep_go" if go else "beep", 0.6)
 func lap() -> void: play("lap", 0.6)
 func click() -> void: play("click", 0.5)
+
+# ---- the place, and the moments that deserve a sound ----
+const AMB := { "park": "park", "italy": "park", "hills": "park", "city": "city", "coast": "coast", "isle": "coast",
+	"alpine": "alpine", "desert": "desert", "forest": "forest", "tropic": "tropic" }
+func begin_race(biome: String) -> void:
+	env.amb.stream = streams.get("amb_" + AMB.get(biome, "park")); env.amb.stop()
+	env.crowd.stream = streams.get("crowd"); env.crowd.stop()
+func whoosh() -> void: play("ui_whoosh", 0.22, randf_range(0.95, 1.08))
+func buy() -> void: play("ui_buy", 0.55)
+func level_up() -> void: play("ui_level", 0.6)
+func error() -> void: play("ui_error", 0.4)
+func final_lap() -> void: play("race_final", 0.55)
+func win() -> void: play("race_win", 0.6)
+func pass_blip() -> void: play("race_pass", 0.3)

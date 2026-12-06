@@ -241,6 +241,7 @@ func _veil(from: float) -> void:
 func _enter(root: Control) -> void:
 	# (offsets, not position: setting position on an anchored control re-fits its size)
 	root.modulate.a = 0.0; root.offset_left = 36.0; root.offset_right = 36.0
+	Sound.whoosh()
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(root, "modulate:a", 1.0, 0.22); tw.tween_property(root, "offset_left", 0.0, 0.28); tw.tween_property(root, "offset_right", 0.0, 0.28)
 
@@ -455,9 +456,9 @@ func condition_block(id: String) -> void:
 	var after := func(): main_ref.refresh_show(); go(screen)
 	for e in [["body", "Body"], ["wheels", "Wheels"], ["mech", "Mechanical"]]:
 		if qq[e[0]] > 0: fx.add_child(btn("%s · %s" % [e[1], D.money(qq[e[0]])], func():
-			Save.do_repair(Save.S.current, e[0]); after.call(), "", Save.S.money < qq[e[0]], 15))
+			Save.do_repair(Save.S.current, e[0]); Sound.buy(); after.call(), "", Save.S.money < qq[e[0]], 15))
 	if tot > 0: fx.add_child(btn("Repair all · " + D.money(tot), func():
-		Save.do_repair(Save.S.current, "all"); after.call(), "primary", Save.S.money < tot, 15))
+		Save.do_repair(Save.S.current, "all"); Sound.buy(); after.call(), "primary", Save.S.money < tot, 15))
 	if not drive and Save.S.money < qq.mech + qq.wheels: fx.add_child(btn("Insurance patch-up · free", func():
 		Save.patch_up(Save.S.current); after.call(), "", false, 15))
 
@@ -502,7 +503,7 @@ func _try_item(it: Dictionary, apply: Callable) -> void:
 	elif Save.S.money < it.price: style_msg = "%s costs %s." % [it.name, D.money(it.price)]
 	else:
 		confirm("Buy %s (%s) for %s?" % [it.name, Progress.cat_name(it.cat), D.money(it.price)], func():
-			Save.S.money -= it.price; Progress.grant(it.id); style_msg = ""; apply.call(), "Buy")
+			Save.S.money -= it.price; Sound.buy(); Progress.grant(it.id); style_msg = ""; apply.call(), "Buy")
 		return
 	style_screen()
 
@@ -566,6 +567,7 @@ func rewards_block(rep: Dictionary, cash: int) -> void:
 	body.add_child(lbl(" · ".join(xl), 13, MUTED, null, true))
 	for c in rep.challenges:
 		body.add_child(lbl("Challenge done: %s  +%s, +%d XP%s" % [c.txt, D.money(c.cash), c.xp, ("  · unlocked " + c.item) if c.item != "" else ""], 15, GOOD, fb, true))
+	if not rep.levels.is_empty(): get_tree().create_timer(0.5).timeout.connect(Sound.level_up)
 	for L in rep.levels:
 		body.add_child(lbl("LEVEL %d!  +%s%s" % [L.lv, D.money(L.cash), ("  · unlocked " + ", ".join(L.items)) if not L.items.is_empty() else ""], 18, MAG_HI, fi, true))
 	body.add_child(level_bar())
@@ -587,7 +589,7 @@ func garage() -> void:
 		col.add_child(lbl(u.desc, 13, MUTED))
 		row.add_child(btn("Maxed" if mx else D.money(cost), func():
 			if Save.S.money >= cost and c.up[u.id] < D.MAX_UP:
-				Save.S.money -= cost; c.up[u.id] += 1; Save.save(); garage(), "", mx or Save.S.money < cost, 15))
+				Save.S.money -= cost; Sound.buy(); c.up[u.id] += 1; Save.save(); garage(), "", mx or Save.S.money < cost, 15))
 	h4("Showroom")
 	for cs in D.CARS:
 		var own: bool = Save.S.cars.has(cs.id); var cur: bool = cs.id == id
@@ -600,7 +602,7 @@ func garage() -> void:
 			Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "", false, 15))
 		else: row.add_child(btn(D.money(cs.price), func():
 			if Save.S.money >= cs.price:
-				Save.S.money -= cs.price; Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": c.paint }; Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "primary", Save.S.money < cs.price, 15))
+				Save.S.money -= cs.price; Sound.buy(); Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": c.paint }; Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "primary", Save.S.money < cs.price, 15))
 
 func career() -> void:
 	screen = "career"; layout("Career", "title")

@@ -126,4 +126,4 @@ func tick(dt: float, P: Car, cars: Array, time: float) -> void:
 
 func celebrate() -> void:
 	if party_t < 0.0:
-		party_t = 0.0; cheer_all = 1.0; Sound.cheer()
+		party_t = 0.0; cheer_all = 1.0; Sound.cheer(); Sound.win()

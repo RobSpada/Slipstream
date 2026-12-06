@@ -66,7 +66,7 @@ func start(c: Dictionary, hud_node) -> void:
 	var ids := []
 	for car in cars:
 		if not ids.has(car.spec.id): ids.append(car.spec.id)
-	Sound.prepare(ids)
+	Sound.prepare(ids); Sound.begin_race(TH.biome)
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -567,6 +567,7 @@ func _build_track() -> void:
 		if not far_ok.call(p.x, p.y, 13.8): continue
 		_keep.append([p.x, p.y, 17.0])
 		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
+		stands.append(p)
 		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
 		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("3fa7ff") if r2 % 2 else Color.html("ffffff"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
 		box(27, 0.3, 6.5, Color.html("ff4d6d"), Vector3(0, 5.2, -0.5), 0, grp)
@@ -1019,6 +1020,7 @@ func _in_keep(x: float, y: float, r: float) -> bool:
 ## height towards the camera, stays clear of the road - preferably on the far (top-of-screen) side of the track
 var landmark: Landmarks
 var life: Life
+var stands: Array[Vector2] = []   # grandstand spots (the crowd's sound comes from here)
 func _landmark() -> void:
 	if Q.flag("noprops"): return
 	var kind: String = Landmarks.BY_TRACK.get(T.def.id, "")

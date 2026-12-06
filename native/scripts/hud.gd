@@ -143,10 +143,12 @@ func update_hud(r, dt: float) -> void:
 		info.pos = ord.find(P) + 1; info.n = ord.size(); info.lap = clampi(P.laps + 1, 1, r.cfg.laps); info.laps = r.cfg.laps
 		if r.time > 2.0 and pos_prev > 0 and info.pos != pos_prev:
 			pos_dir = 1 if info.pos < pos_prev else -1; pos_t = 0.0
+			if pos_dir > 0: Sound.pass_blip()
 		pos_prev = info.pos
 		if info.lap != lap_prev:
 			if lap_prev > 0 and not P.finished and r.cfg.laps > 1:
 				lap_txt = "FINAL LAP" if info.lap == r.cfg.laps else "LAP %d/%d" % [info.lap, r.cfg.laps]; lap_t = 0.0
+				if lap_txt == "FINAL LAP": Sound.final_lap()
 			lap_prev = info.lap
 		gap_s = -1.0
 		if info.pos > 1:
@@ -257,8 +259,11 @@ func _warm_fonts() -> void:
 	_warm_glyphs -= 1
 	var u := _sz().y / 390.0
 	for f in [font_b, font_i]:
-		for sz in [9, 10, 11, 12, 13, 15, 18, 22, 24, 26, 30, 34, 72]:
+		for sz in [9, 10, 11, 12, 13, 15, 18, 22, 24, 26, 30]:
 			draw_string(f, Vector2(0, -100), GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz * u), Color(1, 1, 1, 0))
+	# the big ones only ever show digits (speed, countdown): warm just those
+	for sz in [34, 72]:
+		draw_string(font_i, Vector2(0, -100), "0123456789GO!", HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz * u), Color(1, 1, 1, 0))
 
 func _flush_text() -> void:
 	# same font and size together: each is its own glyph texture
