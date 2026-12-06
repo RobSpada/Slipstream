@@ -25,7 +25,7 @@ var rumble_k := 0.0   # fine, fast camera buzz: kerbs, scraping a wall, rubbing 
 var dust_col := Color(0.31, 0.25, 0.17)   # set from the circuit's ground: sand in the desert, earth elsewhere
 var dust_heavy := false                   # sandy run-off throws big plumes
 var flash_t := 99.0; var next_bolt := 10.0
-var rain_mat: ShaderMaterial; var ripple_mat: ShaderMaterial
+var rain_mat: ShaderMaterial; var ripple_mat: ShaderMaterial; var amb_mat: ShaderMaterial
 var spray_col := Color.WHITE
 var thin := 1.0   # share of smoke/dust/spray actually emitted (slower phones shed some, see Race._govern)
 var track: Track
@@ -111,6 +111,53 @@ func _make_rain(C: Dictionary) -> void:
 	ripple_mat.set_shader_parameter("col", Color.html("8c97ab") if C.night else Color.html("c8d2dc")); ripple_mat.set_shader_parameter("amount", 0.45 if C.night else 0.38)
 	var ri := MeshInstance3D.new(); ri.mesh = rm; ri.material_override = ripple_mat; ri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ri.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(ri)
+
+## ambient particles for the landscape (one draw, all on the GPU): snow in the Alps (light flurries, heavier when
+## it's grey or dark), sand blowing across the desert, leaves falling in the forest and the park, fireflies on
+## warm nights. None when it rains (the rain has the screen).
+func make_ambient(biome: String, C: Dictionary) -> void:
+	if C.wet or Q.perf: return
+	var kind := ""
+	if biome == "alpine": kind = "snow"
+	elif biome == "desert" and not C.night: kind = "sand"
+	elif biome in ["forest", "italy"] and not C.night: kind = "leaves"
+	elif biome in ["tropic", "isle", "park", "coast", "hills"] and (C.night or C.tod == "dusk"): kind = "fireflies"
+	if kind == "": return
+	var n: int = { "snow": 900, "sand": 500, "leaves": 160, "fireflies": 140 }[kind]
+	if Q.low: n = n * 6 / 10
+	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
+	for k in n:
+		var sd := Vector3(randf(), randf(), randf()); var w := randf(); var base := verts.size()
+		for c in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			verts.append(sd); uvs.append(c); cols.append(Color(w, 0, 0, 1))
+		idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_COLOR] = cols; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	amb_mat = ShaderMaterial.new(); amb_mat.shader = preload("res://shaders/ambient.gdshader")
+	var heavy: bool = C.night or C.wx == "overcast"
+	match kind:
+		"snow":
+			amb_mat.set_shader_parameter("vel", Vector3(1.2, -2.2, 0.5)); amb_mat.set_shader_parameter("wobble", 0.9)
+			amb_mat.set_shader_parameter("size", 0.3); amb_mat.set_shader_parameter("amount", (0.95 if heavy else 0.55) * (0.6 if C.night else 1.0))
+			amb_mat.set_shader_parameter("col", Color(1, 1, 1)); amb_mat.set_shader_parameter("col2", Color(0.88, 0.93, 1.0))
+			amb_mat.set_shader_parameter("box", Vector3(90, 30, 70))
+		"sand":
+			amb_mat.set_shader_parameter("vel", Vector3(9.0, 0.15, 2.5)); amb_mat.set_shader_parameter("wobble", 0.3)
+			amb_mat.set_shader_parameter("size", 0.11); amb_mat.set_shader_parameter("stretch", 14.0); amb_mat.set_shader_parameter("amount", 0.42)
+			amb_mat.set_shader_parameter("col", Color(0.96, 0.86, 0.66)); amb_mat.set_shader_parameter("col2", Color(0.9, 0.76, 0.55))
+			amb_mat.set_shader_parameter("box", Vector3(90, 2.2, 70))
+		"leaves":
+			amb_mat.set_shader_parameter("vel", Vector3(1.0, -1.1, 0.3)); amb_mat.set_shader_parameter("wobble", 1.4)
+			amb_mat.set_shader_parameter("size", 0.6); amb_mat.set_shader_parameter("spin", true); amb_mat.set_shader_parameter("amount", 0.95)
+			amb_mat.set_shader_parameter("col", Color(0.95, 0.55, 0.15)); amb_mat.set_shader_parameter("col2", Color(0.8, 0.28, 0.12))
+			amb_mat.set_shader_parameter("box", Vector3(90, 16, 70))
+		"fireflies":
+			amb_mat.set_shader_parameter("vel", Vector3(0.2, 0.1, 0.15)); amb_mat.set_shader_parameter("wobble", 1.2)
+			amb_mat.set_shader_parameter("size", 0.45); amb_mat.set_shader_parameter("blink", true); amb_mat.set_shader_parameter("amount", 1.0)
+			amb_mat.set_shader_parameter("col", Color(1.6, 1.8, 0.6)); amb_mat.set_shader_parameter("col2", Color(1.2, 1.9, 0.9))
+			amb_mat.set_shader_parameter("box", Vector3(90, 4, 70)); amb_mat.set_shader_parameter("y0", 0.4)
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = amb_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 200, 2e5)); add_child(mi)
 
 # ---------- emitters (track x/y map to world x/z) ----------
 func spark(x: float, y: float, h: float, n: int, cvx: float, cvy: float) -> void:
@@ -232,6 +279,7 @@ func update(dt: float, focus: Vector2) -> void:
 		if live: s.mat.set_shader_parameter("now", now)
 	shake *= pow(0.04, dt)
 	rumble_k *= pow(0.0005, dt)
+	if amb_mat: amb_mat.set_shader_parameter("focus", focus + Vector2(0, 8))
 	if rain_mat:
 		rain_mat.set_shader_parameter("now", now); rain_mat.set_shader_parameter("focus", focus + Vector2(0, 8))
 		ripple_mat.set_shader_parameter("now", now); ripple_mat.set_shader_parameter("focus", focus + Vector2(0, 8))

@@ -11,6 +11,12 @@ uniform vec4 patch_col : source_color = vec4(1.0);
 uniform float patch_t = 2.0;
 uniform float patch_k = 0.0;
 uniform float rim = 0.12;
+// water (UV2.x = how watery, cut at water_t): a sandy shore, a foam line, shallows, deep water and drifting glints
+uniform float water_t = 2.0;
+uniform vec4 w_deep : source_color = vec4(0.18, 0.52, 0.78, 1.0);
+uniform vec4 w_shallow : source_color = vec4(0.37, 0.82, 0.85, 1.0);
+uniform vec4 w_beach : source_color = vec4(0.92, 0.85, 0.65, 1.0);
+uniform vec4 w_glint : source_color = vec4(1.0);
 
 void fragment() {
 	// the outline noise and the patch texture are only fetched where they can matter (both branches are
@@ -22,6 +28,23 @@ void fragment() {
 	float edge = smoothstep(patch_t - 0.03, patch_t, a) * (1.0 - k);
 	vec3 base = COLOR.rgb * (1.0 - edge * rim * patch_k) * texture(tex, UV).rgb;
 	if (k > 0.0) base = mix(base, patch_col.rgb * texture(patch_tex, UV * 1.7).rgb, k);
+	float wv = UV2.x;
+	if (wv > water_t - 0.07) {
+		wv += (texture(blob, UV * 0.4).r - 0.5) * 0.06;
+		float sand = smoothstep(water_t - 0.055, water_t - 0.045, wv);
+		base = mix(base, w_beach.rgb * texture(tex, UV * 0.7).rgb, sand);
+		float kw = smoothstep(water_t, water_t + 0.006, wv);
+		if (kw > 0.0) {
+			float dpt = smoothstep(water_t, water_t + 0.12, wv);
+			vec3 wc = mix(w_shallow.rgb, w_deep.rgb, dpt);
+			float g1 = texture(blob, UV * 0.9 + vec2(TIME * 0.018, TIME * 0.007)).r;
+			float g2 = texture(blob, UV * 1.4 - vec2(TIME * 0.011, -TIME * 0.015)).r;
+			float glint = smoothstep(0.035, 0.0, abs(g1 + g2 - 1.0)) * (0.35 + 0.65 * dpt);
+			float foam = smoothstep(0.016, 0.0, abs(wv - water_t - 0.012 - sin(TIME * 1.3 + UV.x * 3.0) * 0.004));
+			wc = mix(wc, w_glint.rgb, max(glint * 0.55, foam * 0.85));
+			base = mix(base, wc, kw);
+		}
+	}
 	ALBEDO = base;
 	ROUGHNESS = 0.95;
 }

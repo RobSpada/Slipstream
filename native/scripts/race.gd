@@ -59,6 +59,7 @@ func start(c: Dictionary, hud_node) -> void:
 	# what the tyres kick up: pale sand in the desert, grey grit at the docks, brown earth elsewhere
 	var dc: Color = { "desert": Color(0.86, 0.7, 0.48), "city": Color(0.6, 0.58, 0.54), "alpine": Color(0.62, 0.6, 0.55) }.get(TH.biome, Color(0.52, 0.42, 0.3))
 	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = TH.biome == "desert" and not W.wet
+	fx.make_ambient(TH.biome, W)
 	trial = cfg.get("mode", "") in ["trial", "daily"]
 	_build_cars()
 	if trial: _setup_ghost()
@@ -116,10 +117,15 @@ func _build_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02; env.adjustment_contrast = W.grade[1]
+	# each landscape's light: hot and golden in the desert and in Italy, crisp and blue in the Alps, lush in the
+	# tropics, a touch cooler and greyer at the docks (free: it's the same tonemap pass, different numbers)
+	var lgrade: Array = { "desert": [Color(1.07, 0.98, 0.84), 1.06], "italy": [Color(1.05, 0.99, 0.9), 1.04], "alpine": [Color(0.93, 0.98, 1.07), 0.97],
+		"forest": [Color(0.96, 1.0, 0.93), 1.0], "tropic": [Color(1.02, 1.0, 0.95), 1.09], "isle": [Color(1.02, 1.0, 0.97), 1.06],
+		"coast": [Color(1.01, 1.0, 0.98), 1.05], "city": [Color(0.98, 0.98, 1.02), 0.94] }.get(TH.biome, [Color(1, 1, 1), 1.0])
+	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]); env.adjustment_contrast = W.grade[1]
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = W.sun_col; sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	sun.shadow_opacity = 0.5; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
 	var dir: Vector3 = W.dir
@@ -274,6 +280,9 @@ func _ground_setup(gc: Color) -> void:
 	_gp = FastNoiseLite.new(); _gp.seed = hash(T.def.id) + 7; _gp.frequency = 1.0 / 85.0; _gp.fractal_octaves = 3
 	var pa: Array = TH.get("patch", ["000000", 0.0])
 	_patch_c = _lit_ground(Color.html(pa[0]) * 0.92); _patch_t = 0.3 - float(pa[1]) * 0.55
+	_gw = FastNoiseLite.new(); _gw.seed = hash(T.def.id) + 13; _gw.frequency = 1.0 / 230.0; _gw.fractal_octaves = 2
+	var wa: float = TH.get("water", 0.0)
+	water_t = (0.72 - wa * 0.35) if wa > 0.0 else 1.0
 
 ## the ground colour at a point (a = the patch noise, 0..1; the ground shader cuts the patches from it)
 func ground_at(x: float, y: float, gc: Color) -> Color:
@@ -297,6 +306,11 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
 	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
+	m.set_shader_parameter("water_t", water_t)
+	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	var deep := Color.html(TH.get("water_col", "2f86c8")) * wk; var shallow := Color.html("5fd0d8") * wk; var beach := Color.html(TH.get("shore", "ead9a6")) * wk * (0.8 if W.wet else 1.0)
+	m.set_shader_parameter("w_deep", deep); m.set_shader_parameter("w_shallow", shallow); m.set_shader_parameter("w_beach", beach)
+	m.set_shader_parameter("w_glint", Color(1, 1, 1) * (0.5 if W.night else 0.9))
 	return m
 
 func _ground_mesh(r: Rect2, gc: Color) -> ArrayMesh:
@@ -304,19 +318,46 @@ func _ground_mesh(r: Rect2, gc: Color) -> ArrayMesh:
 	var cell := 16.0
 	var nx := int(ceil(r.size.x / cell)) + 1; var ny := int(ceil(r.size.y / cell)) + 1
 	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array(); var I := PackedInt32Array()
-	V.resize(nx * ny); C.resize(nx * ny); U.resize(nx * ny); Nn.resize(nx * ny); Nn.fill(Vector3.UP)
+	var U2 := PackedVector2Array()
+	V.resize(nx * ny); C.resize(nx * ny); U.resize(nx * ny); Nn.resize(nx * ny); Nn.fill(Vector3.UP); U2.resize(nx * ny)
+	# water: lakes and sea from a broad noise, kept away from the track (stamped out within ~14 m of the barriers,
+	# fading in over the next 25 m), so it's always scenery and never under the road
+	var land := PackedFloat32Array(); land.resize(nx * ny); land.fill(1.0)
+	if water_t < 1.0:
+		var rr := int(ceil(45.0 / cell))
+		for j0 in range(0, T.N, 2):
+			var gi := int(round((T.x[j0] - r.position.x) / cell)); var gj := int(round((T.y[j0] - r.position.y) / cell))
+			var wl := maxf(T.wp[j0], T.wn[j0])
+			for dj in range(-rr, rr + 1):
+				for di in range(-rr, rr + 1):
+					var ii := gi + di; var jj := gj + dj
+					if ii < 0 or jj < 0 or ii >= nx or jj >= ny: continue
+					var k := jj * nx + ii
+					var d := Vector2(r.position.x + ii * cell - T.x[j0], r.position.y + jj * cell - T.y[j0]).length() - wl
+					land[k] = minf(land[k], clampf((d - 5.0) / 12.0, 0.0, 1.0))
 	for j in ny:
 		for i in nx:
 			var x := r.position.x + i * cell; var y := r.position.y + j * cell; var k := j * nx + i
 			V[k] = Vector3(x, 0, y); U[k] = Vector2(x / 24.0, y / 24.0); C[k] = ground_at(x, y, gc)
+			U2[k] = Vector2(water_at(x, y) * land[k] if water_t < 1.0 else 0.0, 0.0)
 	for j in ny - 1:
 		for i in nx - 1:
 			var a := j * nx + i
 			I.append_array([a, a + 1, a + nx, a + 1, a + nx + 1, a + nx])
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_INDEX] = I
+	arr[Mesh.ARRAY_TEX_UV2] = U2
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
+
+var _gw: FastNoiseLite; var water_t := 1.0
+func water_at(x: float, y: float) -> float:
+	return clampf(_gw.get_noise_2d(x, y) * 0.5 + 0.5, 0.0, 1.0)
+
+## is this spot open water? (props, trees and buildings stay out of it; clr = T.clearance at the spot)
+func is_water(x: float, y: float, clr: float, margin := 0.03) -> bool:
+	if water_t >= 1.0: return false
+	return water_at(x, y) * clampf((clr - 5.0) / 12.0, 0.0, 1.0) > water_t - margin
 
 func _build_track() -> void:
 	var b := T.bounds
@@ -327,6 +368,16 @@ func _build_track() -> void:
 	var gtex := tx_("noise_" + TH.tex)
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.material_override = _ground_mat(gtex); add_child(ground)
+	if water_t < 1.0:
+		var nw := 0
+		for i in range(0, T.N, 5):
+			for sg: float in [-1.0, 1.0]:
+				for off: float in [10.0, 20.0, 35.0]:
+					var q := T.P(i, sg * (T.wall(i, sg) + off))
+					if is_water(q.x, q.y, T.clearance(q.x, q.y), 0.0):
+						nw += 1
+						if not prop_seen.has("water"): prop_seen["water"] = q
+		if Q.flag("verbose"): print("WATER spots ", nw)
 	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
 	cloud_k = 0.0 if (W.night or Q.perf) else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
 	# physics: ground plane + barrier walls (debris collides with them)
@@ -347,8 +398,10 @@ func _build_track() -> void:
 		var a := T.P(i, -T.wn[i]); var bb := T.P(i, T.wp[i])
 		var ca := ground_at(a.x, a.y, gc) * 1.08; var cb := ground_at(bb.x, bb.y, gc) * 1.08; ca.a = 1.0; cb.a = 1.0
 		return [a, bb, ca, 0.012, cb], verge_mat)
-	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40, 0.42, 0.48), 0.02], road)
-	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35, 0.365, 0.42), 0.022], road)
+	# asphalt colour by landscape: sun-bleached and warm in the desert, fresh and dark at the docks
+	var at: Color = { "desert": Color(1.12, 1.04, 0.92), "city": Color(0.86, 0.86, 0.88), "alpine": Color(0.98, 1.0, 1.04), "italy": Color(1.05, 1.0, 0.94) }.get(TH.biome, Color(1, 1, 1))
+	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40 * at.r, 0.42 * at.g, 0.48 * at.b), 0.02], road)
+	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35 * at.r, 0.365 * at.g, 0.42 * at.b), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
@@ -583,7 +636,7 @@ func _build_track() -> void:
 		var p := T.P(i, sg * dd)
 		var clr := T.clearance(p.x, p.y)
 		var rr := R.randf(); var r3 := R.randf()
-		if _in_keep(p.x, p.y, 6.0): continue
+		if _in_keep(p.x, p.y, 6.0) or is_water(p.x, p.y, clr, 0.08): continue
 		var is_bld: bool = (T.def.get("city", false) and rr < 0.55) or rr >= 0.85
 		if is_bld:
 			var half := Vector2(10 + r3 * 12, 10 + fmod(r3 * 7, 1.0) * 12).length() / 2
@@ -702,8 +755,35 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 					var l0: float = T.line[i0] + lat0 + w + sin(u0 * 9.0 + ph) * amp; var l1: float = T.line[i1] + lat0 + w + sin(u1 * 9.0 + ph) * amp
 					var ca := rubber; ca.a = al.call(u0); var cb := rubber; cb.a = al.call(u1)
 					quad.call(T.P(i0, l0 - 0.11), T.P(i0, l0 + 0.11), T.P(i1, l1 - 0.11), T.P(i1, l1 + 0.11), 0.024, ca, cb)
+	# cracks: thin dark zig-zags across the asphalt
+	for k in 46:
+		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-D.HW + 0.8, D.HW - 0.8)
+		var ca := Color(0.08, 0.08, 0.1) * dim; ca.a = R.randf_range(0.2, 0.34)
+		var segs := R.randi_range(3, 6); var di := 0.0; var dl := 0.0
+		for sgi in segs:
+			var ni := di + R.randf_range(0.2, 0.9); var nl := dl + R.randf_range(-0.6, 0.6)
+			var a0 := T.P((i + int(di)) % T.N, lat + dl); var a1 := T.P((i + int(ni)) % T.N, lat + nl)
+			var d := (a1 - a0); var sd := Vector2(-d.y, d.x).normalized() * 0.035
+			quad.call(a0 - sd, a0 + sd, a1 - sd, a1 + sd, 0.024, ca, ca)
+			di = ni; dl = nl
+	# tyre tracks on the grass where cars ran wide out of the corners
+	var mud := Color(0.16, 0.12, 0.08) * dim
+	for z in brake_zones:
+		if R.randf() < 0.45: continue
+		var ie: int = z[0]
+		var sg := -signf(T.curv[(ie + int(12 / T.ds)) % T.N]) if T.curv[(ie + int(12 / T.ds)) % T.N] != 0.0 else 1.0
+		var n := int(R.randf_range(22.0, 40.0) / T.ds); var st := ie + int(R.randf_range(10.0, 25.0) / T.ds)
+		var peak := R.randf_range(1.5, 3.5)
+		for w: float in [-0.75, 0.75]:
+			for k in n:
+				var u0 := float(k) / n; var u1 := float(k + 1) / n
+				var i0 := (st + k) % T.N; var i1 := (st + k + 1) % T.N
+				var o0 := D.HW + 1.3 + sin(u0 * PI) * peak + w; var o1 := D.HW + 1.3 + sin(u1 * PI) * peak + w
+				if o0 > T.wall(i0, sg) - 0.6 or o1 > T.wall(i1, sg) - 0.6: continue
+				var c0 := mud; c0.a = 0.32 * sin(u0 * PI); var c1 := mud; c1.a = 0.32 * sin(u1 * PI)
+				quad.call(T.P(i0, sg * (o0 - 0.12)), T.P(i0, sg * (o0 + 0.12)), T.P(i1, sg * (o1 - 0.12)), T.P(i1, sg * (o1 + 0.12)), 0.024, c0, c1)
 	# repaired asphalt patches
-	for k in 18:
+	for k in 32:
 		# darker, fainter, with a soft rim so they read as resurfaced asphalt rather than tiles
 		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-D.HW + 1.2, D.HW - 1.2); var hw := R.randf_range(0.7, 1.7)
 		var n := R.randi_range(1, 3)
@@ -770,7 +850,9 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var o: float = grass_spot.call(i, sg)
 		if o < 0: continue
 		var p := T.P(i, sg * o)
-		if o > T.wall(i, sg) and T.clearance(p.x, p.y) < 1.5: continue
+		if o > T.wall(i, sg):
+			var tc := T.clearance(p.x, p.y)
+			if tc < 1.5 or is_water(p.x, p.y, tc, 0.07): continue
 		tufts.append([p, R.randf(), R.randf()])
 	var ncl := 0 if Q.perf else int((28 if Q.low else 60) * (0.3 if veg < 1.0 else 1.0))
 	for k in ncl:
@@ -778,6 +860,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var o: float = grass_spot.call(i, sg)
 		if o < 0: continue
 		var c0 := T.P(i, sg * o); var hue: float = [0.13, 0.95, 0.0, 0.78][R.randi_range(0, 3)]
+		if is_water(c0.x, c0.y, T.clearance(c0.x, c0.y), 0.08): continue
 		for f in R.randi_range(6, 14):
 			var p := c0 + Vector2(R.randf_range(-1.8, 1.8), R.randf_range(-1.8, 1.8))
 			if T.clearance(p.x, p.y) < 0.5 and absf(T.lateral_at(T.nearest_idx(p.x, p.y, i, 6), p.x, p.y)) < D.HW + 1.8: continue
@@ -835,7 +918,8 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 			var sz: Array = Props.SIZE[kind]; var rad: float = sz[0]; var back := 3.5 if sz[1] else 0.0
 			var off := T.wall(i, sg) + 1.0 + rad + back + pow(R.randf(), 1.7) * 28.0
 			var p := T.P(i, sg * off) + Vector2(R.randf_range(-2.5, 2.5), R.randf_range(-2.5, 2.5))
-			if T.clearance(p.x, p.y) < rad + 0.6 + back or not free.call(p.x, p.y, rad): continue
+			var pclr := T.clearance(p.x, p.y)
+			if pclr < rad + 0.6 + back or not free.call(p.x, p.y, rad) or is_water(p.x, p.y, pclr, 0.06): continue
 			var sc := 0.8 + R.randf() * 0.45; var yaw := R.randf() * TAU
 			if kind == "container":
 				yaw = T.yaw(i) + (0.0 if R.randf() < 0.7 else PI / 2)
@@ -963,7 +1047,8 @@ func _landmark() -> void:
 					var ok := true
 					for q: Vector2 in pts:
 						var a := p + q
-						if T.clearance(a.x, a.y) < rad + 1.5 or _in_keep(a.x, a.y, rad): ok = false; break
+						var aclr := T.clearance(a.x, a.y)
+						if aclr < rad + 1.5 or _in_keep(a.x, a.y, rad) or (kind != "balloons" and is_water(a.x, a.y, aclr, 0.1)): ok = false; break
 						var b := a + lean
 						if T.clearance(b.x, b.y) < 2.5: ok = false; break
 					if not ok: continue
