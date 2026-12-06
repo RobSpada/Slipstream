@@ -21,6 +21,9 @@ var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray:
 var skids: MultiMesh; var skid_k := 0
 var debris_list: Array = []
 var shake := 0.0
+var rumble_k := 0.0   # fine, fast camera buzz: kerbs, scraping a wall, rubbing doors (decays in a few frames)
+var dust_col := Color(0.31, 0.25, 0.17)   # set from the circuit's ground: sand in the desert, earth elsewhere
+var dust_heavy := false                   # sandy run-off throws big plumes
 var flash_t := 99.0; var next_bolt := 10.0
 var rain_mat: ShaderMaterial; var ripple_mat: ShaderMaterial
 var spray_col := Color.WHITE
@@ -122,10 +125,14 @@ func puff(x: float, y: float, h: float, dark: bool, cvx: float, cvy: float) -> v
 	var g := (0.12 + randf() * 0.08) if dark else (0.72 + randf() * 0.15)
 	smoke.emit(Vector3(x + (randf() - 0.5) * 0.6, h, y + (randf() - 0.5) * 0.6), Vector3(cvx * 0.3 + (randf() - 0.5), 1.2 + randf(), cvy * 0.3 + (randf() - 0.5)), 1.3 + randf() * 0.9, Color(g, g, g * 1.02), 1.3 if dark else 1.0, now)
 
-func dust(x: float, y: float, cvx: float, cvy: float) -> void:
+func dust(x: float, y: float, cvx: float, cvy: float, big := false) -> void:
 	if thin < 1.0 and randf() > thin: return
-	var g := 0.5 + randf() * 0.12
-	smoke.emit(Vector3(x + (randf() - 0.5) * 0.5, 0.4, y + (randf() - 0.5) * 0.5), Vector3(cvx * 0.25 + (randf() - 0.5) * 2, 0.6 + randf(), cvy * 0.25 + (randf() - 0.5) * 2), 0.9 + randf() * 0.7, Color(g * 0.62, g * 0.5, g * 0.34), 0.9, now)
+	var g := 0.88 + randf() * 0.24
+	var sz := (1.25 + randf() * 0.5) if big else 0.9
+	smoke.emit(Vector3(x + (randf() - 0.5) * 0.5, 0.4, y + (randf() - 0.5) * 0.5), Vector3(cvx * 0.25 + (randf() - 0.5) * 2, 0.6 + randf() * (1.8 if big else 1.0), cvy * 0.25 + (randf() - 0.5) * 2), (1.2 if big else 0.9) + randf() * 0.7, dust_col * g, sz, now)
+
+func rumble(k: float) -> void:
+	rumble_k = maxf(rumble_k, k)
 
 func spray_at(x: float, y: float, cvx: float, cvy: float, big: bool) -> void:
 	if spray == null or (thin < 1.0 and randf() > thin): return
@@ -209,6 +216,7 @@ func update(dt: float, focus: Vector2) -> void:
 		if s.node.visible != live: s.node.visible = live
 		if live: s.mat.set_shader_parameter("now", now)
 	shake *= pow(0.04, dt)
+	rumble_k *= pow(0.0005, dt)
 	if rain_mat:
 		rain_mat.set_shader_parameter("now", now); rain_mat.set_shader_parameter("focus", focus + Vector2(0, 8))
 		ripple_mat.set_shader_parameter("now", now); ripple_mat.set_shader_parameter("focus", focus + Vector2(0, 8))

@@ -19,6 +19,7 @@ var clean_laps := 0; var _lap_hits := 0; var _lap_off := 0.0
 var car_lap_start := {}; var field_best := {}
 var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
 var look_x := 0.0; var look_y := 0.0
+var zoom_k := 1.0; var roll := 0.0; var kerb_t := 0.0   # camera: speed pull-back, corner lean
 var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; var svy := 0.0
 var zoom := 1
 var camera: Camera3D; var env: Environment; var sun: DirectionalLight3D; var sky_mat: ShaderMaterial
@@ -55,6 +56,9 @@ func start(c: Dictionary, hud_node) -> void:
 	_build_environment()
 	_build_track()
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
+	# what the tyres kick up: pale sand in the desert, grey grit at the docks, brown earth elsewhere
+	var dc: Color = { "desert": Color(0.86, 0.7, 0.48), "city": Color(0.6, 0.58, 0.54), "alpine": Color(0.62, 0.6, 0.55) }.get(TH.biome, Color(0.52, 0.42, 0.3))
+	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = TH.biome == "desert" and not W.wet
 	trial = cfg.get("mode", "") in ["trial", "daily"]
 	_build_cars()
 	if trial: _setup_ghost()
@@ -1182,14 +1186,24 @@ func _update(dt: float) -> void:
 				for k in int(nE + randf()): fx.spray_at(Wh.wx, Wh.wy, c.vx, c.vy, i >= 2 and c.speed > 22 and randf() < 0.3)
 		for i in 4:
 			var Wh: Dictionary = c.wheels[i]; var Dw: Dictionary = c.dmg.wheels[i]
-			if Wh.grass and c.speed > 6 and randf() < dt * 9: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy)
-			elif Wh.gravel and c.speed > 3 and randf() < dt * 30: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy)
+			if Wh.grass and c.speed > 6 and randf() < dt * (26.0 if fx.dust_heavy else 9.0): fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, fx.dust_heavy)
+			elif Wh.gravel and c.speed > 3 and randf() < dt * 30: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, c.speed > 14)
 			if Wh.slip > 0.45 and c.speed > 5:
 				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off)
 				if Wh.slip > 0.75 and randf() < dt * 14: fx.puff(Wh.wx, Wh.wy, 0.4, false, c.vx, c.vy)
 			else: Wh.last_skid = null
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
+	# riding the kerbs: a fast buzz through the camera and a tick in the hand
+	if P.speed > 8 and P.idx >= 0 and absf(T.curv[P.idx]) >= 1.0 / 75:
+		var on := 0
+		for i in 4:
+			var Wh: Dictionary = P.wheels[i]; var lat := absf(T.lateral_at(P.idx, Wh.wx, Wh.wy))
+			if lat > D.HW - 0.1 and lat < D.HW + 1.3: on += 1
+		if on > 0:
+			fx.rumble(0.05 + 0.025 * on + P.speed * 0.0012)
+			kerb_t -= dt
+			if kerb_t <= 0.0: kerb_t = 0.09; Haptics.tick(6)
 	Q.add("fxspawn", _te); _te = Q.t()
 	fx.update(dt, Vector2(cx, cy))
 	Q.add("fx", _te)
@@ -1429,7 +1443,10 @@ func _draw(dt: float) -> void:
 			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y)), Vector3(c.ix, 0.04, c.iy)))
 	Q.add("carrender", _tr)
 	var P := player
-	var Z: float = [40.0, 50.0, 64.0][zoom]
+	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)
+	var spd_k := smoothstep(8.0, 62.0, maxf(0.0, P.fwd_speed))
+	zoom_k += (1.0 + 0.16 * spd_k - zoom_k) * minf(1.0, dt * 1.6)
+	var Z: float = [40.0, 50.0, 64.0][zoom] * zoom_k
 	var fv := 1.0 - exp(-dt * 2.2)
 	svx += (P.vx - svx) * fv; svy += (P.vy - svy) * fv
 	# Look-ahead framing: aim at the road the car is about to drive (about a second out along the racing line),
@@ -1458,7 +1475,9 @@ func _draw(dt: float) -> void:
 	cvx = (cvx - w0 * (cvx + w0 * ex) * dt) * e; cvy = (cvy - w0 * (cvy + w0 * ey) * dt) * e
 	cx = tx + nx; cy = ty + ny
 	var sh := fx.shake; var tt := Time.get_ticks_msec() / 1000.0
-	var jx := sin(tt * 47) * sh * 0.5; var jy := sin(tt * 39 + 1.3) * sh * 0.5
+	var rb := fx.rumble_k if Save.S.opt.get("shake", true) else 0.0
+	if not Save.S.opt.get("shake", true): sh = 0.0
+	var jx := sin(tt * 47) * sh * 0.5 + sin(tt * 131) * rb * 0.35; var jy := sin(tt * 39 + 1.3) * sh * 0.5 + sin(tt * 113 + 0.7) * rb * 0.35
 	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
 	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
 	# keep-out: the player's car always stays in the middle of the screen, clear of the steering wheel (bottom
@@ -1473,6 +1492,10 @@ func _draw(dt: float) -> void:
 		cx += dxw; cy += dyw; look_x += dxw; look_y += dyw
 		camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
 		camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
+	# lean into the corners: the horizon tilts a touch with the cornering force (yaw rate x speed)
+	var want_roll := clampf(-P.w * P.speed * 0.0016, -0.045, 0.045) if P.fwd_speed > 3.0 else 0.0
+	roll += (want_roll - roll) * minf(1.0, dt * 3.0)
+	if absf(roll) > 0.0005: camera.rotate_object_local(Vector3(0, 0, 1), roll)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
 	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)
 	if flood_lights.size():

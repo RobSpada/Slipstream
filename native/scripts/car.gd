@@ -642,7 +642,10 @@ static func wall_collide(car: Car, T: Track, dt: float) -> void:
 		if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn, "wall")
 		elif absf(vt) > 3:
 			car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
-			if Fx.i: Fx.i.spark(wx, wy, 0.4, 1, car.vx, car.vy)
+			# grinding along the barrier: a steady fountain of sparks thrown back along the wall
+			if Fx.i:
+				Fx.i.spark(wx, wy, 0.4, 2 + int(absf(vt) / 12.0), car.vx, car.vy)
+				if car.is_player: Fx.i.rumble(0.18)
 
 static func car_collide(A: Car, B: Car) -> void:
 	var dx := B.x - A.x; var dy := B.y - A.y
@@ -694,6 +697,10 @@ static func car_collide(A: Car, B: Car) -> void:
 		A.impact(pp.x, pp.y, -nx, -ny, sp * kf, "car"); B.impact(pp.x, pp.y, nx, ny, sp * kf, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
+		# door-to-door rubbing: sparks where the bodywork grinds
+		if Fx.i and absf(vt) > 2.0:
+			Fx.i.spark(pp.x, pp.y, 0.55, 1 + int(absf(vt) / 8.0), (A.vx + B.vx) * 0.5, (A.vy + B.vy) * 0.5)
+			if A.is_player or B.is_player: Fx.i.rumble(0.14)
 
 ## the comic ink pass draws all outlines now; the old inverted-hull shells are kept only as an option
 const HULL_OUTLINE := false
