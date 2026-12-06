@@ -519,9 +519,10 @@ func _build_track() -> void:
 	var crowd := []
 	var step := int(T.N / 4)
 	for i in range(30, T.N, step):
-		var p := T.P(i, T.wp[i] + 14)
-		if not far_ok.call(p.x, p.y, 15.0): continue
+		var p := T.P(i, T.wp[i] + 16.5)
+		if not far_ok.call(p.x, p.y, 13.8): continue
 		_keep.append([p.x, p.y, 17.0])
+		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
 		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
 		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("3fa7ff") if r2 % 2 else Color.html("ffffff"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
 		box(27, 0.3, 6.5, Color.html("ff4d6d"), Vector3(0, 5.2, -0.5), 0, grp)
@@ -532,9 +533,8 @@ func _build_track() -> void:
 					var lx := -12 + c2 * 0.72 + (R.randf() - 0.5) * 0.2; var lz := -2.2 + r2 * 1.3
 					crowd.append([p.x + lx * cos(yy) + lz * sin(yy), p.y - lx * sin(yy) + lz * cos(yy), 1.0 + r2 * 0.8 + 0.4, R.randf()])
 	if crowd.size():
-		var cg := BoxMesh.new(); cg.size = Vector3(0.45, 0.7, 0.35)
 		var pal := ["e5484d", "1f6feb", "f5a623", "f2f2f2", "16a36a", "C80ADC", "222831", "ff7a00"]
-		multimesh(cg, crowd, func(it): return [Transform3D(Basis(), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], inst_mat, false)
+		multimesh(Life.person_mesh(), crowd, func(it): return [Transform3D(Basis(Vector3.UP, T.yaw(0) * 0.0), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], Life.crowd_mat(), false)
 	# floodlight towers
 	var lamp_on: bool = W.flood > 0
 	for i in range(0, T.N, int(T.N / 8)):
@@ -727,7 +727,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		mm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; mm.cull_mode = BaseMaterial3D.CULL_DISABLED; mm.roughness = 0.9; toon(mm)
 		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 	# ---- marshal posts
-	var mb := Geo.Builder.new(); var posts := 0
+	var mb := Geo.Builder.new(); var posts := 0; var flag_list := []
 	var flagc := [Color(0.1, 0.75, 0.3), Color(1.0, 0.82, 0.1), Color(0.15, 0.4, 0.95)]
 	for i in range(int(40 / T.ds), T.N, int(260 / T.ds)):
 		var sg := 1.0 if posts % 2 == 0 else -1.0
@@ -741,10 +741,13 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		add_box.call(2.0, 0.18, 1.9, 0, 2.2, 0, Color(0.96, 0.96, 0.96))
 		add_box.call(1.2, 0.5, 0.06, 0, 1.4, -sg * 0.81, Color(0.2, 0.25, 0.35))
 		add_box.call(0.08, 3.6, 0.08, 1.05, 1.8, -sg * 0.5, Color(0.85, 0.85, 0.88))
-		add_box.call(0.9, 0.6, 0.04, 1.5, 3.25, -sg * 0.5, flagc[posts % 3])
+		var fc: Color = flagc[posts % 3] * (0.55 if W.night else 1.0); fc.a = 1.0
+		flag_list.append([tr * Geo.M(1.09, 3.25, -sg * 0.5), fc])
+		if not prop_seen.has("flag"): prop_seen["flag"] = p
 		posts += 1
 	if posts > 0:
 		var pm := MeshInstance3D.new(); pm.mesh = mb.build(); pm.material_override = vc_mat(null, 0.85); add_child(pm)
+	life = Life.new(); add_child(life); life.setup(self, flag_list, TH.biome, W.night)
 	# ---- grass tufts and wildflowers
 	var tufts := []; var flowers := []
 	var grass_spot := func(i: int, sg: float) -> float:
@@ -940,6 +943,7 @@ func _in_keep(x: float, y: float, r: float) -> bool:
 ## the circuit's landmark (Landmarks): the closest spot behind the barrier where all of it, and the lean of its
 ## height towards the camera, stays clear of the road - preferably on the far (top-of-screen) side of the track
 var landmark: Landmarks
+var life: Life
 func _landmark() -> void:
 	if Q.flag("noprops"): return
 	var kind: String = Landmarks.BY_TRACK.get(T.def.id, "")
@@ -1304,6 +1308,7 @@ func _track(c: Car) -> void:
 	c.idx = ni; c.prog = c.laps * T.N + ni
 	if not c.finished and c.laps >= cfg.laps:
 		c.finished = true; c.finish_time = time
+		if c.is_player and life and not c.retired and not c.wrecked: life.celebrate()
 
 # ---------------- time trial: ghosts ----------------
 func _setup_ghost() -> void:
@@ -1534,6 +1539,7 @@ func _draw(dt: float) -> void:
 		cx += dxw; cy += dyw; look_x += dxw; look_y += dyw
 		camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
 		camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
+	if life: life.tick(dt, P, cars, time)
 	# lean into the corners: the horizon tilts a touch with the cornering force (yaw rate x speed)
 	var want_roll := clampf(-P.w * P.speed * 0.0016, -0.045, 0.045) if P.fwd_speed > 3.0 else 0.0
 	roll += (want_roll - roll) * minf(1.0, dt * 3.0)

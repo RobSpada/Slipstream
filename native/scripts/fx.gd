@@ -17,7 +17,7 @@ class PSys:
 
 var W: Dictionary
 var now := 0.0
-var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray: PSys
+var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray: PSys; var confetti_s: PSys; var fireworks: PSys
 var skids: MultiMesh; var skid_k := 0
 var debris_list: Array = []
 var shake := 0.0
@@ -40,6 +40,9 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	# rain spray is big soft quads stacked on top of each other: on phones half as many, each a bit denser
 	spray = _psys(700, mix_sh, dot, { "gravity": -0.3, "drag": 2.0, "s0": 0.8, "grow": 4.0, "a0": 0.36 if Q.low else 0.24 }) if conditions.wet else null
 	spray_col = (conditions.fog_col as Color) * (1.6 if conditions.night else 1.12)
+	# the finish party: same two shaders as the sparks and the spray, so nothing new to compile at the flag
+	confetti_s = _psys(360, mix_sh, dot, { "gravity": 1.6, "drag": 1.4, "s0": 0.6, "grow": 0.0, "a0": 1.0, "fade_in": 30.0 })
+	fireworks = _psys(420, add_sh, dot, { "gravity": 3.0, "drag": 1.6, "s0": 0.9, "grow": -0.5, "a0": 1.0, "fade_in": 40.0 })
 	# skid marks
 	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
 	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; skids.mesh = q
@@ -131,6 +134,18 @@ func dust(x: float, y: float, cvx: float, cvy: float, big := false) -> void:
 	var sz := (1.25 + randf() * 0.5) if big else 0.9
 	smoke.emit(Vector3(x + (randf() - 0.5) * 0.5, 0.4, y + (randf() - 0.5) * 0.5), Vector3(cvx * 0.25 + (randf() - 0.5) * 2, 0.6 + randf() * (1.8 if big else 1.0), cvy * 0.25 + (randf() - 0.5) * 2), (1.2 if big else 0.9) + randf() * 0.7, dust_col * g, sz, now)
 
+const PARTY := [Color(1, 0.25, 0.4), Color(1, 0.85, 0.15), Color(0.2, 0.6, 1), Color(0.3, 0.95, 0.5), Color(0.8, 0.35, 1), Color(1, 1, 1)]
+func confetti(p: Vector3) -> void:
+	confetti_s.emit(p, Vector3(randf_range(-3, 3), randf_range(0, 3), randf_range(-3, 3)), 2.5 + randf() * 2.0, PARTY[randi() % PARTY.size()], 0.7 + randf() * 0.6, now)
+
+func firework(p: Vector3) -> void:
+	var c: Color = PARTY[randi() % PARTY.size()] * 3.0
+	var n := 36 if Q.low else 60
+	for k in n:
+		var d := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(10.0, 14.0)
+		fireworks.emit(p, d, 1.1 + randf() * 0.5, c, 1.0, now)
+	Sound.firework()
+
 func rumble(k: float) -> void:
 	rumble_k = maxf(rumble_k, k)
 
@@ -210,7 +225,7 @@ func _aabb(n: Node3D) -> AABB:
 
 func update(dt: float, focus: Vector2) -> void:
 	now += dt
-	for s in [sparks, flames, glass, smoke, spray]:
+	for s in [sparks, flames, glass, smoke, spray, confetti_s, fireworks]:
 		if s == null: continue
 		var live: bool = now < s.until
 		if s.node.visible != live: s.node.visible = live

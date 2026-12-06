@@ -271,6 +271,10 @@ func _race(spec: String) -> void:
 	print("RACE %s sim=%.2fms/frame frame=%.1fms laps=%d pos=%d debris=%d zoneF=%s verts=%d" % [spec, sim_ms, fr_ms, R.player.laps, R.order().find(R.player) + 1, R.fx.debris_list.size(), ",".join(dm),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	await _snap("race_%s_%s_%s" % [trk, tod, wx])
+	if args.has("party"):
+		R.life.celebrate(); R.life.flock_t = 0.0
+		await get_tree().create_timer(1.6).timeout
+		await _snap("party_%s" % trk)
 	if args.has("props"):
 		R.active = false
 		for k in R.prop_seen:

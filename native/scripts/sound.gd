@@ -263,6 +263,8 @@ func crash(sev: float, car) -> void:
 
 func glass(car) -> void: play("glass", 0.8 * near(car), randf_range(0.95, 1.05))
 func pop(car) -> void: play("pop", 0.9 * near(car))
+func firework() -> void: play("firework", 0.5, randf_range(0.85, 1.15))
+func cheer() -> void: play("cheer", 0.75)
 func clank(car) -> void: play("clank", 0.8 * near(car))
 func thunder(dist: float) -> void: play("thunder_near" if dist < 0.45 else "thunder_far", 1.0 - dist * 0.5)
 func beep(go: bool) -> void: play("beep_go" if go else "beep", 0.6)
