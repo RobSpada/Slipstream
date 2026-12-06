@@ -415,15 +415,6 @@ func _build_track() -> void:
 		strip(func(i):
 			if absf(T.curv[i]) < 1.0 / 75: return null
 			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), kerb_a if int(i / 1.5) % 2 == 0 else kerb_b, 0.035], road)
-		# painted run-off on the outside of the corners (the circuit's colours, in broad blocks)
-		if TH.has("paint"):
-			strip(func(i):
-				if absf(T.curv[i]) < 1.0 / 110: return null
-				var o1 := minf(D.HW + 3.4, T.wall(i, sg) - 0.4)
-				var g0 := T.gravel_from(i, sg)
-				if g0 > 0: o1 = minf(o1, g0 - 0.4)
-				if o1 < D.HW + 1.8: return null
-				return [T.P(i, sg * (D.HW + 1.3)), T.P(i, sg * o1), paint_a if int(i / 3) % 2 == 0 else paint_b, 0.03], road)
 		# gravel traps in the run-off: a band of at most ~11 m behind a strip of grass, with a darker grass lip
 		var g_end := func(i: int) -> float: return T.gravel_to(i, sg)
 		strip(func(i):
