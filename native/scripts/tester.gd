@@ -175,6 +175,15 @@ func _shot_menu(which: String) -> void:
 			main.ui.title(); main.showroom.podium(1)
 	await _frames(40)
 	for n in main.ui.get_children(): _dump(n, 0)
+	if main.ui.body:
+		print("UI size ", main.ui.size, " pages ", main.ui.pages.size())
+		for c in main.ui.body.get_children(): print("  body ", c.get_class(), " vis=", c.visible, " min=", (c as Control).get_combined_minimum_size())
+		print("  pin min ", main.ui.pinbox.get_combined_minimum_size(), " nav ", main.ui.nav.visible)
+		print("  panel min ", main.ui.panel.get_combined_minimum_size(), " body min ", main.ui.body.get_combined_minimum_size(), " body size ", main.ui.body.size)
+		var lft = main.ui.panel.get_parent().get_child(0)
+		print("  left min ", lft.get_combined_minimum_size())
+		for c in main.ui.get_children(): print("  ui child ", c.get_class(), " pos ", c.position, " size ", c.size, " min ", c.get_combined_minimum_size(), " anch ", [c.anchor_left, c.anchor_top, c.anchor_right, c.anchor_bottom], " offs ", [c.offset_left, c.offset_top, c.offset_right, c.offset_bottom])
+		for c in lft.get_children(): print("    left ", c.get_class(), " ", c.get_combined_minimum_size())
 	await _snap(which)
 
 func _dump(n: Node, d: int) -> void:

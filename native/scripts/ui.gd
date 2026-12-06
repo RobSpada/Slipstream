@@ -4,11 +4,22 @@ extends Control
 
 signal start_race(cfg: Dictionary)
 
+# ---- the look: dark "pit wall" glass, magenta for what you press, yellow for money and highlights, slanted
+# buttons and bold italic type (racing livery, not a settings app)
 const MAG := Color("C80ADC")
-const INK := Color("15171b")
-const MUTED := Color("6b7178")
+const MAG_HI := Color("e04bf0")
+const INK := Color("f4f2fa")
+const MUTED := Color("9d98b0")
+const YEL := Color("ffd21f")
+const GOOD := Color("3ddc84")
+const BAD := Color("ff5a6a")
+const WARN := Color("ff8a3d")
+const CARD := Color("24202f")
+const CARD_HI := Color("322c44")
+const BG := Color(0.075, 0.066, 0.105, 0.94)
+const SK := 0.2   # slant of buttons and plates
 var theme_: Theme
-var fb: FontVariation; var fi: FontVariation; var fr: FontVariation
+var fb: FontVariation; var fi: FontVariation; var fr: FontVariation; var fcap: FontVariation
 var q := { "track": "harbour", "laps": 3, "lvl": 0, "wx": "clear", "tm": "day" }
 var screen := ""
 var panel: PanelContainer; var body: VBoxContainer
@@ -33,23 +44,31 @@ func _ready() -> void:
 	_fit_safe(); get_viewport().size_changed.connect(_fit_safe)
 	apply_options.call_deferred()
 	var base: Font = load("res://fonts/Saira.ttf"); var it: Font = load("res://fonts/Saira-Italic.ttf")
-	fr = FontVariation.new(); fr.base_font = base; fr.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 500 }
-	fb = FontVariation.new(); fb.base_font = base; fb.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 700 }
-	fi = FontVariation.new(); fi.base_font = it; fi.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 800 }
+	var tag := func(k: String) -> int: return TextServerManager.get_primary_interface().name_to_tag(k)
+	fr = FontVariation.new(); fr.base_font = base; fr.variation_opentype = { tag.call("wght"): 500 }
+	fb = FontVariation.new(); fb.base_font = base; fb.variation_opentype = { tag.call("wght"): 700 }
+	fi = FontVariation.new(); fi.base_font = it; fi.variation_opentype = { tag.call("wght"): 800 }
+	fcap = FontVariation.new(); fcap.base_font = base; fcap.variation_opentype = { tag.call("wght"): 700 }; fcap.spacing_glyph = 2
 	theme_ = Theme.new(); theme_.default_font = fr; theme_.default_font_size = 18
-	var sb := func(c: Color, rad := 14, pad := 12) -> StyleBoxFlat:
-		var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(rad); s.content_margin_left = pad; s.content_margin_right = pad; s.content_margin_top = pad * 0.6; s.content_margin_bottom = pad * 0.6; return s
-	theme_.set_stylebox("normal", "Button", sb.call(Color("eef0f3")))
-	theme_.set_stylebox("hover", "Button", sb.call(Color("e3e6ea")))
-	theme_.set_stylebox("pressed", "Button", sb.call(Color("d6dade")))
-	theme_.set_stylebox("disabled", "Button", sb.call(Color("f3f4f6")))
+	theme_.set_stylebox("normal", "Button", _sb(CARD, 6, 14, SK, Color(0, 0, 0, 0.35)))
+	theme_.set_stylebox("hover", "Button", _sb(CARD_HI, 6, 14, SK, Color(0, 0, 0, 0.35)))
+	theme_.set_stylebox("pressed", "Button", _sb(CARD_HI.lightened(0.08), 6, 14, SK, Color(0, 0, 0, 0.0)))
+	theme_.set_stylebox("disabled", "Button", _sb(Color("18161f"), 6, 14, SK))
 	theme_.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	theme_.set_color("font_color", "Button", INK); theme_.set_color("font_disabled_color", "Button", Color("aab0b7"))
+	theme_.set_color("font_color", "Button", INK); theme_.set_color("font_disabled_color", "Button", Color("5d596c"))
 	theme_.set_color("font_hover_color", "Button", INK); theme_.set_color("font_pressed_color", "Button", INK)
 	theme_.set_font("font", "Button", fb)
 	theme_.set_color("font_color", "Label", INK)
-	theme_.set_stylebox("panel", "PanelContainer", sb.call(Color(1, 1, 1, 0.95), 22, 18))
+	theme_.set_stylebox("panel", "PanelContainer", _sb(BG, 14, 20))
 	theme = theme_
+
+## a flat box: colour, corner radius, padding, slant, and an optional darker bottom edge (a pressable lip)
+func _sb(c: Color, rad := 6, pad := 12, skew := 0.0, lip := Color(0, 0, 0, 0)) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(rad); s.skew = Vector2(skew, 0)
+	s.content_margin_left = pad + absf(skew) * 20; s.content_margin_right = pad + absf(skew) * 20; s.content_margin_top = pad * 0.6; s.content_margin_bottom = pad * 0.6
+	if lip.a > 0: s.border_width_bottom = 3; s.border_color = lip
+	s.anti_aliasing = true
+	return s
 
 # ---------------- widgets ----------------
 func clear_screen() -> void:
@@ -63,33 +82,54 @@ func lbl(t: String, sz := 18, col := INK, f: Font = null, wrap := false) -> Labe
 
 func btn(t: String, cb: Callable, kind := "", disabled := false, sz := 18) -> Button:
 	var b := Button.new(); b.text = t; b.disabled = disabled; b.add_theme_font_size_override("font_size", sz)
-	if kind == "primary":
-		for st in ["normal", "hover", "pressed"]:
-			var s: StyleBoxFlat = theme_.get_stylebox(st, "Button").duplicate(); s.bg_color = MAG.darkened(0.08 if st == "pressed" else 0.0); b.add_theme_stylebox_override(st, s)
-		b.add_theme_color_override("font_color", Color.WHITE); b.add_theme_color_override("font_hover_color", Color.WHITE); b.add_theme_color_override("font_pressed_color", Color.WHITE)
-	elif kind == "dark":
-		for st in ["normal", "hover", "pressed"]:
-			var s: StyleBoxFlat = theme_.get_stylebox(st, "Button").duplicate(); s.bg_color = Color("1d1f24"); b.add_theme_stylebox_override(st, s)
-		b.add_theme_color_override("font_color", Color.WHITE); b.add_theme_color_override("font_hover_color", Color.WHITE); b.add_theme_color_override("font_pressed_color", Color.WHITE)
-	elif kind == "link":
-		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
-		b.add_theme_color_override("font_color", MUTED)
+	match kind:
+		"primary":
+			b.add_theme_stylebox_override("normal", _sb(MAG, 6, 14, SK, MAG.darkened(0.4)))
+			b.add_theme_stylebox_override("hover", _sb(MAG_HI, 6, 14, SK, MAG.darkened(0.4)))
+			b.add_theme_stylebox_override("pressed", _sb(MAG.darkened(0.12), 6, 14, SK))
+			for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color.WHITE)
+		"dark":
+			for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, _sb(Color("141219") if st != "pressed" else Color("1d1a26"), 6, 14, SK))
+		"yellow":
+			b.add_theme_stylebox_override("normal", _sb(YEL, 6, 14, SK, YEL.darkened(0.4))); b.add_theme_stylebox_override("hover", _sb(YEL.lightened(0.1), 6, 14, SK))
+			b.add_theme_stylebox_override("pressed", _sb(YEL.darkened(0.1), 6, 14, SK))
+			for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color("16141d"))
+		"link":
+			for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+			b.add_theme_color_override("font_color", MUTED)
 	b.pressed.connect(func():
 		Haptics.tick(8); Sound.click(); cb.call())
 	return b
 
 func big(t: String, cb: Callable, primary := false, disabled := false) -> Button:
-	var b := btn(t, cb, "primary" if primary else "", disabled, 24); b.custom_minimum_size = Vector2(0, 64)
+	var b := btn(t.to_upper(), cb, "primary" if primary else "", disabled, 22); b.custom_minimum_size = Vector2(0, 60)
 	b.add_theme_font_override("font", fi); return b
+
+## a rich button: icon, title and a line under it (title screen tiles, career cards)
+func tile(icon: String, title_s: String, sub: String, cb: Callable, kind := "", h := 80.0, tsz := 22) -> Button:
+	var b := btn("", cb, kind, false, 16); b.custom_minimum_size = Vector2(0, h)
+	var m := MarginContainer.new(); _fill_parent(m); m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in ["left", "right"]: m.add_theme_constant_override("margin_" + k, 22)
+	b.add_child(m)
+	var row := hbox(14); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(row)
+	if icon != "": row.add_child(Icon.make(icon, Color.WHITE if kind == "primary" else YEL, minf(h * 0.42, 40)))
+	var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 0); row.add_child(v)
+	var tl := lbl(title_s.to_upper(), tsz, Color.WHITE, fi); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(tl)
+	if sub != "":
+		var sl := lbl(sub, 13, Color(1, 1, 1, 0.78) if kind == "primary" else MUTED, fb); sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; sl.clip_text = true; v.add_child(sl)
+	b.set_meta("row", row)
+	return b
 
 ## level pips drawn as shapes (the menu font has no circle glyphs)
 func pips(n: int, total: int) -> Control:
 	var c := Control.new(); c.custom_minimum_size = Vector2(total * 15, 14); c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	c.draw.connect(func():
 		for k in total:
-			var ctr := Vector2(6 + k * 15, 7)
-			if k < n: c.draw_circle(ctr, 5.5, MAG)
-			else: c.draw_arc(ctr, 4.8, 0, TAU, 20, MAG, 1.6, true))
+			var x := 2 + k * 15
+			var q := PackedVector2Array([Vector2(x + 4, 1), Vector2(x + 13, 1), Vector2(x + 9, 13), Vector2(x, 13)])
+			c.draw_colored_polygon(q, YEL if k < n else Color(1, 1, 1, 0.12)))
 	return c
 
 func hbox(sep := 10) -> HBoxContainer:
@@ -97,14 +137,23 @@ func hbox(sep := 10) -> HBoxContainer:
 
 func meter(name: String, v: float, col := MAG, pct := "") -> Control:
 	var h := hbox(10)
-	var l := lbl(name, 15, MUTED); l.custom_minimum_size = Vector2(150, 0); h.add_child(l)
-	var bar := Control.new(); bar.custom_minimum_size = Vector2(0, 10); bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.draw.connect(func():
-		var sb := StyleBoxFlat.new(); sb.bg_color = Color("e7e9ed"); sb.set_corner_radius_all(5); bar.draw_style_box(sb, Rect2(Vector2.ZERO, bar.size))
-		var sf := StyleBoxFlat.new(); sf.bg_color = col; sf.set_corner_radius_all(5); bar.draw_style_box(sf, Rect2(Vector2.ZERO, Vector2(bar.size.x * clampf(v, 0.04, 1), bar.size.y))))
-	h.add_child(bar)
-	if pct != "": h.add_child(lbl(pct, 14, MUTED))
+	if name != "":
+		var l := lbl(name, 15, MUTED); l.custom_minimum_size = Vector2(150, 0); h.add_child(l)
+	h.add_child(segbar(v, col))
+	if pct != "": h.add_child(lbl(pct, 14, INK, fb))
 	return h
+
+## a segmented, slanted bar (like a rev counter)
+func segbar(v: float, col := MAG, segs := 20, hgt := 12.0) -> Control:
+	var bar := Control.new(); bar.custom_minimum_size = Vector2(0, hgt); bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.draw.connect(func():
+		var w := bar.size.x / segs; var on := int(round(clampf(v, 0, 1) * segs))
+		if v > 0.01: on = maxi(on, 1)
+		for k in segs:
+			var x := k * w; var sl := hgt * 0.35
+			var q := PackedVector2Array([Vector2(x + sl, 0), Vector2(x + w - 2, 0), Vector2(x + w - 2 - sl, hgt), Vector2(x, hgt)])
+			bar.draw_colored_polygon(q, col if k < on else Color(1, 1, 1, 0.1)))
+	return bar
 
 # ---------------- paged panel ----------------
 # Menus never scroll: after a screen is built its content is measured and split into pages that fit the panel,
@@ -116,40 +165,84 @@ var page_of := {}
 
 func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	clear_screen()
-	if main_ref: main_ref.showroom.menu_side = true
+	if main_ref: main_ref.showroom.menu_side = true; main_ref.showroom.podium(0)
 	if screen != _last_screen: page_of[screen] = 0
 	_last_screen = screen; _layout_id += 1
-	var root := MarginContainer.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_veil(0.4)
+	var root := MarginContainer.new(); _fill_parent(root)
 	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 18)
-	add_child(root)
-	_enter(root)
-	if main_ref: main_ref.showroom.podium(0)
+	add_child(root); _enter(root)
 	var row := hbox(18); root.add_child(row)
 	var left := VBoxContainer.new(); left.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(left)
-	var top := hbox(12); left.add_child(top)
+	var top := hbox(14); left.add_child(top)
 	if back != "":
-		var bb := btn("‹", func(): go(back), "", false, 30); bb.custom_minimum_size = Vector2(56, 56); top.add_child(bb)
-	top.add_child(lbl(title, 34, INK, fi))
+		var bb := btn("", func(): go(back), "dark", false, 20); bb.custom_minimum_size = Vector2(60, 56)
+		var ic := Icon.make("back", Color.WHITE, 26); ic.set_anchors_and_offsets_preset(Control.PRESET_CENTER); ic.position -= Vector2(13, 13); bb.add_child(ic)
+		top.add_child(bb)
+	var tp := PanelContainer.new(); tp.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.055, 0.09, 0.88), 6, 16, SK)); tp.size_flags_vertical = Control.SIZE_SHRINK_CENTER; top.add_child(tp)
+	var tv := VBoxContainer.new(); tv.add_theme_constant_override("separation", 0); tp.add_child(tv)
+	tv.add_child(lbl(title.to_upper(), 30, Color.WHITE, fi))
+	tv.add_child(_slash(110))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; left.add_child(sp); sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var cash := lbl(D.money(Save.S.money), 24, INK, fi); left.add_child(cash)
-	panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(560, 0); panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; row.add_child(panel)
+	left.add_child(_wallet())
+	panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(580, 0); panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; row.add_child(panel)
 	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10); panel.add_child(pv)
 	body = VBoxContainer.new(); body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10); body.clip_contents = true; pv.add_child(body)
 	pinbox = VBoxContainer.new(); pinbox.add_theme_constant_override("separation", 8); pv.add_child(pinbox)
 	nav = hbox(10); nav.visible = false; pv.add_child(nav)
-	nav_prev = btn("‹  Back", func(): _show_page(page_i - 1), "", false, 17); nav_prev.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_prev)
+	nav_prev = btn("‹  Back", func(): _show_page(page_i - 1), "dark", false, 17); nav_prev.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_prev)
 	nav_lbl = lbl("", 15, MUTED, fb); nav_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; nav_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; nav.add_child(nav_lbl)
-	nav_next = btn("Next  ›", func(): _show_page(page_i + 1), "dark", false, 17); nav_next.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_next)
+	nav_next = btn("Next  ›", func(): _show_page(page_i + 1), "", false, 17); nav_next.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_next)
 	body.modulate.a = 0.0; pinbox.modulate.a = 0.0
 	_paginate.call_deferred(_layout_id)
 	return body
 
+## anchor to the whole screen with no offsets (set_anchors_and_offsets_preset on a node not yet in the tree
+## sizes it to its minimum, which pushed the bottom of tall screens off the bottom edge)
+func _fill_parent(c: Control) -> void:
+	c.anchor_left = 0; c.anchor_top = 0; c.anchor_right = 1; c.anchor_bottom = 1
+	c.offset_left = 0; c.offset_top = 0; c.offset_right = 0; c.offset_bottom = 0
+
+## the brand slash under a screen title: a long magenta stroke and a short yellow one
+func _slash(w: float) -> Control:
+	var c := Control.new(); c.custom_minimum_size = Vector2(w, 7); c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		c.draw_colored_polygon(PackedVector2Array([Vector2(3, 0), Vector2(w * 0.72, 0), Vector2(w * 0.72 - 3, 6), Vector2(0, 6)]), MAG)
+		c.draw_colored_polygon(PackedVector2Array([Vector2(w * 0.78 + 3, 0), Vector2(w, 0), Vector2(w - 3, 6), Vector2(w * 0.78, 6)]), YEL))
+	return c
+
+## money and level, bottom left of every screen
+func _wallet() -> Control:
+	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.055, 0.09, 0.85), 6, 12, SK)); pc.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var h := hbox(10); pc.add_child(h)
+	h.add_child(_plate("LV %d" % Progress.level(), MAG, 18))
+	h.add_child(Icon.make("coin", YEL, 22))
+	h.add_child(lbl(D.money(Save.S.money), 24, YEL, fi))
+	return pc
+
+## a slanted coloured plate with white italic text (level, positions, badges)
+func _plate(t: String, c: Color, sz := 18, txt := Color.WHITE) -> Control:
+	var l := lbl(t, sz, txt, fi); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(c, 4, 10, SK)); pc.add_child(l); pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return pc
+
+## a dark gradient over the right of the screen so the menu reads cleanly over the garage
+func _veil(from: float) -> void:
+	var veil := TextureRect.new(); var gt := GradientTexture2D.new(); var gg := Gradient.new()
+	var dk := Color(0.04, 0.035, 0.06)
+	gg.set_color(0, Color(dk, 0.0)); gg.set_color(1, Color(dk, 0.82)); gg.add_point(0.4, Color(dk, 0.55))
+	gt.gradient = gg; gt.width = 256; gt.height = 4; veil.texture = gt; veil.stretch_mode = TextureRect.STRETCH_SCALE
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT); veil.anchor_left = from; veil.offset_left = 0; veil.offset_right = 0; veil.offset_top = -60; veil.offset_bottom = 60
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(veil)
+
 ## screens slide in from the right and fade up (a quarter of a second, eased)
 func _enter(root: Control) -> void:
-	root.modulate.a = 0.0; root.position.x = 36.0
+	# (offsets, not position: setting position on an anchored control re-fits its size)
+	root.modulate.a = 0.0; root.offset_left = 36.0; root.offset_right = 36.0
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(root, "modulate:a", 1.0, 0.22); tw.tween_property(root, "position:x", 0.0, 0.28)
+	tw.tween_property(root, "modulate:a", 1.0, 0.22); tw.tween_property(root, "offset_left", 0.0, 0.28); tw.tween_property(root, "offset_right", 0.0, 0.28)
 
 func pin(n: Control) -> Control:
 	n.set_meta("pin", true); return n
@@ -192,7 +285,10 @@ func _show_page(i: int) -> void:
 	nav_prev.disabled = page_i == 0; nav_next.disabled = page_i >= pages.size() - 1
 
 func h4(t: String) -> void:
-	var l := lbl(t.to_upper(), 13, MUTED, fb); l.set_meta("hdr", true); body.add_child(l)
+	var h := hbox(8); h.set_meta("hdr", true)
+	var bar := ColorRect.new(); bar.color = MAG; bar.custom_minimum_size = Vector2(4, 14); bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(bar)
+	h.add_child(lbl(t.to_upper(), 13, MUTED, fcap))
+	body.add_child(h)
 
 func go(where: String) -> void:
 	call(where)
@@ -201,58 +297,75 @@ func go(where: String) -> void:
 func title() -> void:
 	screen = "title"; clear_screen()
 	if main_ref: main_ref.showroom.menu_side = false; main_ref.showroom.podium(0)
-	var root := MarginContainer.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 28)
-	# a soft light veil behind the title column, so the menu reads cleanly over the garage
-	var veil := TextureRect.new(); var gt := GradientTexture2D.new(); var gg := Gradient.new()
-	gg.set_color(0, Color(0.97, 0.96, 0.99, 0.0)); gg.set_color(1, Color(0.97, 0.96, 0.99, 0.88)); gg.add_point(0.35, Color(0.97, 0.96, 0.99, 0.55))
-	gt.gradient = gg; gt.width = 256; gt.height = 4; veil.texture = gt; veil.stretch_mode = TextureRect.STRETCH_SCALE
-	veil.set_anchors_preset(Control.PRESET_FULL_RECT); veil.anchor_left = 0.42; veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(veil); move_child(veil, 0)
+	_veil(0.36)
+	var root := MarginContainer.new(); _fill_parent(root)
+	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 26)
 	add_child(root); _enter(root)
 	var row := hbox(0); root.add_child(row)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sp)
-	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(470, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 12); row.add_child(col)
+	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(520, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 10); row.add_child(col)
 	title_col = col
-	var logo := hbox(0); logo.alignment = BoxContainer.ALIGNMENT_CENTER
-	logo.add_child(lbl("SLIP", 72, MAG, fi)); logo.add_child(lbl("STREAM", 72, INK, fi)); col.add_child(logo)
-	col.add_child(level_bar())
-	col.add_child(big("Career", career, true))
+	# logo
+	var logo := hbox(0)
+	logo.add_child(lbl("SLIP", 74, MAG, fi)); logo.add_child(lbl("STREAM", 74, Color.WHITE, fi)); col.add_child(logo)
+	var tagr := hbox(10); col.add_child(tagr)
+	tagr.add_child(_slash(90)); tagr.add_child(lbl("TOURING CAR RACING", 13, MUTED, fcap))
+	# you: level, XP, streak, money
+	var me := hbox(12); col.add_child(me)
+	var lv := Progress.level()
+	me.add_child(_plate("LV %d" % lv, MAG, 18))
+	if lv < Progress.MAX_LEVEL:
+		var xv := VBoxContainer.new(); xv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; xv.add_theme_constant_override("separation", 2); me.add_child(xv)
+		xv.add_child(lbl("%d / %d XP" % [Progress.xp(), Progress.need(lv)], 12, MUTED, fb))
+		xv.add_child(segbar(float(Progress.xp()) / Progress.need(lv), MAG, 24, 9))
+	else:
+		var s2 := Control.new(); s2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; me.add_child(s2)
+	var st: Dictionary = Save.S.get("streak", {})
+	if int(st.get("n", 0)) > 1 and (st.get("day", "") == Progress.day_key() or st.get("day", "") == Progress.day_key(-1)):
+		me.add_child(Icon.make("flame", WARN, 20)); me.add_child(lbl(str(st.n), 18, WARN, fi))
+	me.add_child(Icon.make("coin", YEL, 20)); me.add_child(lbl(D.money(Save.S.money), 22, YEL, fi))
+	# career: the next thing to do, front and centre
+	var sub := "Four championships · start with the Club Cup"
+	if Save.S.champ != null:
+		var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]
+		sub = "%s · round %d of %d · %s" % [t.name, ch.round + 1, t.rounds.size(), D.track_by_id(t.rounds[ch.round].track).name]
+	elif Save.S.unlocked > 0: sub = "Next up: " + D.TIERS[Save.S.unlocked].name
+	var cb0 := tile("trophy", "Career", sub, career, "primary", 92, 30)
+	var chev := Icon.make("next", Color.WHITE, 28); (cb0.get_meta("row") as HBoxContainer).add_child(chev)
+	col.add_child(cb0)
 	var qr := hbox(10); col.add_child(qr)
-	for e in [["Quick race", quick], ["Time trial", trials]]:
-		var b0 := big(e[0], e[1]); b0.size_flags_horizontal = Control.SIZE_EXPAND_FILL; qr.add_child(b0)
 	var dst := Trial.daily_state()
-	var dbt := big("Daily race" + ("  ✓" if dst.paid else ""), daily_race); dbt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; qr.add_child(dbt)
-	if not dst.paid: dbt.add_theme_color_override("font_color", MAG)
+	for e in [["flag", "Quick race", "Any track", quick], ["clock", "Time trial", "Beat your ghost", trials], ["cal", "Daily", "Done today" if dst.paid else "New today", daily_race]]:
+		var b0 := tile(e[0], e[1], e[2], e[3], "", 78, 19); b0.size_flags_horizontal = Control.SIZE_EXPAND_FILL; qr.add_child(b0)
+		if e[1] == "Daily" and not dst.paid:
+			var dotc := Control.new(); dotc.custom_minimum_size = Vector2(12, 12); dotc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dotc.draw.connect(func(): dotc.draw_circle(Vector2(6, 6), 6, YEL))
+			dotc.set_anchors_preset(Control.PRESET_TOP_RIGHT); dotc.position = Vector2(-22, 10); b0.add_child(dotc)
 	var gr := hbox(10); col.add_child(gr)
-	var gb := big("Garage", garage); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(gb)
 	Progress.refresh()
 	var nd := 0
 	for c in Save.S.ch.daily + Save.S.ch.weekly: if c.done: nd += 1
-	var cb := big("Challenges %d/6" % nd, challenges); cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(cb)
-	if Save.S.champ != null:
-		var ch: Dictionary = Save.S.champ
-		var h := lbl("Championship in progress: %s, round %d" % [D.TIERS[ch.tier].name, ch.round + 1], 15, MUTED); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; col.add_child(h)
-	var r := hbox(14); r.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_child(r)
-	r.add_child(lbl(D.money(Save.S.money), 20, INK, fi))
-	r.add_child(btn("Settings", settings, "link"))
+	var gb := tile("wrench", "Garage", D.car_by_id(Save.S.current).name, garage, "", 70, 19); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(gb)
+	var cbt := tile("target", "Challenges", "%d of 6 done" % nd, challenges, "", 70, 19); cbt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; gr.add_child(cbt)
+	var sb := btn("", settings, "dark"); sb.custom_minimum_size = Vector2(70, 70)
+	var gi := Icon.make("gear", MUTED, 30); gi.set_anchors_and_offsets_preset(Control.PRESET_CENTER); gi.position -= Vector2(15, 15); sb.add_child(gi)
+	gr.add_child(sb)
 	if not bool(Save.S.opt.get("tut", false)) and not welcomed:
 		welcomed = true; _welcome.call_deferred()
 
 var welcomed := false
 ## first launch: a short welcome that leads straight into a coached first race
 func _welcome() -> void:
-	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)
-	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); dim.add_child(cc)
-	var pc := PanelContainer.new(); var sb := StyleBoxFlat.new(); sb.bg_color = Color.WHITE; sb.set_corner_radius_all(22)
-	sb.content_margin_left = 30; sb.content_margin_right = 30; sb.content_margin_top = 24; sb.content_margin_bottom = 24
-	pc.add_theme_stylebox_override("panel", sb); cc.add_child(pc)
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size = Vector2(520, 0); pc.add_child(v)
-	v.add_child(lbl("Welcome to Slipstream", 28, INK, fi))
-	v.add_child(lbl("Race touring cars, earn money and XP, upgrade and style your car, and climb four championship tiers. Your first race comes with a few quick tips.", 17, MUTED, null, true))
+	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.6); _fill_parent(dim); add_child(dim)
+	var cc := CenterContainer.new(); _fill_parent(cc); dim.add_child(cc)
+	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color("15131c"), 16, 30)); cc.add_child(pc)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size = Vector2(540, 0); pc.add_child(v)
+	var hl := hbox(0); hl.add_child(lbl("WELCOME TO ", 30, Color.WHITE, fi)); hl.add_child(lbl("SLIP", 30, MAG, fi)); hl.add_child(lbl("STREAM", 30, Color.WHITE, fi)); v.add_child(hl)
+	v.add_child(_slash(140))
+	v.add_child(lbl("Race touring cars, earn money and XP, upgrade and style your car, and climb four championships. Your first race comes with a few quick tips.", 17, MUTED, null, true))
 	var h := hbox(10); v.add_child(h)
-	var go_b := btn("Start first race", func(): dim.queue_free(); quick(), "primary", false, 18); go_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(go_b)
-	h.add_child(btn("Later", func(): dim.queue_free(), "", false, 16))
+	var go_b := btn("START FIRST RACE", func(): dim.queue_free(); quick(), "primary", false, 20); go_b.add_theme_font_override("font", fi); go_b.custom_minimum_size = Vector2(0, 56); go_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(go_b)
+	h.add_child(btn("Later", func(): dim.queue_free(), "dark", false, 16))
 
 # ---------------- settings ----------------
 const VERSION := "1.0"
@@ -308,36 +421,36 @@ func perf_results(rows: Array, info: Dictionary) -> void:
 	var base: float = rows[0].avg if rows.size() > 0 else 1.0
 	for r in rows:
 		g.add_child(lbl(r.name, 15, INK, fb))
-		g.add_child(lbl("%.1f ms" % r.avg, 15, INK if r == rows[0] else (Color("16a36a") if r.avg < base * 0.85 else INK)))
+		g.add_child(lbl("%.1f ms" % r.avg, 15, INK if r == rows[0] else (GOOD if r.avg < base * 0.85 else INK)))
 		g.add_child(lbl("%d" % int(round(1000.0 / maxf(r.avg, 0.1))), 15, INK))
 		g.add_child(lbl("%d%%" % int(round(r.slow)), 15, INK))
 		g.add_child(lbl("%.1f ms" % r.script, 15, INK))
 	body.add_child(lbl("Frame = average time per frame (16.7 ms = smooth 60 fps). Slow = frames over 20 ms. Logic = the game's own code per frame. Take a screenshot of this screen.", 12, MUTED, null, true))
 
 func confirm(msg: String, yes: Callable, yes_txt := "Erase") -> void:
-	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.5); dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(dim)
-	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); dim.add_child(cc)
-	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(440, 0); cc.add_child(p)
+	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.6); _fill_parent(dim); add_child(dim)
+	var cc := CenterContainer.new(); _fill_parent(cc); dim.add_child(cc)
+	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(460, 0); p.add_theme_stylebox_override("panel", _sb(Color("15131c"), 16, 26)); cc.add_child(p)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 16); p.add_child(v)
-	v.add_child(lbl(msg, 20, INK, null, true))
+	v.add_child(lbl(msg, 19, INK, null, true))
 	var h := hbox(10); v.add_child(h)
-	h.add_child(btn("Cancel", func(): dim.queue_free()))
+	var cn := btn("Cancel", func(): dim.queue_free(), "dark"); cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(cn)
 	var d := btn(yes_txt, func():
-		dim.queue_free(); yes.call(), "dark"); h.add_child(d)
+		dim.queue_free(); yes.call(), "primary"); d.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(d)
 
 func condition_block(id: String) -> void:
 	var c: Dictionary = Save.S.cars[id]; var d = c.dmg
 	if d == null:
-		body.add_child(lbl("Condition: perfect", 17, Color("16a36a"), fb)); return
+		body.add_child(lbl("Condition: perfect", 17, GOOD, fb)); return
 	var s := Car.summary(d); var qq := Save.repair_quote(id); var tot: int = qq.body + qq.wheels + qq.mech
-	var dc := func(v: float) -> Color: return Color("2ecc71") if v < 0.2 else (Color("f1c40f") if v < 0.5 else (Color("e67e22") if v < 0.8 else Color("e74c3c")))
+	var dc := func(v: float) -> Color: return GOOD if v < 0.2 else (YEL if v < 0.5 else (WARN if v < 0.8 else BAD))
 	for e in [["Body & aero", s.body], ["Wheels & suspension", s.wheel], ["Engine & steering", s.mech]]:
 		body.add_child(meter(e[0], 1.0 - e[1], dc.call(e[1]), "%d%%" % int(round((1.0 - e[1]) * 100))))
 	var rep := Save.damage_report(d, D.car_by_id(id))
 	for it in rep.lost: body.add_child(lbl("• " + it + " missing", 15, MUTED))
 	for it in rep.list: body.add_child(lbl("• " + it, 15, MUTED))
 	var drive := Save.driveable(d)
-	if not drive: body.add_child(lbl("Not driveable. Repair the engine or wheels before racing.", 15, Color("e5484d"), fb, true))
+	if not drive: body.add_child(lbl("Not driveable. Repair the engine or wheels before racing.", 15, BAD, fb, true))
 	var fx := HFlowContainer.new(); fx.add_theme_constant_override("h_separation", 8); fx.add_theme_constant_override("v_separation", 8); body.add_child(fx)
 	var after := func(): main_ref.refresh_show(); go(screen)
 	for e in [["body", "Body"], ["wheels", "Wheels"], ["mech", "Mechanical"]]:
@@ -350,27 +463,24 @@ func condition_block(id: String) -> void:
 
 # ---------------- progression ----------------
 func level_bar() -> Control:
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 4)
-	var h := hbox(10); v.add_child(h)
+	var h := hbox(12)
 	var lv := Progress.level()
-	h.add_child(lbl("LEVEL %d" % lv, 20, MAG, fi))
-	var st: Dictionary = Save.S.get("streak", {})
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
-	if int(st.get("n", 0)) > 1 and (st.get("day", "") == Progress.day_key() or st.get("day", "") == Progress.day_key(-1)):
-		h.add_child(lbl("%d-day streak" % st.n, 15, Color("e8590c"), fb))
+	h.add_child(_plate("LV %d" % lv, MAG, 18))
 	if lv < Progress.MAX_LEVEL:
-		v.add_child(meter("%d / %d XP" % [Progress.xp(), Progress.need(lv)], float(Progress.xp()) / Progress.need(lv)))
-	return v
+		var xv := VBoxContainer.new(); xv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; xv.add_theme_constant_override("separation", 2); h.add_child(xv)
+		xv.add_child(lbl("%d / %d XP" % [Progress.xp(), Progress.need(lv)], 12, MUTED, fb))
+		xv.add_child(segbar(float(Progress.xp()) / Progress.need(lv), MAG, 24, 9))
+	return h
 
 func _swatch(col: String, sel: bool, locked_txt: String, cb: Callable) -> Button:
-	var sw := Button.new(); sw.custom_minimum_size = Vector2(46, 46)
-	var s := StyleBoxFlat.new(); s.bg_color = Color.html(col) if col != "" else Color("e7e9ed"); s.set_corner_radius_all(23)
+	var sw := Button.new(); sw.custom_minimum_size = Vector2(48, 48)
+	var s := StyleBoxFlat.new(); s.bg_color = Color.html(col) if col != "" else Color("2d2940"); s.set_corner_radius_all(10); s.anti_aliasing = true
 	if sel:
-		s.border_color = INK; s.set_border_width_all(3)
+		s.border_color = Color.WHITE; s.set_border_width_all(3); s.expand_margin_left = 2; s.expand_margin_right = 2; s.expand_margin_top = 2; s.expand_margin_bottom = 2
 	if locked_txt != "":
-		s.bg_color = s.bg_color.lerp(Color("d8dbe0"), 0.55)
+		s.bg_color = s.bg_color.lerp(Color("15131c"), 0.6)
 		sw.text = locked_txt; sw.add_theme_font_size_override("font_size", 11); sw.add_theme_font_override("font", fb)
-		sw.add_theme_color_override("font_color", INK); sw.add_theme_color_override("font_hover_color", INK); sw.add_theme_color_override("font_pressed_color", INK)
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]: sw.add_theme_color_override(k, INK)
 	elif col == "":
 		sw.text = "Off"; sw.add_theme_font_size_override("font_size", 12)
 	for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, s)
@@ -401,7 +511,7 @@ func style_screen() -> void:
 	var c: Dictionary = Save.S.cars[Save.S.current]; var sty := Progress.style_of(c)
 	var save_sty := func(k: String, v) -> void:
 		sty[k] = v; c.style = sty; Save.save(); main_ref.refresh_show(); style_screen()
-	if style_msg != "": body.add_child(lbl(style_msg, 15, Color("e8590c"), fb, true))
+	if style_msg != "": body.add_child(lbl(style_msg, 15, WARN, fb, true))
 	var flow := func() -> HFlowContainer:
 		var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f); return f
 	h4("Paint")
@@ -434,28 +544,30 @@ func challenges() -> void:
 	screen = "challenges"; layout("Challenges", "title")
 	Progress.refresh()
 	var st: Dictionary = Save.S.get("streak", {})
-	if int(st.get("n", 0)) > 0: body.add_child(lbl("Daily streak: %d day%s · first race each day pays a bonus" % [st.n, "" if st.n == 1 else "s"], 15, Color("e8590c"), fb, true))
+	if int(st.get("n", 0)) > 0: body.add_child(lbl("Daily streak: %d day%s · first race each day pays a bonus" % [st.n, "" if st.n == 1 else "s"], 15, WARN, fb, true))
 	for grp in [["daily", "Today", false], ["weekly", "This week (resets Monday)", true]]:
 		h4(grp[1])
 		for c in Save.S.ch[grp[0]]:
 			var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); body.add_child(v)
 			var h := hbox(8); v.add_child(h)
-			var t := lbl(("Done · " if c.done else "") + c.txt, 16, Color("16a36a") if c.done else INK, fb, true); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(t)
+			var t := lbl(("Done · " if c.done else "") + c.txt, 16, GOOD if c.done else INK, fb, true); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(t)
 			var rw := Progress.weekly_reward() if grp[2] else Progress.daily_reward(c)
 			h.add_child(lbl(D.money(rw.cash) + " · %d XP" % rw.xp + (" · item" if rw.get("item", false) else ""), 13, MUTED))
 			if c.n > 1 and not c.done: v.add_child(meter("", float(c.prog) / c.n, MAG, "%d/%d" % [c.prog, c.n]))
 
 func rewards_block(rep: Dictionary, cash: int) -> void:
 	h4("Rewards")
-	if cash > 0: body.add_child(lbl("Prize money  +" + D.money(cash), 16, INK, fb))
-	if rep.streak > 0: body.add_child(lbl("Day %d streak bonus  +%s" % [rep.streak, D.money(rep.streak_cash)], 16, Color("e8590c"), fb))
+	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+	if cash > 0: f.add_child(_plate("+" + D.money(cash), YEL, 16, Color("16141d")))
+	f.add_child(_plate("+%d XP" % rep.xp, MAG, 16))
+	if rep.streak > 0: f.add_child(_plate("Day %d streak +%s" % [rep.streak, D.money(rep.streak_cash)], WARN, 14))
 	var xl := []
 	for l in rep.xp_lines: xl.append(l[0] + (" +%d" % l[1] if l[1] > 0 else ""))
-	body.add_child(lbl("+%d XP   " % rep.xp + " · ".join(xl), 15, MUTED, null, true))
+	body.add_child(lbl(" · ".join(xl), 13, MUTED, null, true))
 	for c in rep.challenges:
-		body.add_child(lbl("Challenge done: %s  +%s, +%d XP%s" % [c.txt, D.money(c.cash), c.xp, ("  · unlocked " + c.item) if c.item != "" else ""], 15, Color("16a36a"), fb, true))
+		body.add_child(lbl("Challenge done: %s  +%s, +%d XP%s" % [c.txt, D.money(c.cash), c.xp, ("  · unlocked " + c.item) if c.item != "" else ""], 15, GOOD, fb, true))
 	for L in rep.levels:
-		body.add_child(lbl("LEVEL %d!  +%s%s" % [L.lv, D.money(L.cash), ("  · unlocked " + ", ".join(L.items)) if not L.items.is_empty() else ""], 17, MAG, fi, true))
+		body.add_child(lbl("LEVEL %d!  +%s%s" % [L.lv, D.money(L.cash), ("  · unlocked " + ", ".join(L.items)) if not L.items.is_empty() else ""], 18, MAG_HI, fi, true))
 	body.add_child(level_bar())
 
 func garage() -> void:
@@ -495,17 +607,30 @@ func career() -> void:
 	for i in D.TIERS.size():
 		var t: Dictionary = D.TIERS[i]; var locked: bool = i > Save.S.unlocked
 		var in_prog: bool = Save.S.champ != null and Save.S.champ.tier == i; var won = Save.S.won.get(str(i))
-		var status := "Locked — finish top 3 in the previous series" if locked else ("In progress · round %d of %d" % [Save.S.champ.round + 1, t.rounds.size()] if in_prog else ("Best finish: P%d" % won if won else "Open"))
+		var status := "Locked · finish top 3 in the series before" if locked else ("Round %d of %d" % [Save.S.champ.round + 1, t.rounds.size()] if in_prog else ("Best finish P%d" % won if won else "Open"))
 		var names := []
 		for r in t.rounds: names.append(D.track_by_id(r.track).name)
-		var b := Button.new(); b.disabled = locked; b.custom_minimum_size = Vector2(0, 104); b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.text = "%d   %s\n     %s\n     %s   ·   %s per win" % [i + 1, t.name, " · ".join(names), status, D.money(D.PRIZES[0] * t.mult)]
-		b.add_theme_font_size_override("font_size", 16)
-		if in_prog:
-			var s: StyleBoxFlat = theme_.get_stylebox("normal", "Button").duplicate(); s.border_color = MAG; s.set_border_width_all(2); b.add_theme_stylebox_override("normal", s)
 		var ti := i
-		b.pressed.connect(func():
-			Haptics.tick(8); Sound.click(); champ(ti))
+		var b := btn("", func(): champ(ti), "", locked, 16); b.custom_minimum_size = Vector2(0, 96)
+		if in_prog:
+			var sbx := _sb(CARD_HI, 6, 14, SK); sbx.border_color = MAG; sbx.set_border_width_all(3)
+			b.add_theme_stylebox_override("normal", sbx); b.add_theme_stylebox_override("hover", sbx)
+		var m := MarginContainer.new(); _fill_parent(m); m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for k in ["left", "right"]: m.add_theme_constant_override("margin_" + k, 24)
+		b.add_child(m)
+		var row := hbox(16); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(row)
+		var num := lbl(str(i + 1), 46, (MAG if not locked else Color("4a4658")), fi); num.custom_minimum_size = Vector2(40, 0); num.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(num)
+		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 0); row.add_child(v)
+		v.add_child(lbl(t.name.to_upper(), 22, Color.WHITE if not locked else MUTED, fi))
+		var tl := lbl(" · ".join(names), 13, MUTED, fb); tl.clip_text = true; tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; v.add_child(tl)
+		var sr := hbox(14); v.add_child(sr)
+		sr.add_child(lbl(status, 13, (MAG_HI if in_prog else (GOOD if won else MUTED)), fb))
+		sr.add_child(lbl(D.money(D.PRIZES[0] * t.mult) + " a win", 13, YEL if not locked else MUTED, fb))
+		for c in v.get_children(): if c is Control: (c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for c in sr.get_children(): (c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if locked: row.add_child(Icon.make("lock", MUTED, 26))
+		else: row.add_child(Icon.make("next", Color.WHITE, 24))
 		body.add_child(b)
 
 func new_champ(ti: int) -> void:
@@ -523,10 +648,12 @@ func standings(ch: Dictionary) -> void:
 	for n in ch.pts: rows.append([n, ch.pts[n]])
 	rows.sort_custom(func(a, b): return a[1] > b[1])
 	for k in rows.size():
-		var r := hbox(10); body.add_child(r)
 		var me: bool = rows[k][0] == "You"
-		r.add_child(lbl(str(k + 1), 16, MAG if me else MUTED, fb)); var n := lbl(rows[k][0], 16, INK, fb if me else null); n.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r.add_child(n)
-		r.add_child(lbl(str(rows[k][1]), 16, INK, fb))
+		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _sb(MAG.darkened(0.25) if me else Color(1, 1, 1, 0.04), 6, 10, SK)); body.add_child(card)
+		var r := hbox(10); card.add_child(r)
+		var pl := lbl(str(k + 1), 16, Color.WHITE if me else (YEL if k == 0 else MUTED), fi); pl.custom_minimum_size = Vector2(26, 0); r.add_child(pl)
+		var n := lbl(("YOU" if me else rows[k][0]), 16, Color.WHITE, fi if me else fb); n.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r.add_child(n)
+		r.add_child(lbl(str(rows[k][1]) + " pts", 15, YEL, fi))
 
 var cur_tier := 0
 func champ_screen() -> void: champ(cur_tier)
@@ -548,7 +675,7 @@ func champ(ti: int) -> void:
 		h4("Standings"); standings(ch)
 	h4("Your car"); condition_block(id)
 	if other:
-		body.add_child(lbl("You're mid-way through %s." % D.TIERS[ch.tier].name, 15, Color("e5484d"), fb))
+		body.add_child(lbl("You're mid-way through %s." % D.TIERS[ch.tier].name, 15, BAD, fb))
 		body.add_child(btn("Abandon it and start this one", func():
 			Save.S.champ = null; Save.save(); champ(ti)))
 	else:
@@ -598,31 +725,38 @@ func after_champ(out: Dictionary) -> void:
 func results(out: Dictionary, info: Dictionary) -> void:
 	screen = "title"; layout("Results", "")
 	if main_ref: main_ref.showroom.podium(0 if out.dnf else int(out.playerPos))
-	var head := hbox(14); body.add_child(head)
-	head.add_child(lbl("DNF" if out.dnf else "P%d" % out.playerPos, 54, MAG, fi))
-	var hv := VBoxContainer.new(); head.add_child(hv)
-	if out.best != null: hv.add_child(lbl("Best lap " + D.fmt_time(out.best), 16, MUTED))
-	if info.mode == "career": hv.add_child(lbl("No prize money" if out.dnf else "+" + D.money(info.earned), 20, INK, fb))
-	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
+	var head := hbox(18); body.add_child(head)
+	var pos_s := "DNF" if out.dnf else "P%d" % out.playerPos
+	head.add_child(_plate(pos_s, BAD if out.dnf else (MAG if out.playerPos > 3 else [YEL, Color("d8dde6"), Color("d9905a")][out.playerPos - 1]), 56, Color.WHITE if out.dnf or out.playerPos > 3 else Color("16141d")))
+	var hv := VBoxContainer.new(); hv.alignment = BoxContainer.ALIGNMENT_CENTER; head.add_child(hv)
+	hv.add_child(lbl(("RETIRED" if out.dnf else (["WINNER!", "SECOND", "THIRD"][out.playerPos - 1] if out.playerPos <= 3 else "FINISHED")), 22, Color.WHITE, fi))
+	if out.best != null: hv.add_child(lbl("Best lap " + D.fmt_time(out.best), 15, MUTED, fb))
+	if info.mode == "career": hv.add_child(lbl("No prize money" if out.dnf else "+" + D.money(info.earned), 22, YEL, fi))
+	h4("Classification")
 	for r in out.results:
-		var row := hbox(10); body.add_child(row)
-		row.add_child(lbl("DNF" if r.dnf else str(r.pos), 16, MAG if r.isPlayer else MUTED, fb))
-		var dot := ColorRect.new(); dot.color = Color.html(r.color); dot.custom_minimum_size = Vector2(12, 12); dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(dot)
-		var n := lbl(("You" if r.isPlayer else r.name) + "  ", 16, INK, fb if r.isPlayer else null); row.add_child(n)
-		var cn := lbl(r.carName, 13, MUTED); cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(cn)
-		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("" if r.dnf else "+lap"), 15, INK))
-		if info.mode == "career": row.add_child(lbl(str(0 if r.dnf else D.POINTS[r.pos - 1]), 15, MAG, fb))
+		var me: bool = r.isPlayer
+		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _sb(MAG.darkened(0.25) if me else Color(1, 1, 1, 0.04), 6, 10, SK))
+		body.add_child(card)
+		var row := hbox(10); card.add_child(row)
+		var pl := lbl("—" if r.dnf else str(r.pos), 17, Color.WHITE if me else (YEL if r.pos == 1 and not r.dnf else MUTED), fi); pl.custom_minimum_size = Vector2(26, 0); row.add_child(pl)
+		var dot := ColorRect.new(); dot.color = Color.html(r.color); dot.custom_minimum_size = Vector2(5, 18); dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(dot)
+		row.add_child(lbl(("YOU" if me else r.name), 16, Color.WHITE, fi if me else fb))
+		var cn := lbl(r.carName, 13, Color(1, 1, 1, 0.6) if me else MUTED); cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(cn)
+		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else "+1 lap"), 15, INK, fb))
+		if info.mode == "career":
+			var pt := lbl(str(0 if r.dnf else D.POINTS[r.pos - 1]), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
+	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
 	h4("Damage this race")
 	var rep: Dictionary = out.report
 	var items: Array = rep.lost.map(func(l): return l + " torn off") + rep.list
-	if items.is_empty(): body.add_child(lbl("Clean race, not a scratch that matters.", 15, MUTED))
+	if items.is_empty(): body.add_child(lbl("Clean race, not a scratch that matters.", 15, GOOD, fb))
 	for it in items: body.add_child(lbl("• " + it, 15, MUTED))
-	body.add_child(lbl("Damage carries over. Repair in the garage." if info.mode == "career" else "Quick race: damage and results are not kept.", 14, MUTED))
+	body.add_child(lbl("Damage carries over. Repair in the garage." if info.mode == "career" else "Quick race: damage isn't kept.", 14, MUTED))
 	if info.get("finale") != null:
 		var f: Dictionary = info.finale
-		h4("%s — final standings: P%d" % [info.tier.name, f.place])
-		if f.bonus: body.add_child(lbl("Championship bonus " + D.money(f.bonus), 16, INK, fb))
-		if f.unlock: body.add_child(lbl("New series unlocked: " + D.TIERS[Save.S.unlocked].name, 16, Color("16a36a"), fb))
+		h4("%s · final standings: P%d" % [info.tier.name, f.place])
+		if f.bonus: body.add_child(lbl("Championship bonus +" + D.money(f.bonus), 17, YEL, fi))
+		if f.unlock: body.add_child(lbl("New series unlocked: " + D.TIERS[Save.S.unlocked].name, 17, GOOD, fi))
 		elif f.place > 3: body.add_child(lbl("Finish top 3 to unlock the next series.", 15, MUTED))
 		standings(f.ch)
 	var act := hbox(10); body.add_child(pin(act))
@@ -648,24 +782,23 @@ func _medal_lbl(m: int, sz := 15) -> Label:
 
 func trials() -> void:
 	screen = "trials"; layout("Time trial", "title")
-	body.add_child(lbl("Three laps alone, timed from the line. Race the ghost of your best lap and earn bronze, silver and gold on every track.", 15, MUTED, null, true))
+	body.add_child(lbl("Three laps alone, timed from the line. Race the ghost of your best lap for bronze, silver and gold.", 15, MUTED, null, true))
 	h4("Track")
-	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+	var badges := {}
 	for t in D.TRACKS:
-		var m := Trial.medal(t.id)
-		var b := btn(t.name + ("  " + ["", "●", "●●", "●●●"][m] if m > 0 else ""), func(): tsel = t.id; trials(), "primary" if t.id == tsel else "", false, 15)
-		if m > 0 and t.id != tsel: b.add_theme_color_override("font_color", Color.html(Trial.MEDAL_COL[m]))
-		f.add_child(b)
+		var mm := Trial.medal(t.id)
+		if mm > 0: badges[t.id] = [["", "●", "●●", "●●●"][mm], Color.html(Trial.MEDAL_COL[mm])]
+	track_grid(tsel, func(v): tsel = v; trials(), badges)
 	var tg := Trial.targets(tsel, Save.S.current)
 	var pb := Trial.best(tsel); var m := Trial.medal(tsel)
-	h4("%s in your %s" % [D.track_by_id(tsel).name, D.car_by_id(Save.S.current).name])
+	h4("%s · your %s" % [D.track_by_id(tsel).name, D.car_by_id(Save.S.current).name])
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 22); body.add_child(g)
 	for k in [3, 2, 1]:
-		g.add_child(lbl(Trial.MEDALS[k], 15, Color.html(Trial.MEDAL_COL[k]), fb))
-		g.add_child(lbl(D.fmt_time(tg[k - 1]), 15, INK))
-		g.add_child(lbl(("+" + D.money(Trial.MEDAL_CASH[k])) if m < k else "won", 14, MUTED))
+		g.add_child(lbl(Trial.MEDALS[k], 16, Color.html(Trial.MEDAL_COL[k]), fi))
+		g.add_child(lbl(D.fmt_time(tg[k - 1]), 16, INK, fb))
+		g.add_child(lbl(("+" + D.money(Trial.MEDAL_CASH[k])) if m < k else "won", 14, YEL if m < k else MUTED, fb))
 	var pr := hbox(12); body.add_child(pr)
-	pr.add_child(lbl("Your best  " + (D.fmt_time(pb) if pb > 0 else "—"), 16, INK, fb)); pr.add_child(_medal_lbl(m))
+	pr.add_child(lbl("YOUR BEST", 13, MUTED, fcap)); pr.add_child(lbl(D.fmt_time(pb) if pb > 0 else "—", 20, Color.WHITE, fi)); pr.add_child(_medal_lbl(m))
 	body.add_child(pin(big("Start", func():
 		var tid := tsel
 		main_ref.again = func(): _trial_go(tid)
@@ -685,7 +818,7 @@ func daily_race() -> void:
 	body.add_child(lbl("Set a lap under %s for %s and %d XP. Three laps per run, as many runs as you like." % [D.fmt_time(tg[1]), D.money(d.cash), d.xp], 17, INK, fb, true))
 	var r := hbox(14); body.add_child(r)
 	r.add_child(lbl("Today's best  " + (D.fmt_time(st.best) if st.best > 0 else "—"), 16, INK))
-	r.add_child(lbl("Reward collected" if st.paid else "Not beaten yet", 15, Color("16a36a") if st.paid else MUTED, fb))
+	r.add_child(lbl("Reward collected" if st.paid else "Not beaten yet", 15, GOOD if st.paid else MUTED, fb))
 	body.add_child(lbl("Your %s, fresh. Come back tomorrow for a new track." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
 	body.add_child(pin(big("Race", func():
 		main_ref.again = _daily_go
@@ -703,7 +836,7 @@ func trial_results(out: Dictionary, info: Dictionary) -> void:
 	head.add_child(lbl(D.fmt_time(lap) if lap > 0 else "No lap", 48, MAG, fi))
 	var hv := VBoxContainer.new(); head.add_child(hv)
 	if lap > 0:
-		if r.pb: hv.add_child(lbl("New personal best!" + (" (%.2f faster)" % (r.pb_before - lap) if r.pb_before > 0 else ""), 17, Color("16a36a"), fb))
+		if r.pb: hv.add_child(lbl("New personal best!" + (" (%.2f faster)" % (r.pb_before - lap) if r.pb_before > 0 else ""), 17, GOOD, fb))
 		elif r.pb_before > 0: hv.add_child(lbl("Best %s (+%.2f)" % [D.fmt_time(r.pb_before), lap - r.pb_before], 16, MUTED))
 		var got := Trial.medal_of(lap, tg)
 		hv.add_child(_medal_lbl(got, 18))
@@ -725,31 +858,60 @@ func trial_results(out: Dictionary, info: Dictionary) -> void:
 func chips(opts: Array, cur, cb: Callable) -> void:
 	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
 	for o in opts:
-		var b := btn(o[1], func(): cb.call(o[0]), "primary" if o[0] == cur else "", false, 15)
+		var on: bool = o[0] == cur
+		var b := btn(("    " if o.size() > 2 else "") + o[1], func(): cb.call(o[0]), "primary" if on else "", false, 15)
+		b.custom_minimum_size = Vector2(0, 44)
+		if o.size() > 2:
+			var ic := Icon.make(o[2], Color.WHITE if on else YEL, 18); ic.position = Vector2(16, 13); b.add_child(ic)
 		f.add_child(b)
+
+## a circuit as a card: its outline, its name, an optional badge (medals); selected = magenta frame
+func track_card(t: Dictionary, sel: bool, cb: Callable, badge := "", badge_col := YEL) -> Button:
+	var b := Button.new(); b.custom_minimum_size = Vector2(104, 92); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var nb := _sb(CARD_HI if sel else CARD, 10, 6); if sel: nb.border_color = MAG; nb.set_border_width_all(3)
+	for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, nb)
+	b.pressed.connect(func(): Haptics.tick(6); Sound.click(); cb.call())
+	var v := VBoxContainer.new(); _fill_parent(v); v.offset_left = 6; v.offset_right = -6; v.offset_top = 6; v.offset_bottom = -4
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_theme_constant_override("separation", 2); b.add_child(v)
+	var th := TrackThumb.make(t.id, Color.WHITE if sel else Color(1, 1, 1, 0.75), 2.6); th.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(th)
+	var nm := lbl(t.name, 11, Color.WHITE if sel else MUTED, fb); nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; nm.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(nm)
+	if badge != "":
+		var bl := lbl(badge, 11, badge_col, fb); bl.position = Vector2(8, 4); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(bl)
+	return b
+
+func track_grid(cur: String, cb: Callable, badges := {}) -> void:
+	var g := GridContainer.new(); g.columns = 5; g.add_theme_constant_override("h_separation", 8); g.add_theme_constant_override("v_separation", 8); body.add_child(g)
+	for t in D.TRACKS:
+		var bd: Array = badges.get(t.id, ["", YEL])
+		g.add_child(track_card(t, t.id == cur, func(): cb.call(t.id), bd[0], bd[1]))
 
 func quick() -> void:
 	screen = "quick"; layout("Quick race", "title")
-	h4("Track"); chips(D.TRACKS.map(func(t): return [t.id, t.name]), q.track, func(v):
-		q.track = v; quick())
+	h4("Track")
+	track_grid(q.track, func(v): q.track = v; quick())
+	var hl := hbox(10); body.add_child(hl)
+	hl.add_child(lbl(D.track_by_id(q.track).name.to_upper(), 24, Color.WHITE, fi))
 	h4("Length"); chips([[2, "2 laps"], [3, "3 laps"], [5, "5 laps"]], q.laps, func(v):
 		q.laps = v; quick())
 	var tiers := []
 	for i in D.TIERS.size(): tiers.append([i, D.TIERS[i].name])
 	h4("Rivals"); chips(tiers, q.lvl, func(v):
 		q.lvl = v; quick())
+	var ticon := { "day": "sun", "dusk": "dusk", "night": "moon" }
 	var tods := []
-	for k in D.TOD: tods.append([k, D.TOD[k].name])
-	tods.append(["random", "Random"])
+	for k in D.TOD: tods.append([k, D.TOD[k].name, ticon.get(k, "sun")])
+	tods.append(["random", "Random", "dice"])
 	h4("Time of day"); chips(tods, q.tm, func(v):
 		q.tm = v; quick())
+	var wicon := { "clear": "sun", "overcast": "cloud", "rain": "rain" }
 	var wxs := []
-	for k in D.WX: wxs.append([k, D.WX[k].name])
-	wxs.append(["random", "Random"])
+	for k in D.WX: wxs.append([k, D.WX[k].name, wicon.get(k, "cloud")])
+	wxs.append(["random", "Random", "dice"])
 	h4("Weather"); chips(wxs, q.wx, func(v):
 		q.wx = v; quick())
-	body.add_child(lbl("You drive your %s in fresh condition. 8 AI rivals. Damage doesn't carry over." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
-	body.add_child(pin(big("Race", func():
+	body.add_child(lbl("Your %s, fresh. Eight rivals. Damage doesn't carry over." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
+	body.add_child(pin(big("Start race", func():
 		main_ref.again = _quick_go; _quick_go(), true)))
 
 func _quick_go() -> void:

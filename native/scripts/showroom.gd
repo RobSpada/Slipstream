@@ -21,13 +21,9 @@ func _ready() -> void:
 	var spots := PackedVector3Array([Vector3(0.1, 1, 0.15).normalized(), Vector3(1, 0.3, 0.7).normalized(), Vector3(-1, 0.35, -0.4).normalized(), Vector3(0.2, 0.15, -1).normalized()])
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
 	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("2a2733")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.42; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.5; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
-	var key := DirectionalLight3D.new(); key.light_energy = 1.1; key.shadow_enabled = true; key.look_at_from_position(Vector3(4, 10, 6), Vector3.ZERO, Vector3.UP); add_child(key)
-	var floor_mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 4.2; cm.bottom_radius = 4.2; cm.height = 0.02; cm.radial_segments = 64; floor_mi.mesh = cm
-	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("d6cfe8"); fm.roughness = 0.6; Race.toon(fm); floor_mi.material_override = fm; floor_mi.position.y = -0.01; add_child(floor_mi)
-	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 4.2; tm.outer_radius = 4.35; tm.rings = 64; ring.mesh = tm
-	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.html("C80ADC"); rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ring.material_override = rm; ring.scale.y = 0.05; add_child(ring)
+	var key := DirectionalLight3D.new(); key.light_energy = 0.95; key.light_color = Color(1.0, 0.95, 0.88); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
 	_garage()
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
 	Ink.attach(cam, false, Color(1, 0.96, 0.9, 0.0), 0.2)
@@ -83,70 +79,103 @@ var podium_n: Node3D; var confetti: CPUParticles3D; var lights_mat: ShaderMateri
 var place := 0
 
 func _garage() -> void:
-	var b := Geo.Builder.new(); var R := 15.0; var n := 16; var H := 7.5
-	var wall := Color.html("c9c3d8"); var wall2 := Color.html("bdb6cf"); var base := Color.html("4a4658")
-	# polished floor, darker outside the turntable
-	var fl := MeshInstance3D.new(); var fc := CylinderMesh.new(); fc.top_radius = R + 0.5; fc.bottom_radius = R + 0.5; fc.height = 0.02; fc.radial_segments = n
-	fl.mesh = fc; var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("58546a"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(5, 5, 1)
-	fm.roughness = 0.35; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.03; add_child(fl)
-	for i in n:
-		var a0 := i * TAU / n; var a1 := (i + 1) * TAU / n; var am := (a0 + a1) * 0.5
-		var p0 := Vector3(cos(a0) * R, 0, sin(a0) * R); var p1 := Vector3(cos(a1) * R, 0, sin(a1) * R)
-		var c := wall if i % 2 == 0 else wall2
-		b.add(PackedVector3Array([p0, p1 + Vector3(0, H, 0), p1, p0, p0 + Vector3(0, H, 0), p1 + Vector3(0, H, 0)]), c)
-		b.add(PackedVector3Array([p0 * 0.995, p1 * 0.995 + Vector3(0, 1.0, 0), p1 * 0.995, p0 * 0.995, p0 * 0.995 + Vector3(0, 1.0, 0), p1 * 0.995 + Vector3(0, 1.0, 0)]), base)
-		var mid := Vector3(cos(am), 0, sin(am)); var inw := -mid; var yaw := -am - PI / 2
-		var at := func(off: Vector3) -> Transform3D: return Transform3D(Basis(Vector3.UP, yaw), mid * (R - 0.25) + off)
-		match i % 4:
-			0:   # shutter door
-				for k in 12:
-					b.add(Geo.box(4.6, 0.3, 0.12), Color.html("c5cbd6") if k % 2 else Color.html("b5bcc8"), "t", at.call(Vector3(0, 0.25 + k * 0.38, 0)))
-				b.add(Geo.box(5.0, 0.4, 0.3), Color.html("ffd21f"), "t", at.call(Vector3(0, 4.9, 0)))
-			1:   # tool wall: red cabinet + pegboard
-				b.add(Geo.box(3.2, 1.6, 0.8), Color.html("d23a2a"), "t", at.call(inw * 0.3 + Vector3(0, 0.8, 0)))
-				for k in 4: b.add(Geo.box(3.0, 0.05, 0.05), Color.html("8a2020"), "t", at.call(inw * 0.71 + Vector3(0, 0.3 + k * 0.36, 0)))
-				b.add(Geo.box(3.6, 2.0, 0.08), Color.html("c9b48a"), "t", at.call(Vector3(0, 2.8, 0)))
-				for k in 6: b.add(Geo.box(0.12, 0.6 + (k % 3) * 0.2, 0.08), Color.html("5d636e"), "t", at.call(inw * 0.08 + Vector3(-1.4 + k * 0.55, 2.8, 0)))
-			2:   # tyre rack
-				for col in 3:
-					for row in 3:
-						b.add(Geo.cylinder(0.38, 0.38, 0.28, 10), Color.html("26262b"), "t", at.call(inw * 0.4 + Vector3(-1.1 + col * 1.1, 0.42 + row * 0.82, 0)) * Geo.M(0, 0, 0, PI / 2, 0, 0))
-				b.add(Geo.box(3.6, 0.08, 0.9), Color.html("5d636e"), "t", at.call(inw * 0.4 + Vector3(0, 2.5, 0)))
-			3:   # poster frames
-				b.add(Geo.box(2.2, 1.4, 0.06), Color.html("2a6cff"), "t", at.call(Vector3(-1.2, 3.0, 0)))
-				b.add(Geo.box(2.2, 1.4, 0.06), Color.html("ff8a1a"), "t", at.call(Vector3(1.3, 3.0, 0)))
-	var room := MeshInstance3D.new(); room.mesh = b.build(); var rm := StandardMaterial3D.new(); rm.vertex_color_use_as_albedo = true; rm.roughness = 0.9
-	rm.cull_mode = BaseMaterial3D.CULL_DISABLED; Race.toon(rm); room.material_override = rm; add_child(room)
-	# neon signs: the logo atlas glowing magenta on dark panels, on four walls
-	var nm := StandardMaterial3D.new(); nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; nm.albedo_texture = load("res://tex/grass_logos.png")
-	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.6, 0.35, 1.8); nm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for k in 4:
-		var a := (k * 4 + 2.5) * TAU / n
-		var mid := Vector3(cos(a), 0, sin(a))
-		var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(5.2, 1.3); q.mesh = qm
-		var mat := nm.duplicate() as StandardMaterial3D; mat.uv1_scale = Vector3(1, 0.25, 1); mat.uv1_offset = Vector3(0, 0.25 * (k % 4), 0)
-		if k % 2: mat.albedo_color = Color(0.4, 1.4, 1.8)
-		q.material_override = mat; q.position = mid * (R - 0.4) + Vector3(0, 5.3, 0); q.rotation.y = -a - PI / 2 + PI
-		add_child(q)
-	# turntable: a ring of lights chasing round its rim
-	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 4.25; tq.outer_radius = 4.5; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.06
-	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
-	# spotlight beams from the ceiling
-	var bm := StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; bm.albedo_color = Color(1.0, 0.92, 1.0, 0.05); bm.cull_mode = BaseMaterial3D.CULL_DISABLED; bm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var b := Geo.Builder.new()
+	var W := 11.0; var Dp := 8.5; var H := 6.5          # half width (x), half depth (z), wall height
+	var lower := Color.html("3b3f4a"); var upper := Color.html("8c929e"); var trim := Color.html("ffd21f"); var steel := Color.html("6b717c")
+	# ---- floor: dark epoxy, yellow bay lines round the car, hazard stripes by the door
+	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(W * 2, Dp * 2); fl.mesh = pm
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("4a4e5a"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
+	fm.roughness = 0.3; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
+	for q in [[0.0, -2.9, 6.6, 0.12], [0.0, 2.9, 6.6, 0.12], [-3.3, 0.0, 0.12, 5.9], [3.3, 0.0, 0.12, 5.9]]:
+		b.add(Geo.box(q[2], 0.01, q[3]), trim, "t", Geo.M(q[0], 0.0, q[1]))
+	# ---- walls: dark metal panelling below, light block wall above, a yellow rail between
+	var walls := [[Vector3(0, 0, -Dp), 0.0, W * 2], [Vector3(0, 0, Dp), PI, W * 2], [Vector3(-W, 0, 0), PI / 2, Dp * 2], [Vector3(W, 0, 0), -PI / 2, Dp * 2]]
+	for wd in walls:
+		var o: Vector3 = wd[0]; var yaw: float = wd[1]; var ln: float = wd[2]
+		var tr := Transform3D(Basis(Vector3.UP, yaw), o)
+		b.add(Geo.box(ln, 2.2, 0.2), lower, "t", tr * Geo.M(0, 1.1, 0))
+		b.add(Geo.box(ln, H - 2.2, 0.2), upper, "t", tr * Geo.M(0, 2.2 + (H - 2.2) / 2, 0))
+		b.add(Geo.box(ln, 0.14, 0.3), trim, "t", tr * Geo.M(0, 2.2, 0.06))
+		for k in int(ln / 2.0):   # panel seams
+			b.add(Geo.box(0.05, 2.1, 0.24), Color.html("30333c"), "t", tr * Geo.M(-ln / 2 + 1.0 + k * 2.0, 1.1, 0))
+	# ---- back wall (north): the big roller door with hazard-striped posts
+	var door := Transform3D(Basis(), Vector3(0, 0, -Dp + 0.15))
+	for k in 14:
+		b.add(Geo.box(7.6, 0.34, 0.1), Color.html("c9ced8") if k % 2 else Color.html("b6bcc7"), "t", door * Geo.M(0, 0.22 + k * 0.36, 0))
+	b.add(Geo.box(8.2, 0.5, 0.4), steel, "t", door * Geo.M(0, 5.3, 0.05))
+	for sx: float in [-4.2, 4.2]:
+		for k in 10:
+			b.add(Geo.box(0.45, 0.5, 0.36), trim if k % 2 == 0 else Color.html("1c1c22"), "t", door * Geo.M(sx, 0.25 + k * 0.5, 0.05))
+	# ---- east wall: workbench, red tool chests, pegboard with tools
+	var east := Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(W - 0.15, 0, 0))
+	b.add(Geo.box(5.5, 0.12, 1.0), Color.html("a8754a"), "t", east * Geo.M(-1.0, 1.0, 0.55))
+	for k in 2:
+		var cx := -3.0 + k * 2.6
+		b.add(Geo.box(1.4, 0.94, 0.85), Color.html("d23a2a"), "t", east * Geo.M(cx, 0.47, 0.5))
+		for d in 4: b.add(Geo.box(1.3, 0.03, 0.03), Color.html("e8e8ee"), "t", east * Geo.M(cx, 0.2 + d * 0.22, 0.94))
+	b.add(Geo.box(5.0, 1.8, 0.06), Color.html("c9a978"), "t", east * Geo.M(-1.0, 2.3 + 0.95, 0.12))
+	for k in 9:
+		var tx := -3.2 + k * 0.55
+		b.add(Geo.box(0.07, 0.5 + (k % 3) * 0.15, 0.06), Color.html("454a55") if k % 2 else Color.html("d23a2a"), "t", east * Geo.M(tx, 3.2, 0.18))
+	b.add(Geo.box(1.6, 2.0, 0.7), Color.html("2a6cff"), "t", east * Geo.M(3.6, 1.0, 0.4))           # tall blue locker
+	b.add(Geo.box(0.04, 1.9, 0.02), Color.html("1a4ab0"), "t", east * Geo.M(3.6, 1.0, 0.76))
+	# ---- west wall: tyre stacks (lying flat, so they read as tyres) and oil drums
+	var west := Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-W + 0.15, 0, 0))
+	var tyre := Geo.lathe([Vector2(0.2, 0.03), Vector2(0.27, 0.0), Vector2(0.33, 0.02), Vector2(0.36, 0.08), Vector2(0.36, 0.18), Vector2(0.33, 0.24), Vector2(0.27, 0.26), Vector2(0.2, 0.23)], 16)
+	var rim := Geo.lathe([Vector2(0.0, 0.17), Vector2(0.2, 0.17)], 14)
+	for st in 5:
+		var sx := -3.4 + st * 0.82; var n := 3 + (st % 3)
+		for k in n:
+			b.add(tyre, Color.html("23242a"), "t", west * Geo.M(sx, k * 0.26, 0.5))
+		b.add(rim, Color.html("9aa0aa"), "t", west * Geo.M(sx, (n - 1) * 0.26, 0.5))
 	for k in 3:
-		var a := k * TAU / 3 + 0.4
-		var cone := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.25; cm.bottom_radius = 2.6; cm.height = 9.0; cm.cap_top = false; cm.cap_bottom = false
-		cone.mesh = cm; cone.material_override = bm; cone.position = Vector3(cos(a) * 1.4, 4.5, sin(a) * 1.4)
-		cone.rotation = Vector3(sin(a) * 0.16, 0, -cos(a) * 0.16); add_child(cone)
-	var fill := OmniLight3D.new(); fill.light_color = Color.html("d07aff"); fill.light_energy = 0.8; fill.omni_range = 14.0; fill.position = Vector3(-4, 3, -5); add_child(fill)
-	# the podium (hidden until a top-three finish)
+		var dx := 1.9 + k * 0.75
+		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("2a6cff") if k != 1 else Color.html("e8483c"), "t", west * Geo.M(dx, 0.45, 0.45))
+		b.add(Geo.cylinder(0.31, 0.31, 0.05, 14), Color.html("c8ccd4"), "t", west * Geo.M(dx, 0.62, 0.45))
+	# a covered car in the corner, waiting its turn
+	b.add(Geo.box(4.2, 1.0, 1.9), Color.html("6a6f7c"), "t", west * Geo.M(-0.2, 0.55, 3.2))
+	b.add(Geo.sphere(1.0, 12, 6, 0, TAU, 0, PI / 2), Color.html("737885"), "t", west * Geo.M(0.0, 1.0, 3.2, 0, 0, 0, 1.6, 0.5, 0.85))
+	# ---- south wall: window strip, chequered banner
+	var south := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, Dp - 0.15))
+	for k in 6:
+		b.add(Geo.box(2.6, 1.1, 0.06), Color.html("9fd0f0"), "t", south * Geo.M(-8.0 + k * 3.2, 4.3, 0.12))
+		b.add(Geo.box(2.75, 0.1, 0.1), steel, "t", south * Geo.M(-8.0 + k * 3.2, 3.7, 0.14))
+	for k in 16:
+		for r in 2:
+			b.add(Geo.box(0.5, 0.5, 0.04), Color(0.95, 0.95, 0.95) if (k + r) % 2 == 0 else Color(0.1, 0.1, 0.12), "t", south * Geo.M(-4.0 + k * 0.5, 2.85 + r * 0.5, 0.14))
+	# rolling tool cart and cones near the car
+	b.add(Geo.box(1.0, 0.8, 0.6), Color.html("d23a2a"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
+	for k in 4: b.add(Geo.cylinder(0.06, 0.06, 0.1, 6), Color.html("1c1c22"), "t", Geo.M(4.8 + (k % 2 - 0.5) * 0.8, 0.06, -2.6 + (k / 2 - 0.5) * 0.45))
+	for k in 2:
+		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("ff6a1a"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
+		b.add(Geo.box(0.46, 0.04, 0.46), Color.html("1c1c22"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
+	var room := MeshInstance3D.new(); room.mesh = b.build(); var rm := StandardMaterial3D.new(); rm.vertex_color_use_as_albedo = true; rm.roughness = 0.85
+	Race.toon(rm); room.material_override = rm; add_child(room)
+	# ---- the neon sign over the roller door, and strip lights along the top of the side walls
+	var nm := StandardMaterial3D.new(); nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; nm.albedo_texture = load("res://tex/grass_logos.png")
+	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.7, 0.4, 1.9); nm.uv1_scale = Vector3(1, 0.25, 1)
+	var sign_q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(6.0, 1.5); sign_q.mesh = qm; sign_q.material_override = nm
+	sign_q.position = Vector3(0, 6.0, -Dp + 0.3); add_child(sign_q)
+	var lb := Geo.Builder.new()
+	for wd in walls:
+		var tr := Transform3D(Basis(Vector3.UP, wd[1]), wd[0])
+		lb.add(Geo.box(float(wd[2]) * 0.8, 0.12, 0.12), Color(1.3, 1.3, 1.25), "t", tr * Geo.M(0, H - 0.4, 0.3))
+	var lmat := StandardMaterial3D.new(); lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lmat.vertex_color_use_as_albedo = true
+	var lmi := MeshInstance3D.new(); lmi.mesh = lb.build(); lmi.material_override = lmat; add_child(lmi)
+	# ---- the turntable: a dark steel disc with a ring of chasing lights
+	var tt := MeshInstance3D.new(); var tc := CylinderMesh.new(); tc.top_radius = 3.2; tc.bottom_radius = 3.25; tc.height = 0.06; tc.radial_segments = 48; tt.mesh = tc
+	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("2c2f38"); tm.roughness = 0.25; tm.metallic_specular = 0.6; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
+	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 3.08; tq.outer_radius = 3.2; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.08; tl.position.y = 0.05
+	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
+	var fill := OmniLight3D.new(); fill.light_color = Color.html("c070ff"); fill.light_energy = 0.7; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
+	var warm := OmniLight3D.new(); warm.light_color = Color.html("ffd9a0"); warm.light_energy = 0.5; warm.omni_range = 12.0; warm.position = Vector3(5, 3.5, 4); add_child(warm)
+	# ---- the podium (hidden until a top-three finish)
 	podium_n = Node3D.new(); podium_n.visible = false; add_child(podium_n)
-	var pd := MeshInstance3D.new(); var pc := CylinderMesh.new(); pc.top_radius = 3.0; pc.bottom_radius = 3.1; pc.height = 0.5; pc.radial_segments = 40; pd.mesh = pc
+	var pd := MeshInstance3D.new(); var pc := CylinderMesh.new(); pc.top_radius = 2.9; pc.bottom_radius = 3.0; pc.height = 0.5; pc.radial_segments = 40; pd.mesh = pc
 	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("ffd21f"); pmat.roughness = 0.4; Race.toon(pmat); pd.material_override = pmat; pd.position.y = 0.25
 	pd.name = "Step"; podium_n.add_child(pd)
 	confetti = CPUParticles3D.new(); confetti.amount = 160 if Q.low else 320; confetti.lifetime = 4.0; confetti.emitting = false
-	confetti.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; confetti.emission_box_extents = Vector3(5, 0.2, 5); confetti.position = Vector3(0, 7, 0)
+	confetti.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; confetti.emission_box_extents = Vector3(5, 0.2, 5); confetti.position = Vector3(0, 6, 0)
 	confetti.direction = Vector3(0, -1, 0); confetti.spread = 25; confetti.initial_velocity_min = 0.5; confetti.initial_velocity_max = 1.5; confetti.gravity = Vector3(0, -1.6, 0)
 	confetti.angular_velocity_min = -360; confetti.angular_velocity_max = 360
 	var qmesh := QuadMesh.new(); qmesh.size = Vector2(0.14, 0.09); confetti.mesh = qmesh
