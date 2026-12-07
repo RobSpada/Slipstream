@@ -35,7 +35,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var rA := r + 0.055; var axles := [a, -b]; var FL := 0.055
 	var xws := a - 0.6; var xA := xws - 0.58; var xC := -b + 0.5; var xrw := -b - 0.05; var xB := (xA + xC) / 2.0 + 0.06
 	var yRoof := 1.34
-	var topLine := [[-L2, 0.765], [-L2 + 0.06, 0.795], [-L2 + 0.3, 0.84], [xrw, 0.875], [xws, 0.885], [L2 - 0.08, 0.78], [L2, 0.745]]
+	var topLine := [[-L2, 0.785], [-L2 + 0.06, 0.815], [-L2 + 0.3, 0.86], [xrw, 0.895], [xws, 0.9], [L2 - 0.08, 0.8], [L2, 0.765]]
 	var yt := func(x: float) -> float: return lerp_pts(topLine, x)
 	var ys := func(x: float) -> float: return minf(0.725 + 0.025 * (0.5 - x / (2.0 * L2)), yt.call(x) - 0.035)
 	var crown := func(x: float) -> float: return 0.022 if (x > xws or x < xrw) else 0.0
