@@ -151,8 +151,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 		return o
 	var wTop := yRoof - 0.075
 	var door := [Vector2(xws - 0.07, yt.call(xws - 0.07) + 0.035), Vector2(xB + 0.03, yt.call(xB) + 0.035), Vector2(xB + 0.03, wTop), Vector2(xA - 0.05, wTop)]
-	var quarter := [Vector2(xB - 0.03, yt.call(xB) + 0.035), Vector2(xC - 0.14, yt.call(xC - 0.14) + 0.035), Vector2(xC + 0.08, wTop), Vector2(xB - 0.03, wTop)]
+	# the rear side glass runs back to a slim C-pillar whose rear edge follows the rear screen
+	var quarter := [Vector2(xB - 0.1, yt.call(xB) + 0.035), Vector2(xC - 0.34, yt.call(xC - 0.34) + 0.035), Vector2(xC + 0.02, wTop), Vector2(xB - 0.1, wTop)]
+	# a proper B-pillar: the door frame's rear upright and the pillar behind it, satin black like the frames
+	var bpil := [Vector2(xB + 0.03, yt.call(xB) + 0.035), Vector2(xB - 0.1, yt.call(xB) + 0.035), Vector2(xB - 0.1, wTop), Vector2(xB + 0.03, wTop)]
 	for s: float in [-1.0, 1.0]:
+		B.add(sideWin.call(bpil, s, 0.008, 0.035), TRIM, "t")
 		for wn in [door, quarter]:
 			B.add(sideWin.call(wn, s, 0.006, 0.035), TRIM, "t"); B.add(sideWin.call(wn, s, 0.012, 0.0), GLASS, "g")
 	# ---- side skirts
@@ -188,7 +192,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	for s: float in [-1.0, 1.0]:
 		B.box(0.01, yt.call(xws) - 0.36, 0.008, xws + 0.04, (yt.call(xws) + 0.36) / 2.0, s * (W2 + 0.004), TRIM, "t")
 		B.box(0.01, yt.call(xB) - 0.36, 0.008, xB - 0.05, (yt.call(xB) + 0.36) / 2.0, s * (W2 + 0.004), TRIM, "t")
-		B.box(0.13, 0.025, 0.022, xB - 0.22, 0.79, s * (W2 - 0.006), CHROME, "c")
+		B.box(0.13, 0.025, 0.022, xB + 0.1, 0.79, s * (W2 - 0.006), CHROME, "c")   # handle on the door, by its rear edge
 		B.box(0.06, 0.025, 0.01, a - rA - 0.24, 0.66, s * (W2 + 0.004), c("ff8a1e"), "t")
 	B.add(Geo.cylinder(0.055, 0.055, 0.016, 18), CHROME, "c", Geo.M(-b + 0.02, 0.82, W2 - 0.004, PI / 2))
 	B.add(Geo.cylinder(0.035, 0.035, 0.02, 14), TRIM, "t", Geo.M(-b + 0.02, 0.82, W2 + 0.002, PI / 2))
