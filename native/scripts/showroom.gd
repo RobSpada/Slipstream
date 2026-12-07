@@ -197,7 +197,7 @@ func podium(pos: int) -> void:
 	if car: car_lift()
 
 func car_lift() -> void:
-	var y := 0.5 if podium_n.visible else 0.0
+	var y := 0.5 if podium_n.visible else 0.05   # the turntable deck is 5 cm high
 	for c in get_children():
 		if c is Node3D and c.has_meta("car_root"): (c as Node3D).position.y = y
 	if car and car.root: car.root.position.y = y
