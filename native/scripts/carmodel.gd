@@ -336,7 +336,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	if sp.spoiler:
 		# a proper rear wing: a cambered aerofoil blade on two pylons, trailing edge raised, flat end plates and a gurney lip
 		var deck: float = yt.call(-L2 + 0.2) + crown.call(-L2 + 0.2)
-		var wy: float = deck + 0.2; var chord := 0.32; var span: float = W2 * 0.9; var aoa := deg_to_rad(2.0)   # near level, the way a road-car wing sits
+		var wy: float = deck + 0.2; var chord := 0.32; var span: float = W2 * 0.9; var aoa := deg_to_rad(11.0)
 		var xLE: float = -L2 + 0.36
 		var dch := Vector2(-cos(aoa), sin(aoa)); var nrm := Vector2(sin(aoa), cos(aoa))
 		var prof := []   # closed section, leading edge first, over the top to the trailing edge and back underneath
@@ -360,8 +360,17 @@ static func _build(sp: Dictionary) -> Dictionary:
 			gb.add(Geo.loft(wingRings), paint, "p")
 			gb.box(0.008, 0.028, span * 2.0, teP.x + 0.004, teP.y + 0.012, 0, TRIM, "t")   # gurney flap
 			for sd: float in [-1.0, 1.0]:
-				# end plate: a flat plate a little deeper than the blade, square-cut
-				gb.box(chord + 0.02, 0.09, 0.012, xLE - chord * 0.5, wy + 0.008, sd * (span + 0.006), paint, "p", 0, 0, aoa)
+				# end plate: a plain upright plate square to the car, level top and bottom, corners eased
+				var ep := []
+				var xf: float = xLE + 0.015; var xr: float = teP.x - 0.015; var yb2: float = wy - 0.05; var yt2: float = teP.y + 0.03; var ch := 0.022
+				for q in [Vector2(xf, yb2 + ch), Vector2(xf - ch, yb2), Vector2(xr + ch, yb2), Vector2(xr, yb2 + ch), Vector2(xr, yt2 - ch), Vector2(xr + ch, yt2), Vector2(xf - ch, yt2), Vector2(xf, yt2 - ch)]:
+					ep.append(q)
+				var epR := []
+				for zz: float in [span - 0.002, span + 0.012]:
+					var rg := []
+					for q in ep: rg.append(Vector3(q.x, q.y, sd * zz))
+					epR.append(rg)
+				gb.add(Geo.loft(epR), paint, "p")
 				# pylon: a swept plate from the boot lid up to the blade's underside
 				var pz: float = sd * span * 0.55; var ph: float = wy - 0.012 - deck
 				gb.box(0.1, ph, 0.018, xLE - chord * 0.45, deck + ph / 2.0, pz, paint, "p", 0, 0, -0.18)
