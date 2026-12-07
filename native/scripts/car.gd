@@ -57,7 +57,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	mass = sp.mass; L2 = sp.len / 2.0; W2 = sp.wid / 2.0
 	# collision box: as long as the car, centred on the bodywork (which sits a little behind the centre of mass)
 	var ox: float = CarModel.body_dx(sp) + 0.0375; Lf = L2 + ox; Lr = L2 - ox
-	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 + 0.012
+	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 - 0.11   # half track (E30 M3: 1412 mm over a 1680 mm body)
 	I = mass * (sp.len * sp.len + sp.wid * sp.wid) / 12.0 * 1.1
 	power = sp.power * 1000.0 * (1.0 + 0.12 * up.get("engine", 0))
 	grip = sp.grip * (1.0 + 0.05 * up.get("tyres", 0))
