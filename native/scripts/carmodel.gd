@@ -336,7 +336,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	if sp.spoiler:
 		# a proper rear wing: a cambered aerofoil blade on two pylons, trailing edge raised, flat end plates and a gurney lip
 		var deck: float = yt.call(-L2 + 0.2) + crown.call(-L2 + 0.2)
-		var wy: float = deck + 0.2; var chord := 0.32; var span: float = W2 * 0.9; var aoa := deg_to_rad(11.0)
+		var wy: float = deck + 0.2; var chord := 0.32; var span: float = W2 * 0.9; var aoa := deg_to_rad(2.0)   # near level, the way a road-car wing sits
 		var xLE: float = -L2 + 0.36
 		var dch := Vector2(-cos(aoa), sin(aoa)); var nrm := Vector2(sin(aoa), cos(aoa))
 		var prof := []   # closed section, leading edge first, over the top to the trailing edge and back underneath
