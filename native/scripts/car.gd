@@ -8,7 +8,7 @@ const RHO := 1.2
 const MAX_DENTS := 32
 
 var spec: Dictionary; var name: String; var is_player := false; var color: String; var up: Dictionary; var num := 1
-var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.31; var I: float
+var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.325; var I: float
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
 var style: Dictionary = Progress.default_style(); var top_y := 1.3
@@ -311,7 +311,7 @@ func part_defs() -> Dictionary:
 	return {
 		"bumperF": { "x": L2, "z": 0.0, "r": 1.0, "weak": 6.0 }, "bumperR": { "x": -L2, "z": 0.0, "r": 1.0, "weak": 6.0 },
 		"bonnet": { "x": L2 * 0.6, "z": 0.0, "r": 1.1, "weak": 3.2 }, "spoiler": { "x": -L2 + 0.25, "z": 0.0, "r": 0.9, "weak": 5.0 },
-		"mirrorL": { "x": a - 0.5, "z": -W2 - 0.12, "r": 0.55, "weak": 14.0 }, "mirrorR": { "x": a - 0.5, "z": W2 + 0.12, "r": 0.55, "weak": 14.0 },
+		"mirrorL": { "x": a - 0.98, "z": -W2 - 0.12, "r": 0.55, "weak": 14.0 }, "mirrorR": { "x": a - 0.98, "z": W2 + 0.12, "r": 0.55, "weak": 14.0 },
 		"lightFL": { "x": L2, "z": -W2 * 0.62, "r": 0.5, "weak": 12.0 }, "lightFR": { "x": L2, "z": W2 * 0.62, "r": 0.5, "weak": 12.0 },
 		"lightRL": { "x": -L2, "z": -W2 * 0.6, "r": 0.5, "weak": 12.0 }, "lightRR": { "x": -L2, "z": W2 * 0.6, "r": 0.5, "weak": 12.0 } }
 

@@ -1,7 +1,8 @@
 class_name CarModel
 extends RefCounted
-## Procedural touring saloon (original design), chunky cartoon proportions: rounded shoulders and corners, a domed
-## bonnet and boot, fat flares and round balloon tyres, built once per car model and shared by every
+## Procedural touring saloon (original design), proportioned on the classic touring cars (late-80s/90s three-box
+## saloons): a long flat bonnet, the cabin set back with the windscreen well behind the front axle, a short high
+## boot, squared-off flares round big low-profile wheels, and edges softened rather than sharp, built once per car model and shared by every
 ## car of that model. Paint hue, damage and glass cracks live in the material, so geometry is never duplicated.
 
 static var _cache := {}
@@ -31,16 +32,16 @@ static func get_model(spec: Dictionary) -> Dictionary:
 	return m
 
 static func _build(sp: Dictionary) -> Dictionary:
-	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var a: float = sp.wb * 0.53; var b: float = sp.wb * 0.47; var r := 0.31; var tW := W2 + 0.012
+	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var a: float = sp.wb * 0.53; var b: float = sp.wb * 0.47; var r := 0.325; var tW := W2 + 0.012
 	var out := { "parts": {}, "home": {}, "lamps": {}, "wheel": null, "brake": null, "decal": null, "banner": null, "L2": L2, "W2": W2, "a": a, "b": b, "r": r }
-	var rA := r + 0.06; var axles := [a, -b]; var FL := 0.085
-	var xws := a - 0.6; var xA := xws - 0.58; var xC := -b + 0.5; var xrw := -b - 0.05; var xB := (xA + xC) / 2.0 + 0.06
+	var rA := r + 0.035; var axles := [a, -b]; var FL := 0.07
+	var xws := a - 0.88; var xA := xws - 0.56; var xC := -b + 0.3; var xrw := -b - 0.14; var xB := (xA + xC) / 2.0 + 0.06
 	var yRoof := 1.34
-	# the deck line: nose and tail roll over instead of ending in a hard edge
-	var topLine := [[-L2, 0.7], [-L2 + 0.05, 0.75], [-L2 + 0.14, 0.8], [-L2 + 0.32, 0.86], [xrw, 0.915], [xws, 0.885], [L2 - 0.3, 0.8], [L2 - 0.13, 0.765], [L2 - 0.05, 0.73], [L2, 0.7]]
+	# the deck line: a bonnet falling gently to the nose, a short boot set high, both ends softened
+	var topLine := [[-L2, 0.86], [-L2 + 0.04, 0.895], [-L2 + 0.13, 0.925], [xrw, 0.945], [xws, 0.875], [L2 - 0.22, 0.795], [L2 - 0.07, 0.765], [L2, 0.735]]
 	var yt := func(x: float) -> float: return lerp_pts(topLine, x)
 	var ys := func(x: float) -> float: return minf(0.725 + 0.025 * (0.5 - x / (2.0 * L2)), yt.call(x) - 0.035)
-	var crown := func(x: float) -> float: return 0.05 if (x > xws or x < xrw) else 0.0   # domed bonnet and boot
+	var crown := func(x: float) -> float: return 0.028 if (x > xws or x < xrw) else 0.0
 	var archY := func(x: float) -> float:
 		var y := 0.27
 		for ac: float in axles:
@@ -55,15 +56,16 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var f := 0.0
 		for ac: float in axles:
 			# a fat, smooth bulge over each wheel
-			var d: float = absf(x - ac); var z := rA + 0.24
-			var t: float = clampf((z - d) / 0.26, 0.0, 1.0)
+			# squared-off box flares, eased in over a hand's width
+			var d: float = absf(x - ac); var z := rA + 0.15
+			var t: float = clampf((z - d) / 0.13, 0.0, 1.0)
 			f = maxf(f, t * t * (3.0 - 2.0 * t))
 		return f * FL
 	var wOf := func(x: float) -> float:
-		# round corners seen from above: the sides curve in over the last half metre at each end
-		var e := 0.0; var k := 0.2
-		if x > L2 - 0.5: e = (x - (L2 - 0.5)) / 0.5
-		elif x < -L2 + 0.55: e = (-L2 + 0.55 - x) / 0.55; k = 0.24
+		# corners seen from above: rounded, not pointed and not a blob
+		var e := 0.0; var k := 0.1
+		if x > L2 - 0.36: e = (x - (L2 - 0.36)) / 0.36
+		elif x < -L2 + 0.3: e = (-L2 + 0.3 - x) / 0.3; k = 0.085
 		return W2 - k * (1.0 - sqrt(maxf(0.0, 1.0 - e * e)))
 	var yb := func(x: float) -> float: return maxf(0.3 if absf(x) > L2 - 0.22 else 0.27, archY.call(x))
 	var lean := func(x: float, y: float) -> float:
@@ -73,12 +75,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var bay0 := xws + 0.08; var bay1 := L2 - 0.17; var yBay := 0.42
 	# the body's cross-section (outer half, bottom to top): a rounded bottom edge, sides that bulge a little, and a big
 	# round shoulder into the deck. Used for the shell and to sit decals and trim on the surface.
-	var SH := 0.15
+	var SH := 0.06
 	var section := func(x: float, w: float, wL: float, yB: float, yS: float, yT: float, cr: float, yIn: float) -> Array:
 		var lo := yB + 0.02; var top := yT + cr * 0.4
 		var y0: float = maxf(lo + 0.06, yT - SH * 0.85)
-		var h := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.06, yB], [wL - 0.02, yB + 0.012], [wL - 0.002, yB + 0.05]]
-		h.append([wL + 0.016, lerpf(yB + 0.05, y0, 0.45)])
+		var h := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.03, yB], [wL - 0.008, yB + 0.008], [wL, yB + 0.03]]
+		h.append([wL + 0.006, lerpf(yB + 0.03, y0, 0.45)])
 		h.append([wL + 0.006, y0])
 		for k in range(1, 6):
 			var th := k * PI / 2.0 / 5.0
@@ -123,10 +125,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 	x = xrw - 0.02
 	while x <= xws + 0.03:
 		var w: float = wOf.call(x); var g0: float = yt.call(x) - 0.02; var gT: float = maxf(yTopG.call(x), g0 + 0.01); var w0 := w - 0.07; var wT := w - 0.16
-		var half := [[w0, g0], [wT, gT - 0.06], [wT - 0.025, gT - 0.022], [wT - 0.075, gT + 0.008], [wT * 0.62, gT + 0.034], [wT * 0.3, gT + 0.046]]
+		var half := [[w0, g0], [wT, gT - 0.05], [wT - 0.02, gT - 0.016], [wT - 0.06, gT + 0.008], [wT * 0.62, gT + 0.026], [wT * 0.3, gT + 0.034]]
 		var ring := [Vector3(x, g0, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
-		ring.append(Vector3(x, gT + 0.05, 0))
+		ring.append(Vector3(x, gT + 0.037, 0))
 		for k in range(half.size() - 1, -1, -1): ring.append(Vector3(x, half[k][1], -half[k][0]))
 		gRings.append(ring)
 		x += 0.08
@@ -134,7 +136,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- curved glass + black surrounds
 	var glassPt := func(bx: float, by: float, tx: float, ty: float, hw0: float, hw1: float, outS: float, off: float, grow: float, u: float, v: float) -> Vector3:
 		var dx := tx - bx; var dy := ty - by; var l := sqrt(dx * dx + dy * dy); var nxx := outS * dy / l; var nyy := -outS * dx / l; var ux := dx / l; var uy := dy / l
-		var hw := hw0 + (hw1 - hw0) * v + grow; var bow := 0.018 * sin(PI * v); var crn := 0.046 * (1.0 - u * u)
+		var hw := hw0 + (hw1 - hw0) * v + grow; var bow := 0.018 * sin(PI * v); var crn := 0.036 * (1.0 - u * u)
 		var cx := bx + dx * v + ux * grow * (2.0 * v - 1.0); var cy := by + dy * v + uy * grow * (2.0 * v - 1.0)
 		return Vector3(cx + nxx * (off + bow), cy + nyy * (off + bow) + crn, u * hw)
 	var curvedGlass := func(bx: float, by: float, tx: float, ty: float, hw0: float, hw1: float, outS: float, off: float, grow: float, v0 := 0.0, v1 := 1.0, uvs: Array = []) -> PackedVector3Array:
@@ -200,14 +202,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 		for s: float in [-1.0, 1.0]:
 			var lg := Geo.xform(Geo.cylinder(rA - 0.006, rA - 0.006, 0.26, 12, true, -PI / 2, PI), Geo.M(0, 0, 0, -PI / 2))
 			B.add(lg, RUBBER, "r", Geo.M(ac, r, s * (W2 - 0.1)))
-			B.add(Geo.torus(rA + 0.01, 0.028, 6, 20, PI), paint, "p", Geo.M(ac, r, s * (W2 + flare.call(ac) - 0.012)))
+			B.add(Geo.torus(rA + 0.008, 0.018, 5, 20, PI), paint, "p", Geo.M(ac, r, s * (W2 + flare.call(ac) - 0.008)))
 	# ---- front lamp panel + grille
 	var tilt := -atan(0.12)
 	var nose := func(y: float) -> float: return L2 + (y - 0.5) * 0.12
 	B.box(0.02, 0.2, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
 	for k in 4: B.box(0.02, 0.018, W2 * 0.46, nose.call(0.545 + k * 0.035) + 0.026, 0.545 + k * 0.035, 0, CHROME, "c", 0, 0, tilt)
 	# ---- rear panel + boot shut line
-	B.box(0.02, 0.12, W2 * 0.62, -L2 + 0.03, 0.66, 0, TRIM, "t")
+	B.box(0.02, 0.13, W2 * 0.62, -L2 + 0.03, 0.74, 0, TRIM, "t")
 	B.box(0.03, 0.008, (W2 - 0.1) * 2.0, xrw - 0.06, yt.call(xrw - 0.06) + 0.006, 0, TRIM, "t")
 	# ---- sides: shut lines, handles, repeaters, fuel cap, wipers, antenna, roof scoop
 	for s: float in [-1.0, 1.0]:
@@ -253,7 +255,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			for q: Vector2 in cs:
 				# u runs across the car (z), v along it (x): the digit reads left-to-right from the car's side
 				var zz := (q.x - 0.5) * rs; var xx := rcx - (q.y - 0.5) * rs
-				var yy := yRoof + 0.05 - 0.04 * pow(zz / rw, 2) + 0.012
+				var yy := yRoof + 0.037 - 0.029 * pow(zz / rw, 2) + 0.012
 				dP.append(Vector3(xx, yy, zz)); dU.append(Vector2(q.x, q.y))
 	out.decal = _uv_mesh(PackedVector3Array(dP), PackedVector2Array(dU))
 	var bU := []
@@ -264,7 +266,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var part := func(key: String, pivot: Vector3, fill: Callable) -> void:
 		var gb := Geo.Builder.new(); fill.call(gb)
 		out.parts[key] = gb.build(pivot); out.home[key] = pivot
-	var Wc := W2 + 0.004; var Rc := 0.42; var zc := Wc - Rc; var xF := L2 - 0.006
+	var Wc := W2 + 0.004; var Rc := 0.3; var zc := Wc - Rc; var xF := L2 - 0.006
 	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
 		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
@@ -295,7 +297,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var bumper := func(front: bool, gb) -> void:
 		var lo := 0.15 if front else 0.19
 		var mid := (lo + yKit) / 2.0
-		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo + 0.01], [-0.05, lo], [-0.005, lo + 0.012], [0.025, lo + 0.05], [0.04, mid - 0.04], [0.044, mid], [0.04, mid + 0.04], [0.022, yKit - 0.04], [-0.01, yKit - 0.006], [-0.06, yKit], [-0.13, yKit]]), paint, "p")
+		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo + 0.005], [-0.03, lo], [0.0, lo + 0.01], [0.016, lo + 0.045], [0.022, mid], [0.018, yKit - 0.04], [0.0, yKit - 0.008], [-0.04, yKit], [-0.13, yKit]]), paint, "p")
 	var fz := func(z: float) -> float: return faceX.call(z) + 0.02
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
@@ -321,7 +323,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var bx0 := xws + 0.03; var bon := []
 	x = bx0
 	while x <= L2 - 0.07:
-		var w: float = wOf.call(x) - 0.16; var y: float = yt.call(x) + crown.call(x) * 0.35; var cr: float = crown.call(x) * 0.65
+		var w: float = wOf.call(x) - 0.075; var y: float = yt.call(x) + crown.call(x) * 0.35; var cr: float = crown.call(x) * 0.65
 		if cr == 0: cr = 0.03
 		var half := [[w, y + 0.006], [w + 0.006, y + 0.016], [w * 0.55, y + cr * 0.8 + 0.01]]
 		var ring := [Vector3(x, y + 0.006, 0)]
@@ -338,7 +340,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	if sp.spoiler:
 		var wy: float = yt.call(-L2 + 0.2) + 0.09
 		part.call("spoiler", Vector3(-L2 + 0.21, wy - 0.12, 0), func(gb):
-			gb.add(Geo.cylinder(0.16, 0.16, W2 * 1.74, 16), paint, "p", Geo.M(-L2 + 0.18, wy, 0, PI / 2, 0, 0.08, 1, 1, 0.2))
+			gb.add(Geo.cylinder(0.16, 0.16, W2 * 1.74, 16), paint, "p", Geo.M(-L2 + 0.18, wy, 0, PI / 2, 0, 0.08, 1, 1, 0.15))
 			for s: float in [-1.0, 1.0]:
 				gb.add(Geo.cyl_between(Vector3(-L2 + 0.24, wy - 0.13, s * W2 * 0.55), Vector3(-L2 + 0.2, wy, s * W2 * 0.55), 0.032, 0.026, 8), paint, "p")
 				gb.add(Geo.sphere(1, 10, 6), paint, "p", Geo.M(-L2 + 0.18, wy, s * W2 * 0.87, 0, 0, 0, 0.17, 0.06, 0.03)))
@@ -361,7 +363,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		out.lamps[key] = lb.build(Vector3(lx, ly, s * W2 * 0.62))
 	# tail lights (lamp meshes, vertex coloured)
 	for s: float in [-1.0, 1.0]:
-		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 + 0.025; var ty := 0.665
+		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 + 0.025; var ty := 0.74
 		tb.box(0.035, 0.12, W2 * 0.44, tx, ty, s * W2 * 0.54, c("d8121c"), "t")
 		tb.box(0.035, 0.12, W2 * 0.12, tx + 0.004, ty, s * W2 * 0.82, c("ff8a1e"), "t")
 		tb.box(0.035, 0.12, W2 * 0.1, tx - 0.002, ty, s * W2 * 0.28, c("f4f4f4"), "t")
@@ -438,25 +440,24 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,
 	# mirrored by scaling for the left
 	# a round, fat tyre: the section is a rounded box whose tread is barely flat and whose sidewalls bulge
-	var HW := 0.155; var RT := 0.11
-	var prof := [Vector2(r * 0.6, -HW * 0.86)]
-	for k in 13:
-		var th := -PI / 2 + k * PI / 12.0
-		prof.append(Vector2(r - RT + RT * cos(th), clampf(sin(th) * (HW + 0.02), -HW, HW)))
-	prof.append(Vector2(r * 0.6, HW * 0.86))
+	# low-profile race tyre: a near-flat tread, rounded shoulders, a short sidewall down to a big rim
+	var HW := 0.135
+	var prof := []
+	for p in [[r * 0.68, -0.92], [r - 0.075, -1.0], [r - 0.032, -0.965], [r - 0.01, -0.86], [r - 0.001, -0.62], [r, -0.3], [r, 0.3], [r - 0.001, 0.62], [r - 0.01, 0.86], [r - 0.032, 0.965], [r - 0.075, 1.0], [r * 0.68, 0.92]]:
+		prof.append(Vector2(p[0], p[1] * HW))
 	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
 	var lo := Q.low
 	var wb := Geo.Builder.new(); var s1 := 1.0
 	wb.add(Geo.lathe(prof, 20 if lo else 30), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
-	wb.add(Geo.cylinder(r * 0.6, r * 0.6, 0.24, 14 if lo else 20, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
-	if not lo: wb.add(Geo.cylinder(r * 0.6, r * 0.6, 0.01, 20), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
-	wb.add(Geo.torus(r * 0.6, 0.024, 6, 16 if lo else 24), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.12))
+	wb.add(Geo.cylinder(r * 0.68, r * 0.68, 0.22, 14 if lo else 20, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
+	if not lo: wb.add(Geo.cylinder(r * 0.68, r * 0.68, 0.01, 20), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
+	wb.add(Geo.torus(r * 0.665, 0.02, 5, 16 if lo else 24), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.11))
 	var nsp := 5 if lo else 10
 	for k in nsp:
 		var t := k * TAU / float(nsp)
 		for tw: float in [-0.32, 0.32]:
-			wb.add(Geo.box(r * 0.44, 0.026, 0.024), c("d6dade"), "s", Geo.M(cos(t) * r * 0.32, sin(t) * r * 0.32, s1 * (0.1 + (0.006 if tw > 0 else 0.0)), 0, 0, t + tw))
-	wb.add(Geo.sphere(1, 12, 6, 0, TAU, 0, PI / 2), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.105, PI / 2, 0, 0, 0.065, 0.03, 0.065))
+			wb.add(Geo.box(r * 0.5, 0.024, 0.022), c("d6dade"), "s", Geo.M(cos(t) * r * 0.36, sin(t) * r * 0.36, s1 * (0.09 + (0.006 if tw > 0 else 0.0)), 0, 0, t + tw))
+	wb.add(Geo.sphere(1, 12, 6, 0, TAU, 0, PI / 2), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.095, PI / 2, 0, 0, 0.06, 0.022, 0.06))
 	if not lo:
 		for k in 5:
 			var t := k * TAU / 5.0
@@ -472,8 +473,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 			var p0: Vector2 = prof[k]; var p1: Vector2 = prof[k - 1]
 			if p0.y > 0 and ((rad <= p0.x and rad >= p1.x) or (rad >= p0.x and rad <= p1.x)) and absf(p1.x - p0.x) > 1e-5:
 				return lerpf(p0.y, p1.y, (rad - p0.x) / (p1.x - p0.x)) + 0.004
-		return HW * 0.86 + 0.004
-	var rings_r := [r * 0.6, r * 0.68, r * 0.76, r * 0.84, r * 0.91, rr]
+		return HW * 0.92 + 0.004
+	var rings_r := [r * 0.68, r * 0.74, r * 0.8, r * 0.86, r * 0.92, rr]
 	for face: float in [1.0, -1.0]:
 		for k in NS:
 			var a0 := k * TAU / NS; var a1 := (k + 1) * TAU / NS
