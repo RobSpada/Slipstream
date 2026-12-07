@@ -175,6 +175,11 @@ func _shot_menu(which: String) -> void:
 		"quick": main.ui.quick()
 		"career": main.ui.career()
 		"title": main.ui.title()
+		"carangles":
+			main.ui.clear_screen(); main.showroom.menu_side = false
+			for k in 4:
+				main.showroom.ang = 0.6 + k * PI / 2.0; main.showroom.vel = 0.0
+				await _frames(6); await _snap("carangle%d" % k)
 		"podium":
 			main.ui.title(); main.showroom.podium(1)
 	await _frames(40)
