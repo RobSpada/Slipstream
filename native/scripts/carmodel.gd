@@ -24,6 +24,11 @@ static func lerp_pts(pts: Array, x: float) -> float:
 			return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
 	return pts[pts.size() - 1][1]
 
+## How far the body sits ahead (+) of the physics centre: the axles are 53/47 about the centre of mass, the body
+## hangs 37% of its overhang out front. The car's collision box uses the same offset (plus the proud front bumper).
+static func body_dx(sp: Dictionary) -> float:
+	return sp.wb * 0.53 - (sp.len / 2.0 - 0.373 * (sp.len - sp.wb))
+
 ## Returns a dictionary of shared meshes + part home positions for one car spec.
 static func get_model(spec: Dictionary) -> Dictionary:
 	if _cache.has(spec.id): return _cache[spec.id]
@@ -32,13 +37,22 @@ static func get_model(spec: Dictionary) -> Dictionary:
 	return m
 
 static func _build(sp: Dictionary) -> Dictionary:
-	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var a: float = sp.wb * 0.53; var b: float = sp.wb * 0.47; var r := 0.325; var tW := W2 + 0.012
-	var out := { "parts": {}, "home": {}, "lamps": {}, "wheel": null, "brake": null, "decal": null, "banner": null, "L2": L2, "W2": W2, "a": a, "b": b, "r": r }
+	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var r := 0.3; var tW := W2 + 0.012
+	# the physics puts the axles 53/47 either side of the centre of mass; the body hangs 37% of its overhang out front
+	# and the rest behind (E30: 761 / 994 mm, a short nose and a long tail). Built round its own middle, then slid along so
+	# its wheel arches sit over the physics axles.
+	var aP: float = sp.wb * 0.53; var bPh: float = sp.wb * 0.47
+	var a: float = aP - body_dx(sp); var b: float = sp.wb - a
+	Geo.shift = Vector3(aP - a, 0, 0)
+	var out := { "parts": {}, "home": {}, "lamps": {}, "wheel": null, "brake": null, "decal": null, "banner": null, "L2": L2, "W2": W2, "a": aP, "b": bPh, "r": r, "dx": aP - a }
 	var rA := r + 0.035; var axles := [a, -b]; var FL := 0.07
-	var xws := a - 0.88; var xA := xws - 0.56; var xC := -b + 0.3; var xrw := -b - 0.14; var xB := (xA + xC) / 2.0 + 0.06
-	var yRoof := 1.34
+	# side-view stations measured off the E30 saloon (4325 long, 2570 wheelbase, overhangs 761 / 994): the cowl sits
+	# 0.6 m behind the front axle, the windscreen rises over 0.57 m, a long roof ends 0.33 m ahead of the rear axle and
+	# the rear window comes down right over it, leaving a boot deck about as long as the bonnet is short
+	var xws := a - 0.567; var xA := xws - 0.54; var xC := -b + 0.2; var xrw := -b - 0.33; var xB := (xA + xC) / 2.0 + 0.06
+	var yRoof := 1.266
 	# the deck line: a bonnet falling gently to the nose, a short boot set high, both ends softened
-	var topLine := [[-L2, 0.86], [-L2 + 0.04, 0.895], [-L2 + 0.13, 0.925], [xrw, 0.945], [xws, 0.875], [L2 - 0.22, 0.795], [L2 - 0.07, 0.765], [L2, 0.735]]
+	var topLine := [[-L2, 0.83], [-L2 + 0.03, 0.87], [-L2 + 0.08, 0.895], [-L2 + 0.2, 0.915], [xrw, 0.918], [xC - 0.2, 0.9], [xws - 0.24, 0.893], [xws, 0.815], [a - 0.357, 0.788], [a - 0.157, 0.765], [a + 0.143, 0.735], [L2 - 0.18, 0.708], [L2 - 0.05, 0.69], [L2, 0.675]]
 	var yt := func(x: float) -> float: return lerp_pts(topLine, x)
 	var ys := func(x: float) -> float: return minf(0.725 + 0.025 * (0.5 - x / (2.0 * L2)), yt.call(x) - 0.035)
 	var crown := func(x: float) -> float: return 0.028 if (x > xws or x < xrw) else 0.0
@@ -79,7 +93,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var section := func(x: float, w: float, wL: float, yB: float, yS: float, yT: float, cr: float, yIn: float) -> Array:
 		var lo := yB + 0.02; var top := yT + cr * 0.4
 		var y0: float = maxf(lo + 0.06, yT - SH * 0.85)
-		var h := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.03, yB], [wL - 0.008, yB + 0.008], [wL, yB + 0.03]]
+		var yU: float = 0.24 if x > -b - rA else 0.285   # the tail's underside tucks up behind the rear wheels
+		var h := [[w - 0.26, yU], [w - 0.25, maxf(yIn, yU)], [wL - 0.03, yB], [wL - 0.008, yB + 0.008], [wL, yB + 0.03]]
 		h.append([wL + 0.006, lerpf(yB + 0.03, y0, 0.45)])
 		h.append([wL + 0.006, y0])
 		for k in range(1, 6):
@@ -103,10 +118,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 	while x <= L2 + 1e-6:
 		var w: float = wOf.call(x); var wL: float = w + flare.call(x); var yB: float = yb.call(x); var yS: float = ys.call(x); var yT: float = yt.call(x)
 		var cr: float = crown.call(x); var arch: bool = inArch.call(x); var bay := x > bay0 and x < bay1
-		var yIn: float = yB if arch else 0.24
+		var yIn: float = yB if arch else (0.24 if x > -b - rA else 0.285)
 		var half: Array = section.call(x, w, wL, yB, yS, yT, cr, yIn)
 		half.append([wL - SH - 0.04, yBay + 0.03] if bay else [w * 0.55, yT + cr * 0.8])
-		var ring := [Vector3(x, 0.24, 0)]
+		var ring := [Vector3(x, 0.24 if x > -b - rA else 0.285, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, yBay if bay else yT + cr, 0))
 		for k in range(half.size() - 1, -1, -1): ring.append(Vector3(x, half[k][1], -half[k][0]))
@@ -119,7 +134,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- glasshouse
 	var yTopG := func(x: float) -> float:
 		if x > xA: return yt.call(xws) + (yRoof - 0.01 - yt.call(xws)) * (xws - x) / (xws - xA)
-		if x < xC: return yt.call(xrw) + (yRoof - 0.01 - yt.call(xrw)) * (x - xrw) / (xC - xrw)
+		if x < xC: return yt.call(xrw) + (yRoof - 0.01 - yt.call(xrw)) * (1.0 - pow(1.0 - clampf((x - xrw) / (xC - xrw), 0, 1), 1.1))   # a long rear screen, rounding into the roof
 		return yRoof
 	var gRings := []
 	x = xrw - 0.02
@@ -176,9 +191,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 				var a2: Vector3 = at.call(float(i + 1) / NU, float(j + 1) / NV); var a3: Vector3 = at.call(float(i) / NU, float(j + 1) / NV)
 				o.append_array([a0, a1, a2, a0, a2, a3])
 		return o
-	var wTop := yRoof - 0.075
-	var door := [Vector2(xws - 0.07, yt.call(xws - 0.07) + 0.035), Vector2(xB + 0.03, yt.call(xB) + 0.035), Vector2(xB + 0.03, wTop), Vector2(xA - 0.05, wTop)]
-	var quarter := [Vector2(xB - 0.03, yt.call(xB) + 0.035), Vector2(xC - 0.14, yt.call(xC - 0.14) + 0.035), Vector2(xC + 0.08, wTop), Vector2(xB - 0.03, wTop)]
+	var wTop := yRoof - 0.055
+	# a broad B-pillar (door frame + quarter-light frame) and a quarter light whose back edge runs parallel to the rear screen
+	var door := [Vector2(xws - 0.23, yt.call(xws - 0.23) + 0.035), Vector2(xB + 0.04, yt.call(xB) + 0.035), Vector2(xB + 0.04, wTop), Vector2(xA - 0.05, wTop)]
+	var quarter := [Vector2(xB - 0.19, yt.call(xB) + 0.035), Vector2(xC - 0.17, yt.call(xC - 0.17) + 0.035), Vector2(xC + 0.09, wTop), Vector2(xB - 0.19, wTop)]
 	for s: float in [-1.0, 1.0]:
 		for wn in [door, quarter]:
 			B.add(sideWin.call(wn, s, 0.006, 0.035), TRIM, "t"); B.add(sideWin.call(wn, s, 0.012, 0.0), GLASS, "g")
@@ -214,7 +230,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- sides: shut lines, handles, repeaters, fuel cap, wipers, antenna, roof scoop
 	for s: float in [-1.0, 1.0]:
 		B.add(Geo.sphere(1, 8, 4), CHROME, "c", Geo.M(xB - 0.22, 0.7, s * (surf.call(xB - 0.22, 0.7) - 0.004), 0, 0, 0, 0.07, 0.018, 0.02))
-		B.add(Geo.sphere(1, 8, 4), c("ff8a1e"), "t", Geo.M(a - rA - 0.28, 0.6, s * (surf.call(a - rA - 0.28, 0.6) - 0.002), 0, 0, 0, 0.035, 0.016, 0.012))
+		B.add(Geo.sphere(1, 8, 4), c("ff8a1e"), "t", Geo.M(a - rA - 0.17, 0.5, s * (surf.call(a - rA - 0.17, 0.5) - 0.002), 0, 0, 0, 0.035, 0.016, 0.012))
 	var fy := 0.66
 	B.add(Geo.cylinder(0.055, 0.055, 0.016, 18), CHROME, "c", Geo.M(-b + 0.02, fy, surf.call(-b + 0.02, fy) - 0.004, PI / 2))
 	B.add(Geo.cylinder(0.035, 0.035, 0.02, 14), TRIM, "t", Geo.M(-b + 0.02, fy, surf.call(-b + 0.02, fy) + 0.002, PI / 2))
@@ -266,10 +282,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var part := func(key: String, pivot: Vector3, fill: Callable) -> void:
 		var gb := Geo.Builder.new(); fill.call(gb)
 		out.parts[key] = gb.build(pivot); out.home[key] = pivot
-	var Wc := W2 + 0.004; var Rc := 0.3; var zc := Wc - Rc; var xF := L2 - 0.006
-	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
+	var Wc := W2 + 0.004; var Rc := 0.3; var zc := Wc - Rc
+	# the front bumper stands proud of the nose (the 80s way); the rear one sits flush with the tail
+	var xFof := func(front: bool) -> float: return L2 + 0.09 if front else L2 + 0.015
+	var faceX := func(z: float, front: bool) -> float: return xFof.call(front) - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
-		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
+		var xEnd: float = (a if front else b) + rA + 0.08; var xF: float = xFof.call(front); var cx := xF - 0.03 - Rc; var half := []
 		var xx := xEnd
 		while xx < cx - 0.005:
 			var t := (xx - xEnd) / (cx - xEnd); var sm := t * t * (3.0 - 2.0 * t)
@@ -279,7 +297,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			half.append(Vector2(cx + sin(t) * Rc, zc + cos(t) * Rc))
 		var zz := zc - 0.08
 		while zz > 0.02:
-			half.append(Vector2(faceX.call(zz), zz)); zz -= 0.09
+			half.append(Vector2(faceX.call(zz, front), zz)); zz -= 0.09
 		var pts := half.duplicate(); pts.append(Vector2(xF, 0))
 		for k in range(half.size() - 1, -1, -1): pts.append(Vector2(half[k].x, -half[k].y))
 		var res := []; var sx := 1.0 if front else -1.0
@@ -295,30 +313,34 @@ static func _build(sp: Dictionary) -> Dictionary:
 			rr.append(ring)
 		return Geo.loft(rr)
 	var bumper := func(front: bool, gb) -> void:
-		var lo := 0.15 if front else 0.19
+		var lo := 0.2 if front else 0.29
 		var mid := (lo + yKit) / 2.0
-		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo + 0.005], [-0.03, lo], [0.0, lo + 0.01], [0.016, lo + 0.045], [0.022, mid], [0.018, yKit - 0.04], [0.0, yKit - 0.008], [-0.04, yKit], [-0.13, yKit]]), paint, "p")
-	var fz := func(z: float) -> float: return faceX.call(z) + 0.02
+		if front:
+			# a proud bumper blade (0.36-0.5 m) over an air dam tucked in under it
+			gb.add(sweep.call(bumperPath.call(front), [[-0.16, lo + 0.005], [-0.09, lo], [-0.075, lo + 0.012], [-0.07, 0.33], [-0.03, 0.355], [0.012, 0.37], [0.022, 0.4], [0.02, yKit], [0.008, yKit + 0.035], [-0.03, yKit + 0.045], [-0.13, yKit + 0.045]]), paint, "p")
+		else:
+			gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo + 0.005], [-0.03, lo], [0.0, lo + 0.01], [0.016, lo + 0.045], [0.022, mid], [0.018, yKit - 0.04], [0.0, yKit - 0.008], [-0.04, yKit], [-0.13, yKit]]), paint, "p")
+	var fz := func(z: float, front := true) -> float: return faceX.call(z, front) + 0.02
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
-		gb.box(0.03, 0.085, W2 * 0.86, fz.call(0) - 0.006, 0.245, 0, TRIM, "t")
-		for k in 3: gb.box(0.012, 0.008, W2 * 0.82, fz.call(0) + 0.006, 0.222 + k * 0.024, 0, c("2c2f34"), "t")
+		gb.box(0.03, 0.085, W2 * 0.86, fz.call(0) - 0.096, 0.25, 0, TRIM, "t")
+		for k in 3: gb.box(0.012, 0.008, W2 * 0.82, fz.call(0) - 0.084, 0.227 + k * 0.024, 0, c("2c2f34"), "t")
 		for s: float in [-1.0, 1.0]:
 			var zd := s * W2 * 0.66; var zf := s * W2 * 0.47; var zi := s * W2 * 0.74
-			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 10), TRIM, "t", Geo.M(fz.call(zd) - 0.008, 0.245, zd, 0, 0, PI / 2))
-			gb.add(Geo.cylinder(0.046, 0.046, 0.02, 10), c("fff1c8"), "t", Geo.M(fz.call(zf) + 0.002, 0.345, zf, 0, 0, PI / 2))
-			gb.add(Geo.torus(0.048, 0.009, 4, 10), CHROME, "c", Geo.M(fz.call(zf) + 0.008, 0.345, zf, 0, PI / 2, 0))
-			gb.box(0.012, 0.035, 0.09, fz.call(zi) + 0.001, 0.405, zi, c("ff8a1e"), "t")
-		gb.box(0.03, 0.1, 0.035, fz.call(0) + 0.012, 0.2, -W2 * 0.3, c("d81e24"), "t"))
+			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 10), TRIM, "t", Geo.M(fz.call(zd) - 0.098, 0.25, zd, 0, 0, PI / 2))
+			gb.add(Geo.cylinder(0.046, 0.046, 0.02, 10), c("fff1c8"), "t", Geo.M(fz.call(zf) - 0.06, 0.29, zf, 0, 0, PI / 2))
+			gb.add(Geo.torus(0.048, 0.009, 4, 10), CHROME, "c", Geo.M(fz.call(zf) - 0.054, 0.29, zf, 0, PI / 2, 0))
+			gb.box(0.012, 0.035, 0.09, fz.call(zi) + 0.003, 0.43, zi, c("ff8a1e"), "t")
+		gb.box(0.03, 0.1, 0.035, fz.call(0) - 0.078, 0.25, -W2 * 0.3, c("d81e24"), "t"))
 	part.call("bumperR", Vector3(-L2, 0.34, 0), func(gb):
 		bumper.call(false, gb)
-		gb.box(0.03, 0.06, W2 * 1.1, -fz.call(0) + 0.006, 0.225, 0, TRIM, "t")
-		for k in range(-3, 4): gb.box(0.12, 0.05, 0.008, -fz.call(0) + 0.03, 0.215, k * W2 * 0.15, c("26292e"), "t")
-		for s: float in [-1.0, 1.0]: gb.box(0.012, 0.028, 0.12, -fz.call(s * W2 * 0.7) - 0.002, 0.36, s * W2 * 0.7, c("c0262b"), "t")
+		gb.box(0.03, 0.06, W2 * 1.1, -fz.call(0, false) + 0.006, 0.315, 0, TRIM, "t")
+		for k in range(-3, 4): gb.box(0.12, 0.05, 0.008, -fz.call(0, false) + 0.03, 0.305, k * W2 * 0.15, c("26292e"), "t")
+		for s: float in [-1.0, 1.0]: gb.box(0.012, 0.028, 0.12, -fz.call(s * W2 * 0.7, false) - 0.002, 0.36, s * W2 * 0.7, c("c0262b"), "t")
 		for z: float in [-W2 * 0.62, -W2 * 0.46]:
-			gb.add(Geo.cylinder(0.034, 0.034, 0.16, 10), CHROME, "c", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
-			gb.add(Geo.cylinder(0.025, 0.025, 0.162, 8), c("111214"), "r", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
-		gb.box(0.03, 0.1, 0.035, -fz.call(0) - 0.012, 0.25, W2 * 0.3, c("d81e24"), "t"))
+			gb.add(Geo.cylinder(0.034, 0.034, 0.16, 10), CHROME, "c", Geo.M(-fz.call(z, false) + 0.06, 0.33, z, 0, 0, PI / 2))
+			gb.add(Geo.cylinder(0.025, 0.025, 0.162, 8), c("111214"), "r", Geo.M(-fz.call(z, false) + 0.06, 0.33, z, 0, 0, PI / 2))
+		gb.box(0.03, 0.1, 0.035, -fz.call(0, false) - 0.012, 0.34, W2 * 0.3, c("d81e24"), "t"))
 	# bonnet
 	var bx0 := xws + 0.03; var bon := []
 	x = bx0
@@ -345,7 +367,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 				gb.add(Geo.cyl_between(Vector3(-L2 + 0.24, wy - 0.13, s * W2 * 0.55), Vector3(-L2 + 0.2, wy, s * W2 * 0.55), 0.032, 0.026, 8), paint, "p")
 				gb.add(Geo.sphere(1, 10, 6), paint, "p", Geo.M(-L2 + 0.18, wy, s * W2 * 0.87, 0, 0, 0, 0.17, 0.06, 0.03)))
 	for s: float in [-1.0, 1.0]:
-		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.08; var mx := xws - 0.1
+		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.09; var mx := xws - 0.11
 		part.call("mirrorL" if s < 0 else "mirrorR", Vector3(mx, my, mz), func(gb):
 			gb.add(Geo.cyl_between(Vector3(mx + 0.02, my - 0.03, mz), Vector3(mx, my + 0.01, mz + s * 0.11), 0.014, 0.014, 6), TRIM, "t")
 			gb.add(Geo.sphere(1, 10, 6), paint, "p", Geo.M(mx, my + 0.035, mz + s * 0.16, 0, 0, 0, 0.085, 0.052, 0.085))
@@ -353,7 +375,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# headlamps: chrome bezels + reflector bowls (part) and lens (lamp mesh)
 	var lampG := Geo.cylinder(0.072, 0.072, 0.02, 14)
 	for s: float in [-1.0, 1.0]:
-		var key := "lightFL" if s < 0 else "lightFR"; var ly := 0.605; var lx: float = nose.call(ly) + 0.03
+		var key := "lightFL" if s < 0 else "lightFR"; var ly := 0.575; var lx: float = nose.call(ly) + 0.03
 		part.call(key, Vector3(lx, ly, s * W2 * 0.62), func(gb):
 			for zz: float in [0.47, 0.77]:
 				gb.add(Geo.torus(0.079, 0.013, 4, 16), CHROME, "c", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
@@ -447,6 +469,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		prof.append(Vector2(p[0], p[1] * HW))
 	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
 	var lo := Q.low
+	Geo.shift = Vector3.ZERO   # wheels, brakes and tyre text are placed on the axles by the car
 	var wb := Geo.Builder.new(); var s1 := 1.0
 	wb.add(Geo.lathe(prof, 20 if lo else 30), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
 	wb.add(Geo.cylinder(r * 0.68, r * 0.68, 0.22, 14 if lo else 20, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
@@ -494,15 +517,19 @@ static func _build(sp: Dictionary) -> Dictionary:
 	bb.box(0.12, 0.16, 0.06, -r * 0.34, r * 0.22, s1 * 0.05, c("d23a2a"), "t", 0, 0, 0.5)
 	out.brake = bb.build()
 	# low-poly shadow proxy
+	Geo.shift = Vector3(aP - a, 0, 0)
 	var px := Geo.Builder.new()
 	# kept just inside the bodywork so it never shadows the car's own panels
 	px.add(Geo.box(L2 * 2.0 - 0.45, 0.4, W2 * 2.0 - 0.22), WHITE, "t", Geo.M(0, 0.48, 0))
 	px.add(Geo.box(L2 * 2.0 * 0.36, 0.42, W2 * 1.36), WHITE, "t", Geo.M(-0.15, 0.98, 0))
 	out.proxy = px.build()
+	Geo.shift = Vector3.ZERO
 	return out
 
 static func _uv_mesh(P: PackedVector3Array, U: PackedVector2Array) -> ArrayMesh:
-	var n := P.size(); var N := Geo.smooth_normals(P, 60.0)
+	var n := P.size()
+	for i in n: P[i] += Geo.shift
+	var N := Geo.smooth_normals(P, 60.0)
 	var col := PackedColorArray(); col.resize(n); col.fill(Color.WHITE)
 	var rm := PackedVector2Array(); rm.resize(n); rm.fill(Vector2(0.4, 0.0))
 	for f in range(0, n, 3):

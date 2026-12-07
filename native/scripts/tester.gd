@@ -175,6 +175,23 @@ func _shot_menu(which: String) -> void:
 		"quick": main.ui.quick()
 		"career": main.ui.career()
 		"title": main.ui.title()
+		"sideref":
+			# orthographic side view of the Kestrel on white, nose to the left (for overlaying reference photos)
+			main.ui.clear_screen(); var sr = main.showroom
+			Save.S.cars["kestrel"] = { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC" }; Save.S.current = "kestrel"
+			sr.refresh(true); sr.set_process(false)
+			for n in sr.get_children():
+				if n is MeshInstance3D or n is CPUParticles3D or n is MultiMeshInstance3D or n is Label3D: n.visible = false
+			sr.podium_n.visible = false
+			var env: Environment = sr.get_node("WorldEnvironment").environment if sr.has_node("WorldEnvironment") else null
+			for n in sr.get_children():
+				if n is WorldEnvironment: env = n.environment
+			if env: env.background_mode = Environment.BG_COLOR; env.background_color = Color(1, 1, 1); env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			var cam: Camera3D = sr.cam; cam.h_offset = 0.0
+			cam.projection = Camera3D.PROJECTION_ORTHOGONAL; cam.size = 3.0
+			cam.position = Vector3(0, 0.7, -12); cam.look_at(Vector3(0, 0.7, 0), Vector3.UP)
+			print("SIDEREF a=%.4f b=%.4f r=%.4f L2=%.4f" % [sr.car.a, sr.car.b, sr.car.r, sr.car.L2])
+			await _frames(8); await _snap("sideref")
 		"carangles":
 			main.ui.clear_screen(); main.showroom.menu_side = false
 			for k in 4:
