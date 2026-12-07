@@ -164,7 +164,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		for wn in [door, quarter]:
 			B.add(sideWin.call(wn, s, 0.006, 0.035), TRIM, "t"); B.add(sideWin.call(wn, s, 0.012, 0.0), GLASS, "g")
 	# ---- side skirts
-	var so := W2 + FL + 0.004; var yKit := 0.456
+	var so := W2 + FL + 0.004; var yKit := 0.456; var ySk := 0.33   # the sills stop below the doors
 	var k0 := -b + rA - 0.02; var k1 := a - rA + 0.02; var si := W2 - 0.04
 	for s: float in [-1.0, 1.0]:
 		var rr := []; x = k0
@@ -172,7 +172,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			# out to the flare at the arches, nearly flush with the doors in between
 			var t: float = clampf(minf(x - k0, k1 - x) / 0.35, 0.0, 1.0); var sm := t * t * (3.0 - 2.0 * t)
 			var o: float = lerpf(so, W2 + 0.022, sm)
-			var sec := [[si, 0.19], [o - 0.03, 0.19], [o - 0.006, 0.23], [o, 0.3], [o - 0.004, 0.38], [lerpf(o, W2, 0.6), 0.43], [W2 - 0.002, yKit]]
+			var sec := [[si, 0.19], [o - 0.03, 0.19], [o - 0.006, 0.215], [o, 0.25], [o - 0.002, 0.29], [lerpf(o, W2, 0.6), 0.315], [W2 - 0.002, ySk]]
 			var r2 := []
 			for q in sec: r2.append(Vector3(x, q[1], s * q[0]))
 			if s < 0: r2.reverse()
@@ -207,13 +207,60 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.04; var xRw: float = xC - 0.34
 	for s: float in [-1.0, 1.0]:
 		# front wing / front door, front door / rear door, rear door / rear wing (it steps back over the wheel arch)
-		gap.call([Vector2(xFd, yKit), Vector2(xFd, yt.call(xFd) - 0.012)], s, GAP)
-		gap.call([Vector2(xBd, yKit), Vector2(xBd, yt.call(xBd) + 0.02)], s, GAP)
-		gap.call([Vector2(xR, yKit), Vector2(xR, 0.64), Vector2(xR - 0.06, 0.7), Vector2(xRw + 0.05, 0.745), Vector2(xRw, 0.8), Vector2(xRw, yt.call(xRw) + 0.02)], s, GAP)
+		gap.call([Vector2(xFd, ySk), Vector2(xFd, yt.call(xFd) - 0.012)], s, GAP)
+		gap.call([Vector2(xBd, ySk), Vector2(xBd, yt.call(xBd) + 0.02)], s, GAP)
+		gap.call([Vector2(xR, ySk), Vector2(xR, 0.64), Vector2(xR - 0.06, 0.7), Vector2(xRw + 0.05, 0.745), Vector2(xRw, 0.8), Vector2(xRw, yt.call(xRw) + 0.02)], s, GAP)
 		# door handles, by each door's rear edge, and the side repeater on the front wing
 		B.box(0.12, 0.024, 0.02, xBd + 0.11, 0.79, s * (sideZ.call(xBd + 0.11, 0.79) - 0.006), CHROME, "c")
 		B.box(0.12, 0.024, 0.02, xRw + 0.17, 0.79, s * (sideZ.call(xRw + 0.17, 0.79) - 0.006), CHROME, "c")
 		B.box(0.06, 0.025, 0.01, a - rA - 0.08, 0.64, s * (sideZ.call(a - rA - 0.08, 0.64) + 0.002), c("ff8a1e"), "t")
+	# door skins: each door is its own panel standing a few mm proud of the body, its edges rolled down into the
+	# shut lines (like the bumpers), so every gap is a real groove that catches light and ink
+	var stepY := func(px: float) -> float:
+		# bottom of the rear door: the sill in front of the arch, then the shut line stepping back over the wheel
+		var pts := [Vector2(xR, 0.64), Vector2(xR - 0.06, 0.7), Vector2(xRw + 0.05, 0.745), Vector2(xRw, 0.8)]
+		if px >= xR: return ySk + 0.004
+		for i in pts.size() - 1:
+			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]
+			if px <= p0.x and px >= p1.x: return lerpf(p0.y, p1.y, (p0.x - px) / maxf(p0.x - p1.x, 1e-4)) + 0.004
+		return 0.8
+	var skin := func(x0: float, x1: float, stepped: bool, sd: float) -> void:
+		# a grid over the door's bounding box; each point is lifted by how far inside the door outline it is, so the
+		# panel rises out of the body with rolled edges and the shut line is a real groove (like the bumpers)
+		var RAISE := 0.006; var ED := 0.012; var NY := 18
+		var yTop: float = yt.call((x0 + x1) / 2.0) - 0.006
+		var inside := func(px: float, py: float) -> float:
+			var d: float = minf(minf(x0 - px, px - x1), minf(py - ySk - 0.004, yt.call(px) - 0.006 - py))
+			if stepped:
+				if px < xR: d = minf(d, py - stepY.call(px))
+				elif py < 0.644: d = minf(d, px - xR)
+			return d
+		var xs := []
+		var xx := x0
+		while xx > x1: xs.append(xx); xx -= 0.02
+		xs.append(x1)
+		if stepped: xs.append_array([xR + ED, xR, xR - 0.0005]); xs.sort(); xs.reverse()
+		var rings2 := []
+		for px: float in xs:
+			var top: float = yt.call(px) - 0.006
+			var ring := []
+			for jj in NY + 1:
+				var py: float = lerpf(ySk + 0.004, top, float(jj) / NY)
+				var dd: float = inside.call(px, py)
+				var t: float = clampf(dd / ED, 0.0, 1.0); var lift: float = RAISE * t * t * (3.0 - 2.0 * t) if dd > 0 else -0.0004
+				ring.append(Vector3(px, py, sd * (sideZ.call(px, py) + 0.0008 + lift)))
+			rings2.append(ring)
+		var o := PackedVector3Array()
+		for i2 in rings2.size() - 1:
+			var A: Array = rings2[i2]; var Bq: Array = rings2[i2 + 1]
+			for jj in NY:
+				var q := [A[jj], Bq[jj + 1], Bq[jj], A[jj], A[jj + 1], Bq[jj + 1]]
+				if sd < 0: q = [A[jj], Bq[jj], Bq[jj + 1], A[jj], Bq[jj + 1], A[jj + 1]]
+				for v in q: o.append(v)
+		B.add(o, paint, "p")
+	for s: float in [-1.0, 1.0]:
+		skin.call(xFd + 0.004, xBd + 0.004, false, s)
+		skin.call(xBd - 0.004, xRw - 0.004, true, s)
 	# boot lid: the shut line across, and down both sides along the deck edge
 	for s: float in [-1.0, 1.0]:
 		var bz: float = s * (wOf.call(-L2 + 0.4) - 0.085)
@@ -504,8 +551,22 @@ static func _build(sp: Dictionary) -> Dictionary:
 				tU.append(Vector2(uu if face > 0 else 1.0 - uu, vv))
 	out.tyre_text = _uv_mesh(PackedVector3Array(tP), PackedVector2Array(tU))
 	var bb := Geo.Builder.new()
-	bb.add(Geo.cylinder(r * 0.52, r * 0.52, 0.025, 14), c("6f747b"), "c", Geo.M(0, 0, s1 * 0.03, PI / 2))
-	bb.box(0.12, 0.16, 0.06, -r * 0.34, r * 0.22, s1 * 0.05, c("d23a2a"), "t", 0, 0, 0.5)
+	# behind it all a dark dust shield and hub carrier, so the wheel never looks hollow
+	bb.add(Geo.cylinder(r * 0.64, r * 0.64, 0.01, 18), c("1b1d21"), "t", Geo.M(0, 0, s1 * -0.02, PI / 2))
+	bb.add(Geo.cylinder(r * 0.2, r * 0.26, 0.05, 12), c("2a2d32"), "t", Geo.M(0, 0, s1 * 0.0, PI / 2))
+	# vented disc: two plates with a dark vent gap, a polished friction ring and a dark hat in the middle
+	for zz: float in [0.022, 0.05]: bb.add(Geo.cylinder(r * 0.57, r * 0.57, 0.012, 22), c("8f959c"), "c", Geo.M(0, 0, s1 * zz, PI / 2))
+	bb.add(Geo.cylinder(r * 0.55, r * 0.55, 0.018, 22), c("2a2c30"), "t", Geo.M(0, 0, s1 * 0.036, PI / 2))
+	bb.add(Geo.torus(r * 0.45, 0.018, 3, 22), c("b9bfc6"), "c", Geo.M(0, 0, s1 * 0.057))
+	bb.add(Geo.cylinder(r * 0.27, r * 0.27, 0.03, 14), c("4b4f56"), "c", Geo.M(0, 0, s1 * 0.07, PI / 2))
+	for k in 5:
+		var t := k * TAU / 5.0
+		bb.add(Geo.cylinder(0.012, 0.012, 0.012, 6), c("2a2c30"), "t", Geo.M(cos(t) * r * 0.17, sin(t) * r * 0.17, s1 * 0.088, PI / 2))
+	# four-pot caliper hugging the top-rear of the disc
+	var ca := 0.75; var cr2 := r * 0.47
+	bb.box(0.17, 0.085, 0.085, cos(PI - ca) * cr2, sin(PI - ca) * cr2, s1 * 0.04, c("d23a2a"), "t", 0, 0, -ca + PI / 2)
+	bb.box(0.12, 0.03, 0.09, cos(PI - ca) * (cr2 + 0.05), sin(PI - ca) * (cr2 + 0.05), s1 * 0.04, c("b52a22"), "t", 0, 0, -ca + PI / 2)
+	bb.box(0.09, 0.018, 0.004, cos(PI - ca) * cr2, sin(PI - ca) * cr2, s1 * 0.084, c("f4f4f4"), "t", 0, 0, -ca + PI / 2)
 	out.brake = bb.build()
 	# low-poly shadow proxy
 	var px := Geo.Builder.new()
