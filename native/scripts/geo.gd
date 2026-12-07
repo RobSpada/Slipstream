@@ -158,10 +158,6 @@ static func densify(rings: Array, step: float, skip: Callable, measure: Array = 
 	return out
 
 # ---------------- builder ----------------
-## added to every vertex a Builder (or CarModel._uv_mesh) emits: lets the car model build its body in its own frame
-## and move it as a whole (its axles sit where the physics puts them; the overhangs are the body's business)
-static var shift := Vector3.ZERO
-
 class Builder:
 	var pos := PackedVector3Array()
 	var col := PackedColorArray()
@@ -175,7 +171,7 @@ class Builder:
 		var c := color if tag != "p" else color   # paint vertices carry a shade multiplier; the hue comes from the material
 		var lc := Color(c.r, c.g, c.b, 1.0)
 		for p in tris:
-			pos.append(t * p + Geo.shift); col.append(lc); rm.append(Vector2(r[0], r[1])); kind.append(Vector2(r[2], 0))
+			pos.append(t * p); col.append(lc); rm.append(Vector2(r[0], r[1])); kind.append(Vector2(r[2], 0))
 		return self
 
 	func add_uv(tris: PackedVector3Array, uvs: PackedVector2Array, color: Color, tag := "t") -> Builder:

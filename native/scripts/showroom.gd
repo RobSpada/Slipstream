@@ -133,8 +133,8 @@ func _garage() -> void:
 		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("2a6cff") if k != 1 else Color.html("e8483c"), "t", west * Geo.M(dx, 0.45, 0.45))
 		b.add(Geo.cylinder(0.31, 0.31, 0.05, 14), Color.html("c8ccd4"), "t", west * Geo.M(dx, 0.62, 0.45))
 	# a covered car in the corner, waiting its turn
-	b.add(Geo.sphere(1.0, 18, 10, 0, TAU, 0, PI / 2), Color.html("6a6f7c"), "t", west * Geo.M(-0.2, 0.0, 3.2, 0, 0, 0, 2.2, 0.95, 1.0))
-	b.add(Geo.sphere(1.0, 16, 8, 0, TAU, 0, PI / 2), Color.html("737885"), "t", west * Geo.M(-0.4, 0.75, 3.2, 0, 0, 0, 1.2, 0.5, 0.8))
+	b.add(Geo.box(4.2, 1.0, 1.9), Color.html("6a6f7c"), "t", west * Geo.M(-0.2, 0.55, 3.2))
+	b.add(Geo.sphere(1.0, 12, 6, 0, TAU, 0, PI / 2), Color.html("737885"), "t", west * Geo.M(0.0, 1.0, 3.2, 0, 0, 0, 1.6, 0.5, 0.85))
 	# ---- south wall: window strip, chequered banner
 	var south := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, Dp - 0.15))
 	for k in 6:

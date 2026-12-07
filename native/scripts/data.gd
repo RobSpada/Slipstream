@@ -32,7 +32,7 @@ const TRACKS := [
 # len/wid in metres, power kW, mass kg, cdA m², dfF/dfR = lift coefficient x area (downforce)
 const CARS := [
 	{ "id": "kestrel", "name": "Kestrel 1.6", "cls": "Club coupe", "price": 6000, "mass": 1100, "power": 140, "drive": "F",
-		"grip": 1.0, "cdA": 0.70, "dfF": 0.04, "dfR": 0.04, "dur": 1.0, "len": 4.035, "wid": 1.644, "wb": 2.56, "spoiler": true, "maxSteer": 0.62 },
+		"grip": 1.0, "cdA": 0.70, "dfF": 0.04, "dfR": 0.04, "dur": 1.0, "len": 4.1, "wid": 1.72, "wb": 2.56, "spoiler": true, "maxSteer": 0.62 },
 	{ "id": "vale", "name": "Vale Sport", "cls": "Sports coupe", "price": 16000, "mass": 1220, "power": 205, "drive": "R",
 		"grip": 1.05, "cdA": 0.66, "dfF": 0.06, "dfR": 0.10, "dur": 1.05, "len": 4.3, "wid": 1.80, "wb": 2.6, "spoiler": true, "maxSteer": 0.6 },
 	{ "id": "strata", "name": "Strata TR", "cls": "Touring sedan", "price": 34000, "mass": 1330, "power": 290, "drive": "R",

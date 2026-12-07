@@ -8,7 +8,7 @@ const RHO := 1.2
 const MAX_DENTS := 32
 
 var spec: Dictionary; var name: String; var is_player := false; var color: String; var up: Dictionary; var num := 1
-var mass: float; var L2: float; var Lf: float; var Lr: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.3; var I: float
+var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.34; var I: float
 var power: float; var grip: float; var brake_max: float; var dfF0: float; var dfR0: float; var dur: float
 var dfF: float; var dfR: float; var cdA: float; var power_mul := 1.0; var steer_mul := 1.0
 var style: Dictionary = Progress.default_style(); var top_y := 1.3
@@ -55,9 +55,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	if o.get("style") is Dictionary:
 		for k in o.style: style[k] = o.style[k]
 	mass = sp.mass; L2 = sp.len / 2.0; W2 = sp.wid / 2.0
-	# collision box: as long as the car, centred on the bodywork (which sits a little behind the centre of mass)
-	var ox: float = CarModel.body_dx(sp) + 0.0375; Lf = L2 + ox; Lr = L2 - ox
-	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 - 0.11   # half track (E30 M3: 1412 mm over a 1680 mm body)
+	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 + 0.012
 	I = mass * (sp.len * sp.len + sp.wid * sp.wid) / 12.0 * 1.1
 	power = sp.power * 1000.0 * (1.0 + 0.12 * up.get("engine", 0))
 	grip = sp.grip * (1.0 + 0.05 * up.get("tyres", 0))
@@ -202,7 +200,7 @@ func dir_local(dx: float, dy: float) -> Vector2:
 
 func corners() -> Array:
 	var c := cos(hd); var s := sin(hd); var o := []
-	for q in [[Lf, W2], [Lf, -W2], [-Lr, -W2], [-Lr, W2]]:
+	for q in [[L2, W2], [L2, -W2], [-L2, -W2], [-L2, W2]]:
 		o.append(Vector2(x + c * q[0] - s * q[1], y + s * q[0] + c * q[1]))
 	return o
 
@@ -313,7 +311,7 @@ func part_defs() -> Dictionary:
 	return {
 		"bumperF": { "x": L2, "z": 0.0, "r": 1.0, "weak": 6.0 }, "bumperR": { "x": -L2, "z": 0.0, "r": 1.0, "weak": 6.0 },
 		"bonnet": { "x": L2 * 0.6, "z": 0.0, "r": 1.1, "weak": 3.2 }, "spoiler": { "x": -L2 + 0.25, "z": 0.0, "r": 0.9, "weak": 5.0 },
-		"mirrorL": { "x": a - 0.7, "z": -W2 - 0.12, "r": 0.55, "weak": 14.0 }, "mirrorR": { "x": a - 0.7, "z": W2 + 0.12, "r": 0.55, "weak": 14.0 },
+		"mirrorL": { "x": a - 0.5, "z": -W2 - 0.12, "r": 0.55, "weak": 14.0 }, "mirrorR": { "x": a - 0.5, "z": W2 + 0.12, "r": 0.55, "weak": 14.0 },
 		"lightFL": { "x": L2, "z": -W2 * 0.62, "r": 0.5, "weak": 12.0 }, "lightFR": { "x": L2, "z": W2 * 0.62, "r": 0.5, "weak": 12.0 },
 		"lightRL": { "x": -L2, "z": -W2 * 0.6, "r": 0.5, "weak": 12.0 }, "lightRR": { "x": -L2, "z": W2 * 0.6, "r": 0.5, "weak": 12.0 } }
 
@@ -618,11 +616,11 @@ func free_visual() -> void:
 
 # ---------- collisions ----------
 static func wall_collide(car: Car, T: Track, dt: float) -> void:
-	var c := cos(car.hd); var s := sin(car.hd); var L := maxf(car.Lf, car.Lr); var W := car.W2
+	var c := cos(car.hd); var s := sin(car.hd); var L := car.L2; var W := car.W2
 	# cheap reject: the whole car is well inside the walls (most of the time)
 	var ci := T.nearest_idx(car.x, car.y, car.idx, 6)
 	if absf(T.lateral_at(ci, car.x, car.y)) + sqrt(L * L + W * W) + 0.3 < minf(T.wp[ci], T.wn[ci]): return
-	for q in [[car.Lf, W], [car.Lf, -W], [-car.Lr, -W], [-car.Lr, W], [0.0, W], [0.0, -W]]:
+	for q in [[L, W], [L, -W], [-L, -W], [-L, W], [0.0, W], [0.0, -W]]:
 		var wx: float = car.x + c * q[0] - s * q[1]; var wy: float = car.y + s * q[0] + c * q[1]
 		var i := T.nearest_idx(wx, wy, car.idx, 10)
 		var dd := T.lateral_at(i, wx, wy)
@@ -669,11 +667,11 @@ static func car_collide(A: Car, B: Car) -> void:
 	var pp := Vector2.ZERO; var cnt := 0
 	for p in ca:
 		var l := B.to_local(p.x, p.y)
-		if l.x <= B.Lf + 0.02 and l.x >= -B.Lr - 0.02 and absf(l.y) <= B.W2 + 0.02:
+		if absf(l.x) <= B.L2 + 0.02 and absf(l.y) <= B.W2 + 0.02:
 			pp += p; cnt += 1
 	for p in cb:
 		var l := A.to_local(p.x, p.y)
-		if l.x <= A.Lf + 0.02 and l.x >= -A.Lr - 0.02 and absf(l.y) <= A.W2 + 0.02:
+		if absf(l.x) <= A.L2 + 0.02 and absf(l.y) <= A.W2 + 0.02:
 			pp += p; cnt += 1
 	if cnt > 0: pp /= cnt
 	else: pp = Vector2((A.x + B.x) / 2.0, (A.y + B.y) / 2.0)

@@ -1117,7 +1117,7 @@ func _build_cars() -> void:
 		car.idx = i; car.laps = -1; car.prog = -T.N + i
 		car.set_meta("entry", e)
 		var body := AnimatableBody3D.new(); body.collision_layer = 4; body.collision_mask = 0; body.sync_to_physics = false
-		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(car.L2 * 2, 1.2, car.W2 * 2); cs.shape = bs; cs.position = Vector3((car.Lf - car.Lr) / 2.0, 0.6, 0)
+		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(car.L2 * 2, 1.2, car.W2 * 2); cs.shape = bs; cs.position.y = 0.6
 		body.add_child(cs); add_child(body); car.collider = body
 		cars.append(car)
 		if car.is_player:
@@ -1132,7 +1132,6 @@ func _build_cars() -> void:
 static var _rig_sh: Shader
 func _add_lights(car: Car) -> void:
 	var L := car.L2; var Wd := car.W2; var dk: float = W.dark
-	var Ln := car.Lf - 0.02; var Lt := car.Lr + 0.035   # nose and tail of the bodywork (it sits off the centre of mass)
 	var rig := {}
 	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var U := PackedVector2Array(); var U2 := PackedVector2Array(); var C := PackedColorArray()
 	var glow := func(p: Vector3, size: Vector2, g: int) -> void:
@@ -1141,22 +1140,22 @@ func _add_lights(car: Car) -> void:
 			V.append(p); Nn.append(Vector3.UP); U.append(Vector2((q[0] + 1) * 0.5, (1 - q[1]) * 0.5)); U2.append(Vector2(g * 4.0 + q[0] * hx, q[1] * hy)); C.append(Color.WHITE)
 	for si in 2:
 		var s := -1.0 if si == 0 else 1.0
-		glow.call(Vector3(-Lt - 0.12, 0.76, s * Wd * 0.58), Vector2(1.4, 0.9), 2 + si)
-		for zz: float in [0.47, 0.77]: glow.call(Vector3(Ln + 0.1, 0.575, s * Wd * zz), Vector2(0.95, 0.7), si)
+		glow.call(Vector3(-L - 0.12, 0.76, s * Wd * 0.58), Vector2(1.4, 0.9), 2 + si)
+		for zz: float in [0.47, 0.77]: glow.call(Vector3(L + 0.1, 0.605, s * Wd * zz), Vector2(0.95, 0.7), si)
 	if W.lights:
 		# headlight pools: one soft fan of light on the road per lamp, starting at the bumper and spreading forward
 		var bm := _beam_mesh().surface_get_arrays(0)
 		var bv: PackedVector3Array = bm[Mesh.ARRAY_VERTEX]; var bc: PackedColorArray = bm[Mesh.ARRAY_COLOR]
 		for si in 2:
 			var s := -1.0 if si == 0 else 1.0
-			var xf := Transform3D(Basis(Vector3.UP, -s * 0.05), Vector3(Ln + 0.15, 0.06, s * Wd * 0.6))
+			var xf := Transform3D(Basis(Vector3.UP, -s * 0.05), Vector3(L + 0.15, 0.06, s * Wd * 0.6))
 			for k in bv.size():
 				V.append(xf * bv[k]); Nn.append(Vector3.UP); U.append(Vector2(0.5, 0.5)); U2.append(Vector2((4 + si) * 4.0, 0)); C.append(Color(1, 1, 1, bc[k].a))
 	if W.wet:
 		# tail lamps mirrored on the wet road: a long streak running down the screen from each lamp
 		for si in 2:
 			var s := -1.0 if si == 0 else 1.0
-			var p := Vector3(-Lt - 0.05, 0.04, s * Wd * 0.58)
+			var p := Vector3(-L - 0.05, 0.04, s * Wd * 0.58)
 			for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
 				V.append(p); Nn.append(Vector3.UP); U.append(Vector2((q[0] + 1) * 0.5, (q[1] + 1) * 0.5)); C.append(Color.WHITE)
 				U2.append(Vector2((6 + si) * 4.0 + q[0] * 0.225, q[1] * 1.7 + 3.4 * 0.42))
@@ -1477,8 +1476,8 @@ func _trail() -> void:
 	if not trail.visible: return
 	var o: Car = src
 	var f0 := Vector2(cos(o.hd), sin(o.hd)); var f1 := Vector2(cos(player.hd), sin(player.hd))
-	var p0 := Vector2(o.x, o.y) - f0 * o.Lr            # leader's tail
-	var p1 := Vector2(player.x, player.y) + f1 * player.Lf   # player's nose
+	var p0 := Vector2(o.x, o.y) - f0 * o.L2            # leader's tail
+	var p1 := Vector2(player.x, player.y) + f1 * player.L2   # player's nose
 	var d := p0 - p1; var ln := d.length()
 	if ln < 0.5: trail.visible = false; return
 	var mid := (p0 + p1) * 0.5; var ang := atan2(d.y, d.x)
