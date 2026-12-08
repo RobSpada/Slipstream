@@ -487,7 +487,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		if not (Q.low and in_race and not is_player):   # rivals' lettering is invisible at race-camera distance
 			var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
 			brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
-		if not (Q.low and not is_player):
+		if not (Q.low and in_race and not is_player):   # rivals' brakes are hidden in races on phones only
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)
 		wheel_nodes.append({ "steer": steer, "squash": squash, "spin": spin })
 	if Q.low and in_race and not is_player:

@@ -158,7 +158,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 	for s: float in [-1.0, 1.0]:
 		B.add(sideWin.call(bpil, s, 0.008, 0.035), TRIM, "t")
 		# the rear door's fixed quarter light: a slim upright frame cutting off the back corner of the rear door glass
-		var xq: float = xC - 0.14; var yq0: float = yt.call(xq) + 0.035
+		var xq: float = -b + rA + 0.17;   # in line with the rear door's rear edge
+		var yq0: float = yt.call(xq) + 0.035
 		var yq1: float = lerpf(yt.call(xC - 0.34) + 0.035, wTop, clampf((xq - (xC - 0.34)) / 0.36, 0, 1))
 		B.add(sideWin.call([Vector2(xq + 0.013, yq0), Vector2(xq - 0.013, yq0), Vector2(xq - 0.013, yq1), Vector2(xq + 0.013, yq1)], s, 0.016, 0.0), TRIM, "t")
 		for wn in [door, quarter]:
@@ -204,15 +205,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]; var m := (p0 + p1) / 2.0; var d := p1 - p0
 			B.box(d.length() + wd * 0.6, wd, 0.006, m.x, m.y, sd * (sideZ.call(m.x, m.y) + 0.0015), col, "t", 0, 0, atan2(d.y, d.x))
 	var GAP := c("26282c")
-	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.04; var xRw: float = xC - 0.34
+	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.17; var xRw: float = xR   # the rear door ends in a straight upright cut just ahead of the rear arch flare
 	for s: float in [-1.0, 1.0]:
-		# front wing / front door, front door / rear door, rear door / rear wing (it steps back over the wheel arch)
+		# front wing / front door, front door / rear door, rear door / rear wing
 		gap.call([Vector2(xFd, ySk), Vector2(xFd, yt.call(xFd) - 0.012)], s, GAP)
 		gap.call([Vector2(xBd, ySk), Vector2(xBd, yt.call(xBd) + 0.02)], s, GAP)
-		gap.call([Vector2(xR, ySk), Vector2(xR, 0.64), Vector2(xR - 0.06, 0.7), Vector2(xRw + 0.05, 0.745), Vector2(xRw, 0.8), Vector2(xRw, yt.call(xRw) + 0.02)], s, GAP)
+		gap.call([Vector2(xR, ySk), Vector2(xR, yt.call(xR) + 0.02)], s, GAP)
 		# door handles, by each door's rear edge, and the side repeater on the front wing
 		B.box(0.12, 0.024, 0.02, xBd + 0.11, 0.79, s * (sideZ.call(xBd + 0.11, 0.79) - 0.006), CHROME, "c")
-		B.box(0.12, 0.024, 0.02, xRw + 0.17, 0.79, s * (sideZ.call(xRw + 0.17, 0.79) - 0.006), CHROME, "c")
+		B.box(0.12, 0.024, 0.02, xR + 0.11, 0.79, s * (sideZ.call(xR + 0.11, 0.79) - 0.006), CHROME, "c")
 		B.box(0.06, 0.025, 0.01, a - rA - 0.08, 0.64, s * (sideZ.call(a - rA - 0.08, 0.64) + 0.002), c("ff8a1e"), "t")
 	# door skins: each door is its own panel standing a few mm proud of the body, its edges rolled down into the
 	# shut lines (like the bumpers), so every gap is a real groove that catches light and ink
@@ -260,7 +261,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		B.add(o, paint, "p")
 	for s: float in [-1.0, 1.0]:
 		skin.call(xFd + 0.004, xBd + 0.004, false, s)
-		skin.call(xBd - 0.004, xRw - 0.004, true, s)
+		skin.call(xBd - 0.004, xR + 0.004, false, s)
 	# boot lid: the shut line across, and down both sides along the deck edge
 	for s: float in [-1.0, 1.0]:
 		var bz: float = s * (wOf.call(-L2 + 0.4) - 0.085)
