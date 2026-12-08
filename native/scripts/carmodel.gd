@@ -200,7 +200,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		if py <= yS - 0.012: return wL
 		if py <= yS: return lerpf(wL, w + 0.003, (py - (yS - 0.012)) / 0.012)
 		return lerpf(w - 0.006, w - 0.022, clampf((py - yS - 0.006) / maxf(yT - 0.04 - yS - 0.006, 0.01), 0, 1))
-	var gap := func(pts: Array, sd: float, col: Color, wd := 0.007) -> void:
+	var gap := func(pts: Array, sd: float, col: Color, wd := 0.011) -> void:
 		for i in pts.size() - 1:
 			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]; var m := (p0 + p1) / 2.0; var d := p1 - p0
 			B.box(d.length() + wd * 0.6, wd, 0.006, m.x, m.y, sd * (sideZ.call(m.x, m.y) + 0.0015), col, "t", 0, 0, atan2(d.y, d.x))
@@ -228,7 +228,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var skin := func(x0: float, x1: float, stepped: bool, sd: float) -> void:
 		# a grid over the door's bounding box; each point is lifted by how far inside the door outline it is, so the
 		# panel rises out of the body with rolled edges and the shut line is a real groove (like the bumpers)
-		var RAISE := 0.006; var ED := 0.012; var NY := 18
+		var RAISE := 0.011; var ED := 0.004; var NY := 18   # a crisp step, like the bonnet's edge
 		var yTop: float = yt.call((x0 + x1) / 2.0) - 0.006
 		var inside := func(px: float, py: float) -> float:
 			var d: float = minf(minf(x0 - px, px - x1), minf(py - ySk - 0.004, yt.call(px) - 0.006 - py))
@@ -239,7 +239,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var xs := []
 		var xx := x0
 		while xx > x1: xs.append(xx); xx -= 0.02
-		xs.append(x1)
+		xs.append(x1); xs.append_array([x0 - ED, x1 + ED])
+		xs.sort(); xs.reverse()
 		if stepped: xs.append_array([xR + ED, xR, xR - 0.0005]); xs.sort(); xs.reverse()
 		var rings2 := []
 		for px: float in xs:
@@ -247,6 +248,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 			var ring := []
 			for jj in NY + 1:
 				var py: float = lerpf(ySk + 0.004, top, float(jj) / NY)
+				if jj == 1: py = ySk + 0.004 + ED
+				elif jj == NY - 1: py = top - ED
 				var dd: float = inside.call(px, py)
 				var t: float = clampf(dd / ED, 0.0, 1.0); var lift: float = RAISE * t * t * (3.0 - 2.0 * t) if dd > 0 else -0.0004
 				ring.append(Vector3(px, py, sd * (sideZ.call(px, py) + 0.0008 + lift)))
@@ -262,6 +265,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 	for s: float in [-1.0, 1.0]:
 		skin.call(xFd + 0.004, xBd + 0.004, false, s)
 		skin.call(xBd - 0.004, xR + 0.004, false, s)
+		# black rubbing strip along the flank (E30 style), broken at every shut line and stopping at the arches
+		var ySt := 0.43
+		var segs := [[a - rA - 0.06, xFd + 0.01, 0.0], [xFd - 0.01, xBd + 0.01, 0.011], [xBd - 0.01, xR + 0.01, 0.011], [xR - 0.01, -b + rA + 0.06, 0.0]]
+		for sg in segs:
+			var xa: float = sg[0]; var xb: float = sg[1]
+			if xa - xb < 0.05: continue
+			var xm: float = (xa + xb) / 2.0
+			B.box(xa - xb, 0.038, 0.014, xm, ySt, s * (sideZ.call(xm, ySt) + sg[2] + 0.006), c("1c1d20"), "t")
+			B.box(xa - xb, 0.005, 0.004, xm, ySt + 0.012, s * (sideZ.call(xm, ySt) + sg[2] + 0.014), CHROME, "c")
 	# boot lid: the shut line across, and down both sides along the deck edge
 	for s: float in [-1.0, 1.0]:
 		var bz: float = s * (wOf.call(-L2 + 0.4) - 0.085)
@@ -290,7 +302,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 				var pts := [Vector2(c00.x, c00.y), Vector2(c11.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c11.y)]
 				for q in pts:
 					dP.append(t * Vector3((q.x - 0.5) * w, (q.y - 0.5) * h, 0)); dU.append(Vector2(q.x, 1.0 - q.y))
-	for s: float in [-1.0, 1.0]: quad.call(0.4, 0.4, Geo.M((xws + xB) / 2.0 - 0.02, 0.675, s * (W2 + 0.008), 0, 0.0 if s > 0 else PI, 0))
+	for s: float in [-1.0, 1.0]: quad.call(0.4, 0.4, Geo.M((xFd + xBd) / 2.0, 0.675, s * (W2 + 0.016), 0, 0.0 if s > 0 else PI, 0))
 	# roof number: 0.78 m across, bent over the roof's crown so it sits on the paint everywhere
 	var rw := W2 - 0.16; var rs := 0.78; var rcx := (xA + xC) / 2.0 - 0.02; var NG := 8
 	for j in NG:
@@ -424,11 +436,24 @@ static func _build(sp: Dictionary) -> Dictionary:
 				gb.box(0.1, ph, 0.018, xLE - chord * 0.45, deck + ph / 2.0, pz, paint, "p", 0, 0, -0.18)
 				gb.box(0.13, 0.012, 0.05, xLE - chord * 0.45, deck + 0.006, pz, TRIM, "t"))
 	for s: float in [-1.0, 1.0]:
-		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.08; var mx := xws - 0.1
+		# door mirror: a black sail at the front corner of the door glass, a short arm and a squared-off housing with the
+		# glass on its back face
+		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.075; var mx := xws - 0.12
 		part.call("mirrorL" if s < 0 else "mirrorR", Vector3(mx, my, mz), func(gb):
-			gb.add(Geo.cyl_between(Vector3(mx + 0.02, my - 0.03, mz), Vector3(mx, my + 0.01, mz + s * 0.11), 0.014, 0.014, 6), TRIM, "t")
-			gb.add(Geo.sphere(1, 10, 6), paint, "p", Geo.M(mx, my + 0.035, mz + s * 0.16, 0, 0, 0, 0.085, 0.052, 0.085))
-			gb.add(Geo.circle(0.068, 10), CHROME, "c", Geo.M(mx - 0.06, my + 0.035, mz + s * 0.16, 0, -PI / 2, 0, 1, 0.68, 1)))
+			gb.box(0.09, 0.07, 0.03, mx + 0.01, my - 0.03, mz - s * 0.005, TRIM, "t", 0, 0, -0.35)
+			gb.box(0.05, 0.03, 0.07, mx - 0.01, my - 0.005, mz + s * 0.04, TRIM, "t")
+			var hz := mz + s * 0.105
+			var hr := []
+			for q in [[0.03, 0.0], [0.0, 0.02], [-0.045, 0.035], [-0.05, 0.0], [-0.045, -0.035], [0.0, -0.02]]:
+				hr.append(q)
+			var rings3 := []
+			for zz: float in [-0.078, -0.075, -0.07, 0.07, 0.075, 0.078]:
+				var sc: float = 0.0 if absf(zz) > 0.076 else (0.82 if absf(zz) > 0.072 else 1.0)
+				var rg := []
+				for q in hr: rg.append(Vector3(mx + q[0] * sc - 0.01 * (1.0 - sc), my + 0.01 + q[1] * sc, hz + zz))
+				rings3.append(rg)
+			gb.add(Geo.loft(rings3), paint, "p")
+			gb.box(0.006, 0.058, 0.13, mx - 0.052, my + 0.01, hz, c("8fa2b4"), "c"))
 	# headlamps: chrome bezels + reflector bowls (part) and lens (lamp mesh)
 	var lampG := Geo.cylinder(0.072, 0.072, 0.02, 14)
 	for s: float in [-1.0, 1.0]:

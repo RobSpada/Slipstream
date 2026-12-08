@@ -4,6 +4,8 @@ extends Node3D
 ## simulation (120 Hz) with interpolated rendering, drives the camera, effects, audio and HUD.
 
 signal finished(out: Dictionary)
+## build progress for the loading screen (0..1, what is being built)
+signal loading(f: float, what: String)
 signal quit_to(where: String)
 
 var cfg: Dictionary
@@ -12,7 +14,8 @@ var TH: Dictionary   # the circuit's look (D.THEMES)
 var _keep := []      # [x, y, r]: no props here (pit building, grandstands)
 var W: Dictionary
 var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer
-var time := -3.2; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
+## time starts at -4.8: 1.6 s of 'this is you' on the grid, then the start lights from -3.2
+var time := -4.8; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
 # reward stats: places gained in passes, clean laps (no real contact, all wheels on track), best lap of the field
 var grid_pos := 0; var overtakes := 0; var _last_pos := 0; var _pos_t := 0.0
 var clean_laps := 0; var _lap_hits := 0; var _lap_off := 0.0
@@ -48,19 +51,29 @@ func tx_(name: String) -> Texture2D:
 	return tex[name]
 
 # ======================================================================= setup
+## lets the loading screen draw between build stages (two frames: one to lay it out, one to show it)
+func _step(f: float, what: String) -> void:
+	loading.emit(f, what)
+	await get_tree().process_frame; await get_tree().process_frame
+
 func start(c: Dictionary, hud_node) -> void:
 	cfg = c; hud = hud_node
+	await _step(0.02, "Reading the track")
 	T = Track.new(D.track_by_id(c.trackId)); TH = D.theme(T.def.id)
 	W = D.conditions(c.get("time", "day"), c.get("weather", "clear"))
 	zoom = int(Save.S.get("zoom", 1))
+	await _step(0.08, "Sky and light")
 	_build_environment()
-	_build_track()
+	await _step(0.14, "Laying the tarmac")
+	await _build_track()
+	await _step(0.7, "Effects")
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	# what the tyres kick up: pale sand in the desert, grey grit at the docks, brown earth elsewhere
 	var dc: Color = { "desert": Color(0.86, 0.7, 0.48), "city": Color(0.6, 0.58, 0.54), "alpine": Color(0.62, 0.6, 0.55) }.get(TH.biome, Color(0.52, 0.42, 0.3))
 	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = TH.biome == "desert" and not W.wet
 	fx.make_ambient(TH.biome, W)
 	trial = cfg.get("mode", "") in ["trial", "daily"]
+	await _step(0.76, "Rolling the cars out")
 	_build_cars()
 	if trial: _setup_ghost()
 	var ids := []
@@ -80,7 +93,9 @@ func start(c: Dictionary, hud_node) -> void:
 	get_viewport().scaling_3d_scale = Q.res_hi
 	govern = Q.argv.is_empty() or Q.flag("govern")
 	if Q.low and govern: _set_quality(int(Save.S.opt.get("qauto", 0)))
-	_warm_world()
+	await _step(0.9, "Warming up")
+	await _warm_world()
+	loading.emit(1.0, "Ready")
 	active = true
 
 ## benchmark switches (tester only): turn whole systems off to see what each costs
@@ -618,6 +633,7 @@ func _build_track() -> void:
 		for k in 7: spots.append(Vector3(cos(k * 0.9), 0.22, sin(k * 0.9)).normalized())
 		sky_mat.set_shader_parameter("spots", spots); sky_mat.set_shader_parameter("spot_n", 7); sky_mat.set_shader_parameter("spot_e", 6.0 * W.flood)
 	# trees and buildings (seeded)
+	await _step(0.3, "Landmarks")
 	_landmark()
 	var con := []; var broad := []; var blds := []; var xtra := []
 	var nn := 0
@@ -686,8 +702,10 @@ func _build_track() -> void:
 	var mm_r := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.0, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.5, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
+	await _step(0.42, "Trackside")
 	_dress(R, far_ok)
 	_grass_logos(R)
+	await _step(0.56, "Scenery")
 	_props(R, blds, xtra, blob_at)
 	if Q.low and not W.night and not blob_at.is_empty():
 		var shm := StandardMaterial3D.new(); shm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; shm.albedo_texture = tx_("glow")

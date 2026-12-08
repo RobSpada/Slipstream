@@ -48,10 +48,14 @@ func retry() -> void:
 	else: _back_to_menu(); ui.title()
 
 func _on_start(cfg: Dictionary) -> void:
+	# the loading card goes up first and gets two frames to draw before the heavy building starts
+	var ls := LoadScreen.open(self, cfg)
+	await get_tree().process_frame; await get_tree().process_frame
 	showroom.visible = false; showroom.process_mode = Node.PROCESS_MODE_DISABLED; ui_layer.visible = false
 	hud_layer = CanvasLayer.new(); add_child(hud_layer)
 	hud = preload("res://scripts/hud.gd").new(); hud_layer.add_child(hud)
 	race = Race.new(); add_child(race)
+	race.loading.connect(ls.progress)
 	race.finished.connect(func(out): _end(cfg, out))
 	hud.pause_pressed.connect(_pause); hud.resume_pressed.connect(func():
 		get_tree().paused = false; race.resume())
@@ -60,7 +64,8 @@ func _on_start(cfg: Dictionary) -> void:
 	hud.restart_pressed.connect(retry)
 	hud.quit_pressed.connect(func():
 		get_tree().paused = false; Sound.stop_all(); _cleanup(); _back_to_menu(); ui.quick())
-	race.start(cfg, hud)
+	await race.start(cfg, hud)
+	ls.close()
 	Sound.music("race")
 
 func _pause() -> void:

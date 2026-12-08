@@ -31,7 +31,7 @@ func start(m) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 9, "grid": grid, "weather": "clear", "time": "day", "probe": true })
+	await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 9, "grid": grid, "weather": "clear", "time": "day", "probe": true })
 	R = main.race
 	R.govern = false; R._set_quality(0)   # measure the full look
 	R.ais.append(AIDriver.new(R.player, R.T, 0.92))   # hands off: the test drives

@@ -36,7 +36,7 @@ func _ready() -> void:
 		var grid := []
 		for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.85 })
 		grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-		main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 2, "grid": grid, "weather": "clear", "time": "day" })
+		await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 2, "grid": grid, "weather": "clear", "time": "day" })
 		await _frames(5)
 		var o2: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
 		main._cleanup(); main._back_to_menu(); await _frames(5)
@@ -218,12 +218,31 @@ func _shot_menu(which: String) -> void:
 				if txt.strip_edges() == "quit": break
 				for line in txt.strip_edges().split("\n"):
 					var f := line.split(" ", false)
+					if f[0] == "car":
+						if not Save.S.cars.has(f[1]): Save.S.cars[f[1]] = { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC" }
+						Save.S.current = f[1]; sr.refresh(true); sr.set_process(false); sr.car.root.transform = Transform3D.IDENTITY
+						await _frames(3); continue
 					cam.fov = float(f[0]); cam.position = Vector3(float(f[1]), float(f[2]), float(f[3]))
 					cam.look_at(Vector3(float(f[4]), float(f[5]), float(f[6])), Vector3.UP)
 					for wn in sr.car.wheel_nodes: wn.steer.visible = not (f.size() > 8 and f[8] == "nw")
 					await _frames(2); await RenderingServer.frame_post_draw
 					get_viewport().get_texture().get_image().save_png(f[7])
 				var fa := FileAccess.open(RD + "/done.txt", FileAccess.WRITE); fa.store_string("ok"); fa.close()
+			get_tree().quit(); return
+		"loading":
+			# the loading card, caught mid-build, then the grid once it's up
+			main.ui.q = { "track": "coastal", "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }
+			main.ui.quick(); await _frames(2)
+			var gridL := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
+			for k in 5: gridL.append({ "name": D.DRIVERS[k], "carId": "vale", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+			main._on_start({ "mode": "quick", "trackId": "coastal", "laps": 3, "grid": gridL, "weather": "clear", "time": "day" })
+			var shots := 0
+			for f in 400:
+				await get_tree().process_frame
+				if f in [3, 9, 16] : await _snap("loading%d" % shots); shots += 1
+				if main.race and main.race.active: break
+			for f in 50: await get_tree().process_frame
+			await _snap("loading_grid")
 			get_tree().quit(); return
 		"carangles":
 			main.ui.clear_screen(); main.showroom.menu_side = false
@@ -264,7 +283,7 @@ func _race(spec: String) -> void:
 	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null, "style": { "liv": 7, "p2": "ffd23a", "rim": "ffc23a", "txt": "ffd23a", "glow": "38d8ff" } })
 	var tb := Time.get_ticks_msec()
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
 	print("BUILD %d ms" % (Time.get_ticks_msec() - tb))
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
@@ -374,7 +393,7 @@ func _pacecal(spec: String) -> void:
 		var grid := []
 		for k in int(p[1]) if p.size() > 1 else 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.88 })
 		grid.append({ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-		main._on_start({ "mode": "quick", "trackId": trk, "laps": 20, "grid": grid, "weather": "clear", "time": "day" })
+		await main._on_start({ "mode": "quick", "trackId": trk, "laps": 20, "grid": grid, "weather": "clear", "time": "day" })
 		var R: Race = main.race; R.active = false
 		var pc: Pacer = R.pacer; R.pacer = null
 		for ai in R.ais: ai._set_t(tp); ai.pace = tp; ai.diag = { "x": 0.0 }
@@ -405,7 +424,7 @@ func _adapt(spec: String) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": t.skill[0] + (t.skill[1] - t.skill[0]) * k / 7.0 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 4, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 4, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(pp, true); R.ais.append(bot)
 	for s in 60 * 400:
@@ -433,7 +452,7 @@ func _towtest() -> void:
 	for with_lead in [false, true]:
 		var grid := [{ "name": "Lead", "carId": "kestrel", "color": "1f6feb", "up": {}, "skill": 0.9 },
 			{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
-		main._on_start({ "mode": "quick", "trackId": "parco", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+		await main._on_start({ "mode": "quick", "trackId": "parco", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 		var R: Race = main.race; R.active = false; R.pacer = null
 		var T: Track = R.T
 		# longest straight
@@ -518,7 +537,7 @@ func _soak(spec: String) -> void:
 			var grid := []
 			for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale", "kestrel", "vale"][k % 4], "color": D.AI_COLORS[k], "up": {}, "skill": 0.85 })
 			grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-			main._on_start({ "mode": "quick", "trackId": trk, "laps": 2, "grid": grid, "weather": cd[1], "time": cd[0] })
+			await main._on_start({ "mode": "quick", "trackId": trk, "laps": 2, "grid": grid, "weather": cd[1], "time": cd[0] })
 			var R: Race = main.race; R.active = false
 			var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.72, true); R.ais.append(bot)
 			var stuck := {}; var worst_stuck := 0.0; var steps := 0; var t0 := Time.get_ticks_msec()
@@ -548,7 +567,7 @@ func _gantry(trk: String) -> void:
 	var grid := []
 	for k in 6: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(3, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race
 	print("BOARDS ", trk, " ", R.boards_at.size())
 	R.time = -1.0
@@ -589,7 +608,7 @@ func _live(spec: String) -> void:
 	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
 	for k in 8: grid.append({ "name": names[k], "carId": ["kestrel", "vale"][k % 2], "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": wx, "time": tod })
 	var R: Race = main.race
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
 	Q.ft.clear()
@@ -617,7 +636,7 @@ func _overview(trk: String) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	main.hud_layer.visible = false
 	var b: Rect2 = R.T.bounds
@@ -647,7 +666,7 @@ func _camtest(trk: String) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
 	var s_all := 0.0; var s_corner := 0.0; var n_all := 0; var n_corner := 0; var behind := 0
@@ -701,7 +720,7 @@ func _pace(spec: String) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": t.ai[k % t.ai.size()], "color": D.AI_COLORS[k], "up": up, "skill": t.skill[0] + (t.skill[1] - t.skill[0]) * k / 7.0 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 9, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 9, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	for f in 60 * 93: R._update(1.0 / 60.0)
 	var dist := []
@@ -722,7 +741,7 @@ func _scenery(trk: String) -> void:
 	var grid := []
 	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false; main.hud_layer.visible = false
 	var i := int(R.T.N * 0.4); var p := R.T.P(i, 0)
 	var cam := Camera3D.new(); cam.fov = 50; cam.far = 1500; R.add_child(cam)
@@ -733,7 +752,7 @@ func _scenery(trk: String) -> void:
 
 func _brake_test() -> void:
 	var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
-	main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	var P := R.player
 	for st: float in [0.0, 0.5, 1.0]:
@@ -763,7 +782,7 @@ func _pausequit(mode: String) -> void:
 	if mode == "career":
 		main.ui.new_champ(0); main.ui.race_champ()   # the real path: a championship round
 	else:
-		main._on_start({ "mode": mode, "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+		await main._on_start({ "mode": mode, "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	await _frames(20)
 	var s: Vector2 = main.hud.size; var u := s.y / 390.0
 	print("PQ hud size ", s, " paused_ui=", main.hud.paused_ui)
@@ -820,7 +839,7 @@ func _rigdbg() -> void:
 	main.ui.q = { "track": "docklands", "laps": 3, "lvl": 1, "wx": "clear", "tm": "night" }
 	var grid := []
 	for k in 2: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
-	main._on_start({ "mode": "quick", "trackId": "docklands", "laps": 3, "grid": grid + [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "night" })
+	await main._on_start({ "mode": "quick", "trackId": "docklands", "laps": 3, "grid": grid + [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "night" })
 	await _frames(5)
 	var c: Car = main.race.cars[0]
 	var mi: MeshInstance3D = c.rig.mi
@@ -845,7 +864,7 @@ func _rigdbg() -> void:
 	print("STATICDRAWS ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 
 func _puffs() -> void:
-	main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "day" })
+	await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }], "weather": "clear", "time": "day" })
 	await _frames(30)
 	var R: Race = main.race; var P: Car = R.player
 	for f in 40:
@@ -865,7 +884,7 @@ func _reftimes() -> void:
 		if only != "" and only != "true" and not only.split(",").has(t.id): continue
 		for cid in cars_ids:
 			var g := [{ "name": "You", "isPlayer": true, "carId": cid, "color": "C80ADC", "up": {}, "dmg": null }]
-			main._on_start({ "mode": "trial", "trackId": t.id, "laps": 3, "grid": g, "weather": "clear", "time": "day", "targets": [], "pb": 0.0 })
+			await main._on_start({ "mode": "trial", "trackId": t.id, "laps": 3, "grid": g, "weather": "clear", "time": "day", "targets": [], "pb": 0.0 })
 			var R: Race = main.race
 			R.ais.append(AIDriver.new(R.player, R.T, 1.0))
 			var steps := 0

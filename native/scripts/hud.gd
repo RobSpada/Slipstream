@@ -125,7 +125,7 @@ func update_hud(r, dt: float) -> void:
 	var P = r.player
 	if r.time < 0:
 		var n := mini(3, int(floor((r.time + 3.2) / 1.0)) + 1)
-		if n != lights_n:
+		if n != lights_n and n >= 1:
 			Haptics.tick(15); Sound.beep(false)
 		lights_n = n; lights_go = false; lights_vis = true
 	elif r.time < 1.2:
@@ -311,6 +311,7 @@ var gap_s := -1.0
 func _draw_hud() -> void:
 	if race == null: return
 	var s := _sz(); var u := s.y / 390.0; var P = race.player
+	_draw_you(u)
 	var x0 := 10 * u; var y0 := 10 * u
 	# --- top-left: position plate (pops and shows an arrow when it changes), lap + time plate, gap ahead ---
 	var pos_s := ("DAILY" if race.cfg.mode == "daily" else "TRIAL") if race.trial else "P%d" % info.pos
@@ -531,3 +532,37 @@ func _menu_input(ev: InputEvent) -> void:
 					"retire": retire_pressed.emit()
 					"quit": quit_pressed.emit()
 					"restart": restart_pressed.emit()
+
+## On the grid, before and during the start lights: a bouncing YOU tag over the player's car and a pulsing ring
+## round it on the tarmac, so you know which car is yours before the lights go out.
+func _draw_you(u: float) -> void:
+	if race.player == null or race.camera == null or race.time > 0.8 or race.trial: return
+	var P = race.player; var cam: Camera3D = race.camera
+	var a := clampf((race.time + 4.8) / 0.35, 0.0, 1.0) * clampf((0.8 - race.time) / 0.6, 0.0, 1.0)
+	if a <= 0.01: return
+	var tt: float = race.time + 4.8
+	var g := global_position
+	# ring on the ground: a projected circle, pulsing outwards
+	var R0 := maxf(P.L2, 2.0) + 0.5
+	for k in 2:
+		var ph := fmod(tt * 0.9 + k * 0.5, 1.0)
+		var rr := R0 * (0.85 + 0.4 * ph); var ra := a * (1.0 - ph) * 0.9
+		var pts := PackedVector2Array()
+		for i in 41:
+			var th := TAU * i / 40.0
+			var w := Vector3(P.ix + cos(th) * rr, 0.06, P.iy + sin(th) * rr)
+			if cam.is_position_behind(w): return
+			pts.append(cam.unproject_position(w) - g)
+		draw_polyline(pts, Color(0.95, 0.3, 1.0, ra), 3.0 * u, true)
+	# tag above the roof, bobbing
+	var top := Vector3(P.ix, 1.8, P.iy)
+	if cam.is_position_behind(top): return
+	var sp := cam.unproject_position(top) - g + Vector2(0, -6 * u * absf(sin(tt * 5.0)))
+	var txt := "YOU"; var fs := int(17 * u)
+	var tw: float = font_i.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var r := Rect2(sp.x - tw / 2.0 - 14 * u, sp.y - 40 * u, tw + 28 * u, 26 * u)
+	var mag := Color("C80ADC"); mag.a = a
+	_slant(r, mag)
+	var tip := Vector2(sp.x, sp.y)
+	draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-9 * u, -14 * u), tip + Vector2(9 * u, -14 * u)]), mag)
+	_text_sh(Vector2(r.position.x, r.position.y + 19 * u), txt, fs, Color(1, 1, 1, a), font_i, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

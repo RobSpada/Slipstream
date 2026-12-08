@@ -117,7 +117,10 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	// three tones: shadow / mid / lit, with a thin soft edge so the bands don't shimmer
 	float b = smoothstep(-0.02, 0.04, ndl) * 0.45 + smoothstep(0.42, 0.48, ndl) * 0.55;
-	vec3 lc = LIGHT_COLOR * ATTENUATION / PI;
+	// shadow maps alias badly on panels lit at a grazing angle (the car's flat sides under a high sun turned into a
+	// saw-toothed dark band), so shadows fade out there; the toon band already darkens those faces
+	float att = mix(1.0, ATTENUATION, smoothstep(0.22, 0.45, ndl));
+	vec3 lc = LIGHT_COLOR * att / PI;
 	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.42, vec3(0.9), b);
 	// crisp cartoon highlight
 	vec3 H = normalize(VIEW + LIGHT);
