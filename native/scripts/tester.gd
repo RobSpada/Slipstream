@@ -26,6 +26,8 @@ func _ready() -> void:
 	elif args.has("prog"): await _prog()
 	elif args.has("soak"):
 		await _soak(args.soak)
+	elif args.has("audiocap"):
+		await _audiocap(args.audiocap)
 		await _frames(5)
 		if argv.has("--orphans"): print_orphan_nodes()
 	elif args.has("leak"):
@@ -560,6 +562,20 @@ func _soak(spec: String) -> void:
 			if not done and main.race != null:
 				main._cleanup(); main._back_to_menu()
 			await _frames(3)
+
+## real-time race with a bot driving the player, for capturing the in-game sound with --write-movie
+func _audiocap(spec: String) -> void:
+	var p := spec.split(","); var secs := float(p[2]) if p.size() > 2 else 40.0
+	Save.S.opt.tut = true
+	var grid := []
+	for k in 5: grid.append({ "name": D.DRIVERS[k], "carId": ["vale", "strata", "halcyon", "apex", "kestrel"][k], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(5, { "name": "You", "isPlayer": true, "carId": p[1] if p.size() > 1 else "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race
+	var bot := AIDriver.new(R.player, R.T, 0.95); bot.set_pace(0.9, true); R.ais.append(bot)
+	var t0 := Time.get_ticks_msec()
+	for f in int(secs * 30): await get_tree().process_frame
+	get_tree().quit()
 
 func _gantry(trk: String) -> void:
 	main.ui.q = { "track": trk, "laps": 3, "lvl": 1, "wx": "clear", "tm": "day" }

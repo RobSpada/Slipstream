@@ -22,6 +22,7 @@ var clean_laps := 0; var _lap_hits := 0; var _lap_off := 0.0
 var car_lap_start := {}; var field_best := {}
 var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
 var look_x := 0.0; var look_y := 0.0
+var kerb_on := 0   # player wheels on a kerb this frame (sound)
 var zoom_k := 1.0; var roll := 0.0; var kerb_t := 0.0   # camera: speed pull-back, corner lean
 var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; var svy := 0.0
 var zoom := 1
@@ -1338,11 +1339,13 @@ func _update(dt: float) -> void:
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
 	# riding the kerbs: a fast buzz through the camera and a tick in the hand
+	kerb_on = 0
 	if P.speed > 8 and P.idx >= 0 and absf(T.curv[P.idx]) >= 1.0 / 75:
 		var on := 0
 		for i in 4:
 			var Wh: Dictionary = P.wheels[i]; var lat := absf(T.lateral_at(P.idx, Wh.wx, Wh.wy))
 			if lat > D.HW - 0.1 and lat < D.HW + 1.3: on += 1
+		kerb_on = on
 		if on > 0:
 			fx.rumble(0.05 + 0.025 * on + P.speed * 0.0012)
 			kerb_t -= dt

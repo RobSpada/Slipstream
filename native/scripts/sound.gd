@@ -1,9 +1,12 @@
 extends Node
-## Audio: mix bus (glue compressor -> limiter, reverb send), sample-based engines (crossfaded RPM layers on/off
-## load, virtual 6-speed gearbox, overrun crackle), rival engines as 3D sources with Doppler, environment layers
-## and one-shots. Autoload "Sound".
+## Audio: mix bus (glue compressor -> limiter, reverb send), engines built from real dyno and track recordings
+## (ten RPM layers each for load and overrun, pitch-flattened and looped; equal-power crossfades), a virtual
+## 6-speed box with ignition-cut upshifts and a rev limiter, real exhaust pops on the overrun, tyre scrub and
+## squeal, surface layers (gravel, grass, kerbs), rival engines as 3D sources with Doppler, ambience and one-shots.
+## Autoload "Sound". Recordings: freesound.org, all CC0 (dezoris, editboy23, Ears68, audible-edge, OBXJohn,
+## squareal, magnuswaker, qubodup, modusmogulus, mrmccormack).
 
-const RPMS := [1000, 2000, 3200, 4500, 6000, 7500]
+const RPMS := [1000, 1500, 2100, 2800, 3500, 4200, 5000, 5800, 6600, 7500]
 const ENG := {
 	"kestrel": { "idle": 950.0, "red": 7600.0, "ratios": [3.4, 2.3, 1.7, 1.3, 1.05, 0.88], "crackle": 0.6 },
 	"vale": { "idle": 850.0, "red": 7200.0, "ratios": [3.3, 2.2, 1.6, 1.25, 1.0, 0.82], "crackle": 0.5 },
@@ -19,6 +22,7 @@ var player_layers: Array = []     # [rpm_index][on/off] players
 var env := {}
 var pool: Array[AudioStreamPlayer] = []; var pool_k := 0
 var gear := 1; var rpm := 1000.0; var shift_t := 0.0; var crackle_t := 0.0; var prev_thr := 0.0
+var load_s := 0.0; var lim_t := 0.0; var lim_cut := false; var duck := 0.0; var bov_t := 0.0
 var cur_spec := ""
 
 func _ready() -> void:
@@ -31,11 +35,11 @@ func _ready() -> void:
 		if s: streams[nm.trim_suffix(".wav")] = s
 	for k in streams:
 		var s = streams[k]
-		if s is AudioStreamWAV and (k.begins_with("eng_") or k.begins_with("amb_") or k in ["squeal", "road", "wind", "rain", "scrape", "rumble", "turbo", "crowd"]):
+		if s is AudioStreamWAV and (k.begins_with("eng_") or k.begins_with("amb_") or k in ["squeal", "scrub", "road", "road_real", "gravel", "wind", "rain", "scrape", "rumble", "turbo", "crowd"]):
 			s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = int(s.get_length() * s.mix_rate) - 1
-	for k in ["road", "wind", "squeal", "scrape", "rumble", "rain", "turbo", "amb", "crowd"]:
-		var p := AudioStreamPlayer.new(); p.bus = "SFX"; p.stream = streams.get(k); p.volume_db = -80; add_child(p); env[k] = p
-	for i in 12:
+	for k in ["road", "road_real", "wind", "squeal", "scrub", "scrape", "rumble", "gravel", "grass", "rain", "turbo", "amb", "crowd"]:
+		var p := AudioStreamPlayer.new(); p.bus = "SFX"; p.stream = streams.get("gravel" if k == "grass" else k); p.volume_db = -80; add_child(p); env[k] = p
+	for i in 16:
 		var p := AudioStreamPlayer.new(); p.bus = "SFX"; add_child(p); pool.append(p)
 	for i in RPMS.size():
 		var pair := []
@@ -127,10 +131,14 @@ func _gearbox(E: Dictionary, spd: float, thr: float, dt: float) -> float:
 	var ratios: Array = E.ratios
 	var wheel_rpm: float = absf(spd) / 0.31 / TAU * 60.0 * 3.9
 	var r: float = wheel_rpm * ratios[gear - 1]
-	if r > E.red * 0.96 and gear < 6:
-		gear += 1; shift_t = 0.12
+	if r > E.red * 0.97 and gear < 6 and thr > 0.3:
+		gear += 1; shift_t = 0.11
+		play("shift_%d" % randi_range(0, 2), 0.28, randf_range(0.95, 1.05))
+		if E.get("turbo", false): bov_t = 0.0; play("bov", 0.32, randf_range(0.95, 1.05))
+		elif randf() < 0.6 * E.crackle: play("pop_%d" % randi_range(0, 5), 0.35, randf_range(0.9, 1.1))
 	elif r < E.red * 0.42 and gear > 1:
-		gear -= 1; shift_t = 0.08
+		gear -= 1; shift_t = 0.07
+		play("shift_%d" % randi_range(0, 2), 0.18, randf_range(1.0, 1.1))
 	r = maxf(E.idle + thr * 900.0 * (1.0 if spd < 2 else 0.0), wheel_rpm * ratios[gear - 1])
 	return minf(r, E.red * 1.01)
 
@@ -148,8 +156,18 @@ func update(race, dt: float) -> void:
 	var thr: float = P.throttle * (0.0 if P.wrecked else 1.0)
 	shift_t -= dt
 	var target := _gearbox(E, P.fwd_speed, thr, dt)
-	rpm += (target - rpm) * minf(1.0, dt * (14.0 if shift_t > 0 else 9.0))
-	var load := thr * (0.25 if shift_t > 0 else 1.0)
+	rpm += (target - rpm) * minf(1.0, dt * (16.0 if shift_t > 0 else 9.0))
+	# load follows the pedal with a short attack and a slightly slower release (the intake and exhaust settle);
+	# an upshift cuts the ignition for a beat
+	var want := thr * (0.0 if shift_t > 0 else 1.0)
+	load_s += (want - load_s) * minf(1.0, dt * (14.0 if want > load_s else 8.0))
+	# rev limiter: fuel cut chattering at ~16 Hz when held against the redline
+	lim_t -= dt
+	if rpm > E.red * 0.985 and thr > 0.6:
+		if lim_t <= 0.0: lim_cut = not lim_cut; lim_t = 1.0 / 32.0
+	else: lim_cut = false
+	var load := load_s * (0.3 if lim_cut else 1.0)
+	if lim_cut: rpm -= 60.0
 	# crossfade the two nearest RPM layers, pitch each to the actual rpm
 	var pos := 0.0
 	for i in RPMS.size() - 1:
@@ -157,11 +175,12 @@ func update(race, dt: float) -> void:
 	if rpm > RPMS[RPMS.size() - 1]: pos = RPMS.size() - 1
 	var eng_vol := 0.9 * (0.35 if P.dmg.engine < 0.3 and randf() < 0.1 else 1.0)
 	for i in RPMS.size():
-		var wgt: float = maxf(0.0, 1.0 - absf(pos - i))
+		# equal-power crossfade between the two nearest layers, so the level doesn't dip between them
+		var wgt: float = cos(clampf(absf(pos - i), 0.0, 1.0) * PI * 0.5)
 		var pitch: float = clampf(rpm / RPMS[i], 0.5, 2.0)
 		for j in 2:
 			var p: AudioStreamPlayer = player_layers[i][j]
-			var lv := wgt * (load if j == 0 else 1.0 - load * 0.85) * eng_vol
+			var lv: float = wgt * (sqrt(load) if j == 0 else sqrt(1.0 - load) * 0.8) * eng_vol
 			# silent layers are paused (not mixed at all); they keep their place in the loop
 			var mute := lv < 0.003
 			if p.stream_paused != mute: p.stream_paused = mute
@@ -171,7 +190,7 @@ func update(race, dt: float) -> void:
 	crackle_t -= dt
 	if prev_thr > 0.5 and thr < 0.2 and rpm > E.red * 0.55: crackle_t = 0.6
 	if crackle_t > 0 and randf() < dt * 14.0 * E.crackle:
-		play("backfire_%d" % randi_range(0, 2), 0.35 + randf() * 0.35, randf_range(0.9, 1.15))
+		play("pop_%d" % randi_range(0, 5), 0.3 + randf() * 0.35, randf_range(0.88, 1.12))
 		if randf() < 0.35 and Fx.i: Fx.i.flame(P)
 	prev_thr = thr
 	if E.get("turbo", false):
@@ -179,22 +198,35 @@ func update(race, dt: float) -> void:
 		if not env.turbo.playing: env.turbo.play()
 	var spd: float = P.speed; var s01: float = clampf(spd / 60.0, 0, 1)
 	var wet: float = 1.0 if race.W.wet else 0.0
-	_loop("road", s01 * (0.35 + wet * 0.25), 0.7 + s01 * 0.8 + wet * 0.3)
+	duck = maxf(0.0, duck - dt * 1.5)
+	_loop("road", s01 * (0.22 + wet * 0.25), 0.7 + s01 * 0.8 + wet * 0.3)
+	_loop("road_real", s01 * 0.3, 0.8 + s01 * 0.45)
 	_loop("wind", s01 * s01 * 0.45 + P.tow * 0.4, 0.8 + s01 * 0.5 + P.tow * 0.25)
-	_loop("squeal", clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (1.0 - wet * 0.6) * (0.0 if P.reverse else 0.5), 0.9 + clampf(P.slip, 0, 1) * 0.2)
-	_loop("scrape", clampf(P.scrape / 20.0, 0, 1) * 0.5, 0.8 + clampf(P.scrape / 30.0, 0, 1) * 0.5)
-	var kerb := 0.0
+	# tyres: a light scrub as they start to slide, the full squeal as they let go (pitch rises with slip and load)
+	var sl: float = clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (0.0 if P.reverse else 1.0)
+	var dry := 1.0 - wet * 0.65
+	var on_tar := 1.0
 	for W in P.wheels:
-		if W.gravel: kerb = 0.9
-		elif W.grass: kerb = maxf(kerb, 0.5)
-	_loop("rumble", kerb * clampf(spd / 12.0, 0, 1), 1.0)
+		if W.gravel or W.grass: on_tar -= 0.25
+	_loop("scrub", smoothstep(0.08, 0.35, sl) * (1.0 - smoothstep(0.45, 0.8, sl) * 0.6) * 0.35 * dry * on_tar, 0.95 + sl * 0.15)
+	_loop("squeal", smoothstep(0.3, 0.75, sl) * 0.6 * dry * on_tar, 0.92 + sl * 0.14 + s01 * 0.05)
+	_loop("scrape", clampf(P.scrape / 20.0, 0, 1) * 0.5, 0.8 + clampf(P.scrape / 30.0, 0, 1) * 0.5)
+	var ng := 0; var nr := 0
+	for W in P.wheels:
+		if W.gravel: ng += 1
+		elif W.grass: nr += 1
+	_loop("gravel", ng / 4.0 * clampf(spd / 8.0, 0, 1) * 0.9, 0.75 + s01 * 0.5)
+	_loop("grass", nr / 4.0 * clampf(spd / 8.0, 0, 1) * 0.35, 0.55 + s01 * 0.25)
+	# kerbs: one thump per stripe, so the rate follows the speed
+	var kb: float = race.kerb_on / 4.0 if "kerb_on" in race else 0.0
+	_loop("rumble", clampf(kb * 1.6, 0, 1) * clampf(spd / 12.0, 0, 1) * 0.75, clampf(spd / 24.0, 0.5, 2.4))
 	_loop("rain", wet * 0.35, 1.0)
 	# the place: a landscape bed under everything, and the grandstand crowd swelling as you pass
-	_loop("amb", (0.12 if wet > 0.0 else 0.26), 1.0)
+	_loop("amb", (0.12 if wet > 0.0 else 0.26) * (1.0 - duck * 0.6), 1.0)
 	var cd := 1e9
 	for st: Vector2 in race.stands: cd = minf(cd, st.distance_to(Vector2(P.x, P.y)))
 	var cheer_k: float = race.life.cheer_all if race.life else 0.0
-	_loop("crowd", clampf(0.55 / (1.0 + pow(cd / 28.0, 2)) + cheer_k * 0.35, 0.0, 0.7), 1.0)
+	_loop("crowd", clampf(0.55 / (1.0 + pow(cd / 28.0, 2)) + cheer_k * 0.35, 0.0, 0.7) * (1.0 - duck * 0.5), 1.0)
 	# rivals: 3D sources on the nearest cars (browser build: only the 3 closest)
 	var near_lim := 60.0
 	if Q.low:
@@ -265,7 +297,10 @@ func crash(sev: float, car) -> void:
 	var k := near(car)
 	if k < 0.04: return
 	var s: float = minf(sev, 16.0) / 16.0
-	play("crash_%d" % (0 if s < 0.25 else (1 if s < 0.6 else 2)), (0.35 + s * 0.65) * k, randf_range(0.92, 1.08))
+	var tier := 0 if s < 0.25 else (1 if s < 0.6 else 2)
+	play("crash_%d" % tier, (0.25 + s * 0.45) * k, randf_range(0.92, 1.08))
+	play("crash_real_%d" % tier, (0.4 + s * 0.6) * k, randf_range(0.94, 1.06))
+	if car == null or car.is_player: duck = maxf(duck, 0.4 + s * 0.6)
 
 func glass(car) -> void: play("glass", 0.8 * near(car), randf_range(0.95, 1.05))
 func pop(car) -> void: play("pop", 0.9 * near(car))

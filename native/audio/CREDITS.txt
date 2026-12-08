@@ -1,0 +1,10 @@
+Slipstream sound sources (all CC0 / public domain, freesound.org), edited and re-synthesised for the game:
+  Engines: "DynoJet Scion FR-S" by dezoris (#183654), "Import car revs on Chassis Dyno with Turbo" by editboy23
+           (#496171), "DynomometerPulls-1700HP" by Ears68 (#213665) - pitch-tracked, flattened and looped per RPM.
+  Tyres:   "Chrysler LHS tire squeal 04" by audible-edge (#71739)
+  Gravel:  "Tires on Gravel Road 2" by OBXJohn (#251662)
+  Crashes: "Car Crash" by squareal (#237375), "Car Crash (with Glass)" by magnuswaker (#592388),
+           "Clank Car Crash Collision" by qubodup (#151624)
+  Exhaust pops: "Car Antilag" by modusmogulus (#797835)
+  Gear shift: "MrM_ElantraGearShfit" by mrmccormack (#116598)
+Everything else is synthesised (tools/gen_audio.py).
