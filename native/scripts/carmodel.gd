@@ -228,7 +228,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var skin := func(x0: float, x1: float, stepped: bool, sd: float) -> void:
 		# a grid over the door's bounding box; each point is lifted by how far inside the door outline it is, so the
 		# panel rises out of the body with rolled edges and the shut line is a real groove (like the bumpers)
-		var RAISE := 0.011; var ED := 0.004; var NY := 18   # a crisp step, like the bonnet's edge
+		var RAISE := 0.011; var ED := 0.004; var NY := 9   # a crisp step, like the bonnet's edge
 		var yTop: float = yt.call((x0 + x1) / 2.0) - 0.006
 		var inside := func(px: float, py: float) -> float:
 			var d: float = minf(minf(x0 - px, px - x1), minf(py - ySk - 0.004, yt.call(px) - 0.006 - py))
@@ -238,7 +238,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			return d
 		var xs := []
 		var xx := x0
-		while xx > x1: xs.append(xx); xx -= 0.02
+		while xx > x1: xs.append(xx); xx -= 0.07
 		xs.append(x1); xs.append_array([x0 - ED, x1 + ED])
 		xs.sort(); xs.reverse()
 		if stepped: xs.append_array([xR + ED, xR, xR - 0.0005]); xs.sort(); xs.reverse()

@@ -945,7 +945,9 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 					if T.clearance(q.x, q.y) > rad * 0.7 + 0.6: items.append([kind, q.x, q.y, sc * R.randf_range(0.55, 0.8), R.randf() * TAU])
 	var ids := {}
 	for k in kinds.size(): ids[kinds[k]] = k
-	var lib := Props.library(kinds, TH.biome)
+	# one mesh per kind (the shared all-kinds mesh made every instance run every kind's vertices: 880 per prop)
+	var libs := {}
+	for k in kinds: libs[k] = Props.library([k], TH.biome)
 	var cpal := ["d23a2a", "2a6cff", "1e9e50", "ff8a1a", "ffd21f", "8a4ad6", "e8e8e8"]
 	var dimk := (0.5 if W.night else 1.0) * (0.85 if W.wet else 1.0)
 	var cells := {}
@@ -958,18 +960,23 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 		var tr := Transform3D(Basis(Vector3.UP, it[4]).scaled(Vector3(sc, sc * R.randf_range(0.9, 1.1), sc)), Vector3(x, h, y))
 		var key := Vector2i(floori(x / CELL), floori(y / CELL))
 		if not cells.has(key): cells[key] = []
-		cells[key].append([tr, col, ids[kind]])
+		cells[key].append([tr, col, kind])
 		if Props.SIZE[kind][1] and h == 0.0: blob_at.append([x, y, Props.SIZE[kind][0] * sc * 2.6])
 	var mat := Props.material()
 	for key in cells:
-		var rows: Array = cells[key]
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
-		mm.mesh = lib; mm.instance_count = rows.size()
-		for k in rows.size():
-			mm.set_instance_transform(k, rows[k][0]); mm.set_instance_color(k, rows[k][1]); mm.set_instance_custom_data(k, Color(rows[k][2] / 16.0, 0, 0, 0))
-		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not Q.low else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi); prop_nodes.append(mi)
+		var bykind := {}
+		for rw in cells[key]:
+			if not bykind.has(rw[2]): bykind[rw[2]] = []
+			bykind[rw[2]].append(rw)
+		for kd in bykind:
+			var rows: Array = bykind[kd]
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
+			mm.mesh = libs[kd]; mm.instance_count = rows.size()
+			for k in rows.size():
+				mm.set_instance_transform(k, rows[k][0]); mm.set_instance_color(k, rows[k][1]); mm.set_instance_custom_data(k, Color(0, 0, 0, 0))
+			var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not Q.low else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi); prop_nodes.append(mi)
 	prop_count = items.size()
 	for it in items:
 		if not prop_seen.has(it[0]) and (it.size() < 6): prop_seen[it[0]] = Vector2(it[1], it[2])
@@ -1592,58 +1599,17 @@ func _draw(dt: float) -> void:
 	var P := player
 	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)
 	var spd_k := smoothstep(8.0, 62.0, maxf(0.0, P.fwd_speed))
-	zoom_k += (1.0 + 0.16 * spd_k - zoom_k) * minf(1.0, dt * 1.6)
+	zoom_k += (1.0 + 0.12 * spd_k - zoom_k) * minf(1.0, dt * 0.6)   # slow and gentle, so it never 'breathes'
 	var Z: float = [40.0, 50.0, 64.0][zoom] * zoom_k
-	var fv := 1.0 - exp(-dt * 2.2)
-	svx += (P.vx - svx) * fv; svy += (P.vy - svy) * fv
-	# Look-ahead framing: aim at the road the car is about to drive (about a second out along the racing line),
-	# so the view swings INTO the coming corner. The offset is kept relative to the car (never lags behind it),
-	# and the follow spring's own lag is cancelled with a velocity lead of 2/w0 seconds.
-	var w0 := 4.5
-	var want_x := 0.0; var want_y := 0.0
-	if P.idx >= 0 and P.fwd_speed > 2.0 and absf(T.lateral_at(P.idx, P.x, P.y)) < D.HW + 14.0:
-		var la := clampf(P.speed * 1.1, 14.0, 48.0)
-		var ax := 0.0; var ay := 0.0; var wsum := 0.0
-		for q in [[0.6, 0.3], [1.0, 0.4], [1.5, 0.3]]:
-			var j := (P.idx + int(la * q[0] / T.ds)) % T.N
-			ax += T.lx[j] * q[1]; ay += T.ly[j] * q[1]; wsum += q[1]
-		ax /= wsum; ay /= wsum
-		var halfH := Z * 0.4; var halfW := halfH * get_viewport().get_visible_rect().size.aspect()
-		var k := clampf((P.fwd_speed - 2.0) / 8.0, 0.0, 1.0)
-		# middle ground: lead into the corner, but keep the car well inside the screen (about a third in from the edge)
-		want_x = clampf((ax - P.x) * 0.7, -halfW * 0.4, halfW * 0.4) * k
-		want_y = clampf((ay - P.y) * 0.7, -halfH * 0.38, halfH * 0.38) * k
-	var fo := minf(1.0, dt * 3.0)
-	look_x += (want_x - look_x) * fo; look_y += (want_y - look_y) * fo
-	var tx := P.ix + look_x + svx * (2.0 / w0); var ty := P.iy + look_y + svy * (2.0 / w0)
-	var e := exp(-w0 * dt)
-	var ex := cx - tx; var ey := cy - ty
-	var nx := (ex + (cvx + w0 * ex) * dt) * e; var ny := (ey + (cvy + w0 * ey) * dt) * e
-	cvx = (cvx - w0 * (cvx + w0 * ex) * dt) * e; cvy = (cvy - w0 * (cvy + w0 * ey) * dt) * e
-	cx = tx + nx; cy = ty + ny
-	var sh := fx.shake; var tt := Time.get_ticks_msec() / 1000.0
-	var rb := fx.rumble_k if Save.S.opt.get("shake", true) else 0.0
-	if not Save.S.opt.get("shake", true): sh = 0.0
-	var jx := sin(tt * 47) * sh * 0.5 + sin(tt * 131) * rb * 0.35; var jy := sin(tt * 39 + 1.3) * sh * 0.5 + sin(tt * 113 + 0.7) * rb * 0.35
+	# Steady camera: locked to the car, never rotating. No look-ahead swing into corners, no velocity lead, no
+	# corner lean - turning the wheel moves only the world under the car, not the view (it made people dizzy).
+	cx = P.ix; cy = P.iy; look_x = 0.0; look_y = 0.0; cvx = 0.0; cvy = 0.0
+	var sh := fx.shake if Save.S.opt.get("shake", true) else 0.0
+	var tt := Time.get_ticks_msec() / 1000.0
+	var jx := sin(tt * 47) * sh * 0.5; var jy := sin(tt * 39 + 1.3) * sh * 0.5   # crash shake only
 	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
 	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
-	# keep-out: the player's car always stays in the middle of the screen, clear of the steering wheel (bottom
-	# left), the pedals (bottom right) and the top HUD - so a thumb never covers it
-	var vs := get_viewport().get_visible_rect().size
-	var sp := camera.unproject_position(Vector3(P.ix, 0.5, P.iy))
-	var nxs := sp.x / vs.x; var nys := sp.y / vs.y
-	var safe_x := clampf(nxs, 0.3, 0.7); var safe_y := clampf(nys, 0.3, 0.68)
-	if nxs != safe_x or nys != safe_y:
-		var hh := Z * 0.4; var hw := hh * vs.aspect()
-		var dxw := (nxs - safe_x) * 2.0 * hw; var dyw := (nys - safe_y) * 2.0 * hh
-		cx += dxw; cy += dyw; look_x += dxw; look_y += dyw
-		camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
-		camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
 	if life: life.tick(dt, P, cars, time)
-	# lean into the corners: the horizon tilts a touch with the cornering force (yaw rate x speed)
-	var want_roll := clampf(-P.w * P.speed * 0.0016, -0.045, 0.045) if P.fwd_speed > 3.0 else 0.0
-	roll += (want_roll - roll) * minf(1.0, dt * 3.0)
-	if absf(roll) > 0.0005: camera.rotate_object_local(Vector3(0, 0, 1), roll)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
 	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)
 	if flood_lights.size():
