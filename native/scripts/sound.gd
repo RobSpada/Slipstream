@@ -61,16 +61,23 @@ func prepare(car_ids: Array) -> void:
 		if not AudioServer.is_stream_registered_as_sample(st): AudioServer.register_stream_as_sample(st)
 		_registered[k] = true
 
+func _bus(nm: String) -> int:
+	var i := AudioServer.get_bus_index(nm)
+	if i < 0:
+		AudioServer.add_bus(); i = AudioServer.bus_count - 1; AudioServer.set_bus_name(i, nm); AudioServer.set_bus_send(i, "Master")
+	return i
+
 func _setup_buses() -> void:
 	var master := AudioServer.get_bus_index("Master")
 	var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -0.8
 	var comp := AudioEffectCompressor.new(); comp.threshold = -18; comp.ratio = 3.5; comp.attack_us = 4000; comp.release_ms = 220
 	if not Q.low: AudioServer.add_bus_effect(master, comp)
 	AudioServer.add_bus_effect(master, lim)
-	AudioServer.add_bus(); bus_sfx = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_sfx, "SFX"); AudioServer.set_bus_send(bus_sfx, "Master")
+	# the buses live in default_bus_layout.tres: the browser build only routes sounds through buses that exist at start-up
+	bus_sfx = _bus("SFX")
 	var rv := AudioEffectReverb.new(); rv.room_size = 0.55; rv.damping = 0.6; rv.wet = 0.12; rv.dry = 1.0
 	if not Q.low: AudioServer.add_bus_effect(bus_sfx, rv)
-	AudioServer.add_bus(); bus_eng = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_eng, "Engine"); AudioServer.set_bus_send(bus_eng, "Master")
+	bus_eng = _bus("Engine")
 	var eq := AudioEffectEQ6.new(); eq.set_band_gain_db(0, 4.0); eq.set_band_gain_db(1, 2.0)
 	if not Q.low: AudioServer.add_bus_effect(bus_eng, eq)
 
@@ -79,7 +86,7 @@ var bus_music := -1
 var mus: Array[AudioStreamPlayer] = []; var mus_cur := ""; var mus_i := 0
 func _music_bus() -> void:
 	if bus_music >= 0: return
-	AudioServer.add_bus(); bus_music = AudioServer.bus_count - 1; AudioServer.set_bus_name(bus_music, "Music"); AudioServer.set_bus_send(bus_music, "Master")
+	bus_music = _bus("Music")
 
 func music(which: String) -> void:
 	if which == mus_cur: return
