@@ -246,6 +246,24 @@ func _shot_menu(which: String) -> void:
 			for f in 50: await get_tree().process_frame
 			await _snap("loading_grid")
 			get_tree().quit(); return
+		"stick":
+			# the floating steering stick: a thumb goes down mid-left and pushes right while the car drives
+			var gridS := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null }]
+			for k in 3: gridS.append({ "name": D.DRIVERS[k], "carId": "vale", "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+			Save.S.opt.tut = true
+			await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": gridS, "weather": "clear", "time": "day" })
+			for f in 60: await get_tree().process_frame
+			await _snap("stick_idle")
+			var vs := get_viewport().get_visible_rect().size
+			var p0 := Vector2(vs.x * 0.2, vs.y * 0.62)
+			var ev := InputEventScreenTouch.new(); ev.index = 0; ev.position = p0; ev.pressed = true; Input.parse_input_event(ev)
+			var g := InputEventScreenTouch.new(); g.index = 1; g.position = Vector2(vs.x * 0.94, vs.y * 0.85); g.pressed = true; Input.parse_input_event(g)
+			for f in 20:
+				var d := InputEventScreenDrag.new(); d.index = 0; d.position = p0 + Vector2(f * 3.0, 0); Input.parse_input_event(d)
+				await get_tree().process_frame
+			print("STICK steer=%.2f" % main.race.hud.steer if "hud" in main.race else "?")
+			await _snap("stick_push")
+			get_tree().quit(); return
 		"carangles":
 			main.ui.clear_screen(); main.showroom.menu_side = false
 			for k in 4:

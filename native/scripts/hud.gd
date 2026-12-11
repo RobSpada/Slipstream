@@ -1,5 +1,6 @@
 extends Control
-## In-race HUD and touch controls: slide-to-turn steering wheel (deadzone, smoothing), gas/brake pedals
+## In-race HUD and touch controls: a floating steering stick (appears under the thumb anywhere on the steering
+## side; push sideways to steer; deadzone, smoothing), gas/brake pedals
 ## (multi-touch), timing panel, damage diagram, minimap, toasts, start lights, banner, pause menu.
 
 signal pause_pressed
@@ -13,6 +14,7 @@ const INK := Color("15171b")
 var race
 var font_b: FontVariation; var font_i: FontVariation
 var touches := {}            # index -> {kind, x0, x}
+const STICK_R := 60.0
 var steer := 0.0; var gas := false; var brk := false
 var wheel_ang := 0.0
 var toasts: Array = []; var banner_txt := ""; var banner_t := 0.0
@@ -60,7 +62,7 @@ func _zone(p: Vector2) -> String:
 	if Save.S.opt.get("swap", false): p.x = s.x - p.x      # left-handed layout: pedals left, wheel right
 	if p.x > s.x - 128 * u and p.y > s.y * 0.42: return "gas"
 	if p.x > s.x - 260 * u and p.y > s.y * 0.5: return "brake"
-	if p.x < s.x * 0.42 and p.y > s.y * 0.3: return "wheel"
+	if p.x < s.x * 0.46 and p.y > 100 * u: return "wheel"   # the stick can start anywhere on this side
 	return ""
 
 func _gui_input(ev: InputEvent) -> void:
@@ -76,14 +78,14 @@ func _gui_input(ev: InputEvent) -> void:
 			if z == "zoom":
 				Haptics.tick(8); Sound.click(); race.zoom = (race.zoom + 1) % 3; Save.S.zoom = race.zoom; Save.save(); return
 			if z != "":
-				touches[ev.index] = { "kind": z, "x0": ev.position.x, "x": ev.position.x }
+				touches[ev.index] = { "kind": z, "x0": ev.position.x, "x": ev.position.x, "y0": ev.position.y, "y": ev.position.y }
 				if z == "gas" or z == "brake": Haptics.tick(6)
 		else:
 			touches.erase(ev.index)
 	elif ev is InputEventScreenDrag:
 		if touches.has(ev.index):
 			var t: Dictionary = touches[ev.index]
-			t.x = ev.position.x
+			t.x = ev.position.x; t.y = ev.position.y
 			var z := _zone(ev.position)
 			if (t.kind == "gas" or t.kind == "brake") and (z == "gas" or z == "brake") and z != t.kind:
 				t.kind = z; Haptics.tick(5)
@@ -96,12 +98,9 @@ func read_input(dt: float) -> Dictionary:
 		if t.kind == "gas": gas = true
 		elif t.kind == "brake": brk = true
 		elif t.kind == "wheel":
-			# full lock 58 pt either side of where the thumb went down. Past full lock the anchor follows the
-			# thumb, so moving back the other way starts unwinding the steering straight away.
-			var lock := 58.0 * u / float(Save.S.opt.get("steer", 1.0))
-			var dx: float = t.x - t.x0
-			if absf(dx) > lock: t.x0 = t.x - signf(dx) * lock; dx = signf(dx) * lock
-			raw = dx / lock
+			# floating stick: its base is where the thumb went down; full lock is the stick's radius (60 pt) sideways
+			var lock := STICK_R * u / float(Save.S.opt.get("steer", 1.0))
+			raw = clampf((t.x - t.x0) / lock, -1.0, 1.0)
 	if absf(raw) > 0.3: steered = true
 	var kb := Input.get_axis("ui_left", "ui_right")
 	if kb != 0: raw = kb
@@ -165,7 +164,7 @@ func update_hud(r, dt: float) -> void:
 var tut := false; var tut_step := 0; var tut_t := 0.0; var tut_hold := 0.0; var steered := false
 const TIPS := [
 	["Hold GAS to go", "gas"],
-	["Slide your thumb on the wheel to steer", "wheel"],
+	["Put your thumb down here and push sideways to steer", "wheel"],
 	["Corner ahead: brake as the 200 · 100 · 50 boards count down", "brake"],
 	["Slipstream! Tuck in behind, then pull out to pass", ""],
 	["Contact damages the car. Repair it in the Garage between races", ""],
@@ -415,17 +414,22 @@ func _draw_hud() -> void:
 	# --- steering wheel ---
 	var swp: bool = Save.S.opt.get("swap", false)
 	var wc := Vector2(s.x - 76 * u if swp else 76 * u, s.y - 72 * u); var R := 48 * u
-	var steering := false
-	for k in touches: if touches[k].kind == "wheel": steering = true
-	var ring := Color(1, 1, 1, 0.6 if steering else 0.38)
-	draw_arc(wc, R, 0, TAU, 48, Color(0.06, 0.055, 0.09, 0.45), 14 * u, true)
-	draw_arc(wc, R, 0, TAU, 48, ring, 3.2 * u, true)
-	for k: int in [1, 2]:
-		var a: float = wheel_ang + PI / 2 + k * TAU / 3.0
-		draw_line(wc, wc + Vector2(cos(a), sin(a)) * R, ring, 3.4 * u, true)
-	_dot(wc, 8 * u, ring)
-	var ma := wheel_ang - PI / 2
-	_dot(wc + Vector2(cos(ma), sin(ma)) * R, 6 * u, Color("C80ADC"))
+	# floating stick: drawn where the thumb is; when nobody is steering, a faint ghost shows where it lives
+	var st_t = null
+	for k in touches: if touches[k].kind == "wheel": st_t = touches[k]
+	var SR := STICK_R * u
+	if st_t != null:
+		var base := Vector2(st_t.x0, st_t.y0)   # touches are already in the safe-area space the HUD draws in
+		draw_circle(base, SR, Color(0.06, 0.055, 0.09, 0.4))
+		draw_arc(base, SR, 0, TAU, 48, Color(1, 1, 1, 0.7), 3 * u, true)
+		draw_line(base - Vector2(SR, 0), base + Vector2(SR, 0), Color(1, 1, 1, 0.25), 2 * u, true)
+		var kx: float = clampf(st_t.x - st_t.x0, -SR, SR)
+		_dot(base + Vector2(kx, 0), 24 * u, Color("C80ADC"))
+		_dot(base + Vector2(kx, 0), 9 * u, Color(1, 1, 1, 0.85))
+	else:
+		draw_arc(wc, SR, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.5 * u, true)
+		_dot(wc, 22 * u, Color(0.78, 0.04, 0.86, 0.35))
+		_text(wc + Vector2(-SR, -SR - 10 * u), "STEER", int(11 * u), Color(1, 1, 1, 0.45), font_i, HORIZONTAL_ALIGNMENT_CENTER, SR * 2)
 	# --- pedals: slanted, gas lights up ---
 	var gr := Rect2(14 * u if swp else s.x - 86 * u, s.y - 114 * u, 72 * u, 98 * u)
 	var bkr := Rect2(96 * u if swp else s.x - 164 * u, s.y - 84 * u, 70 * u, 68 * u)
