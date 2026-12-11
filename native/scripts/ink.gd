@@ -8,7 +8,9 @@ static func attach(cam: Camera3D, night := false, tint := Color(1, 1, 1, 0), vig
 		_mat = ShaderMaterial.new(); _mat.shader = preload("res://shaders/ink_post.gdshader")
 		_mat.render_priority = 100
 	var m: ShaderMaterial = _mat.duplicate()
-	if night: m.set_shader_parameter("ink", Color(0.02, 0.02, 0.05, 1.0))
+	# soft look: a dusky plum line, not black, and lighter fine creases
+	m.set_shader_parameter("ink", Color(0.1, 0.09, 0.16, 0.8) if night else Color(0.3, 0.26, 0.4, 0.66))
+	m.set_shader_parameter("crease_alpha", 0.42)
 	m.set_shader_parameter("tint", tint); m.set_shader_parameter("vig", vig)
 	m.set_shader_parameter("fast", Q.low)
 	m.set_shader_parameter("cloud_k", clouds)

@@ -118,6 +118,8 @@ func _test_flags() -> void:
 	hud.begin(self)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
+const SOFT_SAT := 0.66; const SOFT_CON := 0.88
+
 func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
 	var sky := Sky.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = preload("res://shaders/sky.gdshader")
@@ -130,7 +132,7 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.75; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78 * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	# each landscape's light: hot and golden in the desert and in Italy, crisp and blue in the Alps, lush in the
@@ -138,12 +140,15 @@ func _build_environment() -> void:
 	var lgrade: Array = { "desert": [Color(1.07, 0.98, 0.84), 1.06], "italy": [Color(1.05, 0.99, 0.9), 1.04], "alpine": [Color(0.93, 0.98, 1.07), 0.97],
 		"forest": [Color(0.96, 1.0, 0.93), 1.0], "tropic": [Color(1.02, 1.0, 0.95), 1.09], "isle": [Color(1.02, 1.0, 0.97), 1.06],
 		"coast": [Color(1.01, 1.0, 0.98), 1.05], "city": [Color(0.98, 0.98, 1.02), 0.94] }.get(TH.biome, [Color(1, 1, 1), 1.0])
-	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]); env.adjustment_contrast = W.grade[1]
+	# soft, calm look: colours eased well off full saturation and a gentle contrast, so nothing shouts (the
+	# per-time-of-day and per-landscape grades still shape the mood on top of it)
+	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]) * SOFT_SAT
+	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
 	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
-	sun.shadow_opacity = 0.5; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
+	sun.shadow_opacity = 0.4; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
 	var dir: Vector3 = W.dir
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
@@ -154,7 +159,8 @@ func _build_environment() -> void:
 	var tn: Color = gr[0]
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
-	Ink.attach(camera, W.night, tn, gr[1], cloud_k)
+	tn.a *= 1.4   # a slightly stronger, creamy wash: part of the soft look
+	Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)

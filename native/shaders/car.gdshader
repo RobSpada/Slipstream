@@ -98,6 +98,8 @@ void fragment() {
 		rough = mix(mix(rough, 0.75, primer), 0.3, bare);
 		metal = mix(metal, 1.0, bare);
 	}
+	// soft look: paint eased toward pastel (a little less saturated, a touch lighter), so even a loud colour sits calmly
+	albedo = mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, 0.8) * 0.96 + 0.03;
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine

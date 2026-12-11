@@ -4,12 +4,12 @@ extends Control
 ## progress bar and what is being built right now. Drawn over everything (its own CanvasLayer) and faded out when
 ## the race is ready.
 
-const MAG := Color("C80ADC")
-const MAG_HI := Color("e04bf0")
-const INK := Color("f4f2fa")
-const MUTED := Color("9d98b0")
-const BG := Color("120f1a")
-const SK := 0.2
+const MAG := Color("b866c9")   # soft orchid accent (calm look)
+const MAG_HI := Color("c985d8")
+const INK := Color("f5f1ea")
+const MUTED := Color("aaa3b4")
+const BG := Color("25232d")
+const SK := 0.0   # upright (calm look)
 
 var title := ""; var sub := ""; var what := ""
 var target := 0.0; var shown := 0.0
@@ -35,7 +35,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
 	font_b = FontVariation.new(); font_b.base_font = load("res://fonts/Saira.ttf"); font_b.variation_opentype = { tag: 700 }
-	font_i = FontVariation.new(); font_i.base_font = load("res://fonts/Saira-Italic.ttf"); font_i.variation_opentype = { tag: 800 }
+	font_i = FontVariation.new(); font_i.base_font = load("res://fonts/Saira.ttf"); font_i.variation_opentype = { tag: 720 }
 
 func progress(f: float, w: String) -> void:
 	target = maxf(target, f); what = w; shown = maxf(shown, target - 0.12)

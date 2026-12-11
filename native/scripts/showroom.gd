@@ -22,7 +22,7 @@ func _ready() -> void:
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
 	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("2a2733")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.5; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.adjustment_enabled = true; env.adjustment_saturation = 0.74; env.adjustment_contrast = 0.94; env.adjustment_brightness = 1.03; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
 	var key := DirectionalLight3D.new(); key.light_energy = 0.95; key.light_color = Color(1.0, 0.95, 0.88); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
 	_garage()
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
@@ -81,7 +81,7 @@ var place := 0
 func _garage() -> void:
 	var b := Geo.Builder.new()
 	var W := 11.0; var Dp := 8.5; var H := 6.5          # half width (x), half depth (z), wall height
-	var lower := Color.html("3b3f4a"); var upper := Color.html("8c929e"); var trim := Color.html("ffd21f"); var steel := Color.html("6b717c")
+	var lower := Color.html("3b3f4a"); var upper := Color.html("8c929e"); var trim := Color.html("e6c46e"); var steel := Color.html("6b717c")
 	# ---- floor: dark epoxy, yellow bay lines round the car, hazard stripes by the door
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(W * 2, Dp * 2); fl.mesh = pm
 	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("4a4e5a"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
@@ -111,14 +111,14 @@ func _garage() -> void:
 	b.add(Geo.box(5.5, 0.12, 1.0), Color.html("a8754a"), "t", east * Geo.M(-1.0, 1.0, 0.55))
 	for k in 2:
 		var cx := -3.0 + k * 2.6
-		b.add(Geo.box(1.4, 0.94, 0.85), Color.html("d23a2a"), "t", east * Geo.M(cx, 0.47, 0.5))
+		b.add(Geo.box(1.4, 0.94, 0.85), Color.html("c46a5e"), "t", east * Geo.M(cx, 0.47, 0.5))
 		for d in 4: b.add(Geo.box(1.3, 0.03, 0.03), Color.html("e8e8ee"), "t", east * Geo.M(cx, 0.2 + d * 0.22, 0.94))
 	b.add(Geo.box(5.0, 1.8, 0.06), Color.html("c9a978"), "t", east * Geo.M(-1.0, 2.3 + 0.95, 0.12))
 	for k in 9:
 		var tx := -3.2 + k * 0.55
-		b.add(Geo.box(0.07, 0.5 + (k % 3) * 0.15, 0.06), Color.html("454a55") if k % 2 else Color.html("d23a2a"), "t", east * Geo.M(tx, 3.2, 0.18))
-	b.add(Geo.box(1.6, 2.0, 0.7), Color.html("2a6cff"), "t", east * Geo.M(3.6, 1.0, 0.4))           # tall blue locker
-	b.add(Geo.box(0.04, 1.9, 0.02), Color.html("1a4ab0"), "t", east * Geo.M(3.6, 1.0, 0.76))
+		b.add(Geo.box(0.07, 0.5 + (k % 3) * 0.15, 0.06), Color.html("454a55") if k % 2 else Color.html("c46a5e"), "t", east * Geo.M(tx, 3.2, 0.18))
+	b.add(Geo.box(1.6, 2.0, 0.7), Color.html("6489c4"), "t", east * Geo.M(3.6, 1.0, 0.4))           # tall blue locker
+	b.add(Geo.box(0.04, 1.9, 0.02), Color.html("4a6596"), "t", east * Geo.M(3.6, 1.0, 0.76))
 	# ---- west wall: tyre stacks (lying flat, so they read as tyres) and oil drums
 	var west := Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-W + 0.15, 0, 0))
 	var tyre := Geo.lathe([Vector2(0.2, 0.03), Vector2(0.27, 0.0), Vector2(0.33, 0.02), Vector2(0.36, 0.08), Vector2(0.36, 0.18), Vector2(0.33, 0.24), Vector2(0.27, 0.26), Vector2(0.2, 0.23)], 16)
@@ -130,7 +130,7 @@ func _garage() -> void:
 		b.add(rim, Color.html("9aa0aa"), "t", west * Geo.M(sx, (n - 1) * 0.26, 0.5))
 	for k in 3:
 		var dx := 1.9 + k * 0.75
-		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("2a6cff") if k != 1 else Color.html("e8483c"), "t", west * Geo.M(dx, 0.45, 0.45))
+		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("6489c4") if k != 1 else Color.html("cf7466"), "t", west * Geo.M(dx, 0.45, 0.45))
 		b.add(Geo.cylinder(0.31, 0.31, 0.05, 14), Color.html("c8ccd4"), "t", west * Geo.M(dx, 0.62, 0.45))
 	# a covered car in the corner, waiting its turn
 	b.add(Geo.box(4.2, 1.0, 1.9), Color.html("6a6f7c"), "t", west * Geo.M(-0.2, 0.55, 3.2))
@@ -144,16 +144,16 @@ func _garage() -> void:
 		for r in 2:
 			b.add(Geo.box(0.5, 0.5, 0.04), Color(0.95, 0.95, 0.95) if (k + r) % 2 == 0 else Color(0.1, 0.1, 0.12), "t", south * Geo.M(-4.0 + k * 0.5, 2.85 + r * 0.5, 0.14))
 	# rolling tool cart and cones near the car
-	b.add(Geo.box(1.0, 0.8, 0.6), Color.html("d23a2a"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
+	b.add(Geo.box(1.0, 0.8, 0.6), Color.html("c46a5e"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
 	for k in 4: b.add(Geo.cylinder(0.06, 0.06, 0.1, 6), Color.html("1c1c22"), "t", Geo.M(4.8 + (k % 2 - 0.5) * 0.8, 0.06, -2.6 + (k / 2 - 0.5) * 0.45))
 	for k in 2:
-		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("ff6a1a"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
+		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("e39a6a"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
 		b.add(Geo.box(0.46, 0.04, 0.46), Color.html("1c1c22"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
 	var room := MeshInstance3D.new(); room.mesh = b.build(); var rm := StandardMaterial3D.new(); rm.vertex_color_use_as_albedo = true; rm.roughness = 0.85
 	Race.toon(rm); room.material_override = rm; add_child(room)
 	# ---- the neon sign over the roller door, and strip lights along the top of the side walls
 	var nm := StandardMaterial3D.new(); nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; nm.albedo_texture = load("res://tex/grass_logos.png")
-	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.7, 0.4, 1.9); nm.uv1_scale = Vector3(1, 0.25, 1)
+	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.2, 0.78, 1.3); nm.uv1_scale = Vector3(1, 0.25, 1)
 	var sign_q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(6.0, 1.5); sign_q.mesh = qm; sign_q.material_override = nm
 	sign_q.position = Vector3(0, 6.0, -Dp + 0.3); add_child(sign_q)
 	var lb := Geo.Builder.new()
@@ -167,12 +167,12 @@ func _garage() -> void:
 	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("2c2f38"); tm.roughness = 0.25; tm.metallic_specular = 0.6; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
 	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 3.08; tq.outer_radius = 3.2; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.08; tl.position.y = 0.05
 	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
-	var fill := OmniLight3D.new(); fill.light_color = Color.html("c070ff"); fill.light_energy = 0.7; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
+	var fill := OmniLight3D.new(); fill.light_color = Color.html("b9a0e0"); fill.light_energy = 0.7; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
 	var warm := OmniLight3D.new(); warm.light_color = Color.html("ffd9a0"); warm.light_energy = 0.5; warm.omni_range = 12.0; warm.position = Vector3(5, 3.5, 4); add_child(warm)
 	# ---- the podium (hidden until a top-three finish)
 	podium_n = Node3D.new(); podium_n.visible = false; add_child(podium_n)
 	var pd := MeshInstance3D.new(); var pc := CylinderMesh.new(); pc.top_radius = 2.9; pc.bottom_radius = 3.0; pc.height = 0.5; pc.radial_segments = 40; pd.mesh = pc
-	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("ffd21f"); pmat.roughness = 0.4; Race.toon(pmat); pd.material_override = pmat; pd.position.y = 0.25
+	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("f0cf72"); pmat.roughness = 0.4; Race.toon(pmat); pd.material_override = pmat; pd.position.y = 0.25
 	pd.name = "Step"; podium_n.add_child(pd)
 	confetti = CPUParticles3D.new(); confetti.amount = 160 if Q.low else 320; confetti.lifetime = 4.0; confetti.emitting = false
 	confetti.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; confetti.emission_box_extents = Vector3(5, 0.2, 5); confetti.position = Vector3(0, 6, 0)
@@ -182,7 +182,7 @@ func _garage() -> void:
 	var cmat := StandardMaterial3D.new(); cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; cmat.vertex_color_use_as_albedo = true; cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	confetti.material_override = cmat
 	var g := Gradient.new(); g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-	g.colors = PackedColorArray([Color(1, 0.25, 0.4), Color(1, 0.85, 0.15), Color(0.2, 0.6, 1), Color(0.3, 0.95, 0.5), Color(0.8, 0.35, 1), Color(1, 1, 1)])
+	g.colors = PackedColorArray([Color(0.93, 0.55, 0.6), Color(0.95, 0.83, 0.5), Color(0.52, 0.7, 0.9), Color(0.55, 0.85, 0.66), Color(0.76, 0.56, 0.88), Color(1, 1, 1)])
 	confetti.color_initial_ramp = g
 	add_child(confetti)
 

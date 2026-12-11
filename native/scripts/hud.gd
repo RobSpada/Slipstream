@@ -9,7 +9,7 @@ signal retire_pressed
 signal quit_pressed
 signal restart_pressed
 
-const MAG := Color("C80ADC")
+const MAG := Color("b866c9")   # soft orchid: the game's accent, eased off for the calm look
 const INK := Color("15171b")
 var race
 var font_b: FontVariation; var font_i: FontVariation
@@ -32,8 +32,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var base: Font = load("res://fonts/Saira.ttf")
 	font_b = FontVariation.new(); font_b.base_font = base; font_b.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 700 }
-	var it: Font = load("res://fonts/Saira-Italic.ttf")
-	font_i = FontVariation.new(); font_i.base_font = it; font_i.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 800 }
+	# display font: upright and a touch lighter than the old heavy italic, for a calmer look
+	font_i = FontVariation.new(); font_i.base_font = base; font_i.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 720 }
 
 func begin(r) -> void:
 	race = r; toasts.clear(); banner_txt = ""; lights_vis = true; paused_ui = false
@@ -271,7 +271,7 @@ func _flush_text() -> void:
 	_tq.clear()
 
 func _dmg_col(v: float) -> Color:
-	return Color("2ecc71") if v < 0.2 else (Color("f1c40f") if v < 0.5 else (Color("e67e22") if v < 0.8 else Color("e74c3c")))
+	return Color("8fd1a6") if v < 0.2 else (Color("ecd27e") if v < 0.5 else (Color("e8a777") if v < 0.8 else Color("df8088")))
 
 func _draw() -> void:
 	var _pt := Q.t()
@@ -283,19 +283,17 @@ func _draw() -> void:
 	Q.add("hud", _pt)
 	last_us = Q.t() - _pt
 
-const GLASS := Color(0.06, 0.055, 0.09, 0.72)
-const GLASS_HI := Color(0.06, 0.055, 0.09, 0.86)
+const GLASS := Color(0.17, 0.16, 0.21, 0.62)
+const GLASS_HI := Color(0.17, 0.16, 0.21, 0.78)
 const MUTE := Color(1, 1, 1, 0.6)
-const YEL := Color("ffd21f")
-const GOOD := Color("3ddc84")
-const BAD := Color("ff5a6a")
+const YEL := Color("f0cf72")
+const GOOD := Color("86d3a2")
+const BAD := Color("e8878d")
 
-## a slanted plate (parallelogram), drawn from the solid middle of the disc texture so it batches with the rest
+## a HUD plate: rounded corners, batched with the rest (drawn from the disc texture)
 func _slant(r: Rect2, col: Color, k := 0.22) -> void:
-	var sl := r.size.y * k
-	var uv := (_SOLID.get_center()) / 64.0
-	draw_primitive(PackedVector2Array([r.position + Vector2(sl, 0), Vector2(r.end.x, r.position.y), r.end - Vector2(sl, 0), Vector2(r.position.x, r.end.y)]),
-		PackedColorArray([col, col, col, col]), PackedVector2Array([uv, uv, uv, uv]), _disc_tex())
+	# soft look: a rounded plate (k, the old slant, is kept so callers don't change)
+	_panel(r, col, minf(r.size.y * 0.34, r.size.x * 0.2))
 
 ## text with a soft dark drop under it, for numbers that sit straight on the 3D scene
 func _text_sh(p: Vector2, s: String, sz: int, col: Color, f: Font, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
@@ -318,7 +316,7 @@ func _draw_hud() -> void:
 	var psz := int(26 * u)
 	var pw: float = font_i.get_string_size(pos_s, HORIZONTAL_ALIGNMENT_LEFT, -1, psz).x
 	var pc := Rect2(x0, y0, pw + 44 * u, 40 * u)
-	var pcol := Color("C80ADC")
+	var pcol := MAG
 	if pos_t < 1.2 and pos_dir != 0: pcol = pcol.lerp(GOOD if pos_dir > 0 else BAD, 0.6 * (1.0 - pos_t / 1.2))
 	_slant(pc.grow(2 * u * (pk - 1.0) * 6), pcol)
 	_text(pc.position + Vector2(12 * u, 30 * u), pos_s, psz, Color.WHITE, font_i)
@@ -364,7 +362,7 @@ func _draw_hud() -> void:
 	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	# --- top-right: minimap + pause / zoom ---
 	var mr := Rect2(s.x - 150 * u, 10 * u, 96 * u, 70 * u)
-	_panel(mr, Color(0.06, 0.055, 0.09, 0.55), 10 * u)
+	_panel(mr, Color(0.17, 0.16, 0.21, 0.55), 10 * u)
 	if map_pts.size() > 1:
 		var sc: float = minf((mr.size.x - 16 * u) / map_rect.size.x, (mr.size.y - 16 * u) / map_rect.size.y)
 		var off := mr.position + (mr.size - map_rect.size * sc) / 2
@@ -378,7 +376,7 @@ func _draw_hud() -> void:
 			if c.is_player: continue
 			_dot(off + (Vector2(c.x, c.y) - map_rect.position) * sc, 2.4 * u, Color(c.color))
 		var pp: Vector2 = off + (Vector2(P.x, P.y) - map_rect.position) * sc
-		_dot(pp, 4.4 * u, Color.WHITE); _dot(pp, 3.2 * u, Color("C80ADC"))
+		_dot(pp, 4.4 * u, Color.WHITE); _dot(pp, 3.2 * u, MAG)
 	for k in 2:
 		var bc := Vector2(s.x - 26 * u, (28 + k * 44) * u)
 		_slant(Rect2(bc - Vector2(18, 16) * u, Vector2(36, 32) * u), GLASS_HI)
@@ -399,7 +397,7 @@ func _draw_hud() -> void:
 	var frac := clampf(info.spd / 200.0, 0.0, 1.0); var on := int(round(frac * segs))
 	for k in segs:
 		var c := Color(1, 1, 1, 0.16)
-		if k < on: c = Color(1, 1, 1, 0.9).lerp(Color("C80ADC"), float(k) / segs) if k < segs - 3 else Color(1, 0.35, 0.5)
+		if k < on: c = Color(1, 1, 1, 0.9).lerp(MAG, float(k) / segs) if k < segs - 3 else Color("e8878d")
 		_slant(Rect2(bx + k * segw, by, segw - 1.5 * u, 5 * u), c, 0.5)
 	# --- slipstream tag above the speed, with the tow strength as a bar ---
 	var tow_v: float = info.get("tow", 0.0)
@@ -408,7 +406,7 @@ func _draw_hud() -> void:
 		var tt := "SLIPSTREAM"; var tsz := int(12 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
 		var tr := Rect2(s.x / 2 - (tws + 28 * u) / 2, sy - ssz - 16 * u, tws + 28 * u, 21 * u)
-		_slant(tr, Color(0.1, 0.55, 1.0, 0.75 * ta))
+		_slant(tr, Color(0.45, 0.66, 0.86, 0.75 * ta))
 		_fill(Rect2(tr.position.x + 10 * u, tr.end.y - 4 * u, (tr.size.x - 20 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
 		_text(tr.position + Vector2(14 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
 	# --- steering wheel ---
@@ -420,22 +418,22 @@ func _draw_hud() -> void:
 	var SR := STICK_R * u
 	if st_t != null:
 		var base := Vector2(st_t.x0, st_t.y0)   # touches are already in the safe-area space the HUD draws in
-		draw_circle(base, SR, Color(0.06, 0.055, 0.09, 0.4))
+		draw_circle(base, SR, Color(0.17, 0.16, 0.21, 0.4))
 		draw_arc(base, SR, 0, TAU, 48, Color(1, 1, 1, 0.7), 3 * u, true)
 		draw_line(base - Vector2(SR, 0), base + Vector2(SR, 0), Color(1, 1, 1, 0.25), 2 * u, true)
 		var kx: float = clampf(st_t.x - st_t.x0, -SR, SR)
-		_dot(base + Vector2(kx, 0), 24 * u, Color("C80ADC"))
+		_dot(base + Vector2(kx, 0), 24 * u, MAG)
 		_dot(base + Vector2(kx, 0), 9 * u, Color(1, 1, 1, 0.85))
 	else:
 		draw_arc(wc, SR, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.5 * u, true)
-		_dot(wc, 22 * u, Color(0.78, 0.04, 0.86, 0.35))
+		_dot(wc, 22 * u, Color(MAG, 0.35))
 		_text(wc + Vector2(-SR, -SR - 10 * u), "STEER", int(11 * u), Color(1, 1, 1, 0.45), font_i, HORIZONTAL_ALIGNMENT_CENTER, SR * 2)
 	# --- pedals: slanted, gas lights up ---
 	var gr := Rect2(14 * u if swp else s.x - 86 * u, s.y - 114 * u, 72 * u, 98 * u)
 	var bkr := Rect2(96 * u if swp else s.x - 164 * u, s.y - 84 * u, 70 * u, 68 * u)
-	_slant(bkr, Color(0.92, 0.25, 0.3, 0.9) if brk else GLASS, 0.18)
+	_slant(bkr, Color(BAD, 0.92) if brk else GLASS, 0.18)
 	_text(bkr.position + Vector2(0, bkr.size.y / 2 + 5 * u), "BRAKE", int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bkr.size.x)
-	_slant(gr, Color("C80ADC") if gas else Color(0.78, 0.04, 0.86, 0.6), 0.14)
+	_slant(gr, MAG if gas else Color(MAG, 0.62), 0.14)
 	var chev := gr.position + Vector2(gr.size.x / 2, gr.size.y / 2 - 8 * u)
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
@@ -446,7 +444,7 @@ func _draw_hud() -> void:
 		_slant(lr, GLASS_HI)
 		for k in 3:
 			var on2 := lights_go or k < lights_n
-			_dot(lr.position + Vector2((28 + k * 26) * u, 15 * u), 8.5 * u, (GOOD if lights_go else Color("ff4d55")) if on2 else Color(1, 1, 1, 0.15))
+			_dot(lr.position + Vector2((28 + k * 26) * u, 15 * u), 8.5 * u, (GOOD if lights_go else BAD) if on2 else Color(1, 1, 1, 0.15))
 		ty = 48 * u
 		var cd := "GO!" if lights_go else str(4 - lights_n) if lights_n >= 1 else ""
 		if cd != "":
@@ -461,8 +459,8 @@ func _draw_hud() -> void:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
 		var tsz2 := int(15 * u); var tw2: float = font_b.get_string_size(tip[0], HORIZONTAL_ALIGNMENT_LEFT, -1, tsz2).x + 48 * u
 		var tr2 := Rect2(s.x / 2 - tw2 / 2, s.y * 0.2, tw2, 38 * u)
-		_slant(tr2, Color(0.06, 0.055, 0.09, 0.92), 0.25)
-		_slant(Rect2(tr2.position.x + 6 * u, tr2.position.y, 10 * u, tr2.size.y), Color("C80ADC"), 0.25)
+		_slant(tr2, Color(0.17, 0.16, 0.21, 0.92), 0.25)
+		_slant(Rect2(tr2.position.x + 6 * u, tr2.position.y, 10 * u, tr2.size.y), MAG, 0.25)
 		_text(Vector2(tr2.position.x + 8 * u, tr2.position.y + 25 * u), tip[0], tsz2, Color.WHITE, font_b, HORIZONTAL_ALIGNMENT_CENTER, tw2 - 8 * u)
 		var tgt := Rect2()
 		match tip[1]:
@@ -471,13 +469,13 @@ func _draw_hud() -> void:
 			"wheel": tgt = Rect2(wc - Vector2(R, R), Vector2(R, R) * 2)
 		if tgt.size.x > 0:
 			var g := tgt.grow((6 + 6 * pulse) * u)
-			draw_arc(g.get_center(), maxf(g.size.x, g.size.y) * 0.62, 0, TAU, 48, Color(1, 0.82, 0.12, 0.5 + 0.5 * pulse), 3.5 * u, true)
+			draw_arc(g.get_center(), maxf(g.size.x, g.size.y) * 0.62, 0, TAU, 48, Color(YEL, 0.5 + 0.5 * pulse), 3.5 * u, true)
 	# --- notifications: slanted pills, top centre, newest on top, max 2 ---
 	var shown := 0
 	for t in toasts:
 		if shown >= 2: break
 		shown += 1
-		var acc: Color = [Color(1, 1, 1, 0.9), YEL, Color("ff8a3d"), BAD][clampi(t.lvl, 0, 3)]
+		var acc: Color = [Color(1, 1, 1, 0.9), YEL, Color("e8a777"), BAD][clampi(t.lvl, 0, 3)]
 		var tw: float = font_b.get_string_size(t.msg, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * u)).x + 40 * u
 		var a: float = clampf(t.t / 0.4, 0, 1)
 		var tr := Rect2(s.x / 2 - tw / 2, ty, tw, 24 * u)
@@ -492,13 +490,13 @@ func _draw_hud() -> void:
 		var lx := s.x / 2 - lw / 2 + (1.0 - e) * -60 * u + out * 60 * u
 		var lr2 := Rect2(lx, s.y * 0.3, lw, 50 * u)
 		var fin := lap_txt == "FINAL LAP"
-		_slant(lr2, Color(YEL if fin else Color("C80ADC"), (1.0 - out) * 0.95), 0.3)
+		_slant(lr2, Color(YEL if fin else MAG, (1.0 - out) * 0.95), 0.3)
 		_text(Vector2(lr2.position.x, lr2.position.y + 36 * u), lap_txt, int(30 * u), Color(Color("16141d") if fin else Color.WHITE, 1.0 - out), font_i, HORIZONTAL_ALIGNMENT_CENTER, lw)
 	if banner_txt != "":
 		var bw2: float = font_i.get_string_size(banner_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(26 * u)).x + 70 * u
 		var brr := Rect2(s.x / 2 - bw2 / 2, s.y * 0.34, bw2, 52 * u)
 		_slant(brr, GLASS_HI, 0.3)
-		_slant(Rect2(brr.position.x + 10 * u, brr.end.y - 6 * u, brr.size.x - 20 * u, 4 * u), Color("C80ADC"), 1.0)
+		_slant(Rect2(brr.position.x + 10 * u, brr.end.y - 6 * u, brr.size.x - 20 * u, 4 * u), MAG, 1.0)
 		_text(Vector2(brr.position.x, brr.position.y + 35 * u), banner_txt.to_upper(), int(26 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bw2)
 	if paused_ui:
 		_flush_text(); _draw_menu()
@@ -510,11 +508,11 @@ func pause_menu(on: bool) -> void:
 
 func _draw_menu() -> void:
 	var s := _sz(); var u := s.y / 390.0
-	_fill(Rect2(Vector2.ZERO, s), Color(0.03, 0.025, 0.05, 0.7))
+	_fill(Rect2(Vector2.ZERO, s), Color(0.1, 0.09, 0.13, 0.6))
 	var nb := 2 if race.cfg.mode == "career" else 3
 	var card := Rect2(s.x / 2 - 140 * u, s.y / 2 - (104 + (nb - 2) * 29) * u, 280 * u, (208 + (nb - 2) * 58) * u)
-	_panel(card, Color(0.075, 0.066, 0.105, 0.97), 14 * u)
-	_slant(Rect2(card.position.x + 24 * u, card.position.y + 46 * u, 80 * u, 5 * u), Color("C80ADC"), 0.6)
+	_panel(card, Color(0.17, 0.16, 0.21, 0.96), 14 * u)
+	_slant(Rect2(card.position.x + 24 * u, card.position.y + 46 * u, 80 * u, 5 * u), MAG, 0.6)
 	_slant(Rect2(card.position.x + 108 * u, card.position.y + 46 * u, 22 * u, 5 * u), YEL, 0.6)
 	_text(card.position + Vector2(24 * u, 38 * u), "PAUSED", int(26 * u), Color.WHITE, font_i)
 	var career: bool = race.cfg.mode == "career"
@@ -523,7 +521,7 @@ func _draw_menu() -> void:
 	for k in menu_btns.size():
 		var br := Rect2(card.position.x + 24 * u, card.position.y + (80 + k * 58) * u, card.size.x - 48 * u, 48 * u)
 		menu_btns[k].append(br)
-		_slant(br, Color("C80ADC") if k == 0 else Color(0.14, 0.125, 0.18), 0.2)
+		_slant(br, MAG if k == 0 else Color(0.26, 0.245, 0.31), 0.2)
 		_text(br.position + Vector2(0, 32 * u), menu_btns[k][0], int(18 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
 
 func _menu_input(ev: InputEvent) -> void:
@@ -557,7 +555,7 @@ func _draw_you(u: float) -> void:
 			var w := Vector3(P.ix + cos(th) * rr, 0.06, P.iy + sin(th) * rr)
 			if cam.is_position_behind(w): return
 			pts.append(cam.unproject_position(w) - g)
-		draw_polyline(pts, Color(0.95, 0.3, 1.0, ra), 3.0 * u, true)
+		draw_polyline(pts, Color(MAG.lightened(0.25), ra), 3.0 * u, true)
 	# tag above the roof, bobbing
 	var top := Vector3(P.ix, 1.8, P.iy)
 	if cam.is_position_behind(top): return
@@ -565,7 +563,7 @@ func _draw_you(u: float) -> void:
 	var txt := "YOU"; var fs := int(17 * u)
 	var tw: float = font_i.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var r := Rect2(sp.x - tw / 2.0 - 14 * u, sp.y - 40 * u, tw + 28 * u, 26 * u)
-	var mag := Color("C80ADC"); mag.a = a
+	var mag := MAG; mag.a = a
 	_slant(r, mag)
 	var tip := Vector2(sp.x, sp.y)
 	draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-9 * u, -14 * u), tip + Vector2(9 * u, -14 * u)]), mag)
