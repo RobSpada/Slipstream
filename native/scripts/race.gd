@@ -1537,13 +1537,14 @@ func _trail() -> void:
 	var a := smoothstep(0.08, 0.4, player.tow)
 	trail.visible = a > 0.01 and src != null
 	if not trail.visible: return
+	# the wake streams straight back from the car in front, along its own direction - a subtle trail of disturbed
+	# air of a fixed length that you drive into, not a band snapped onto your car
 	var o: Car = src
-	var f0 := Vector2(cos(o.hd), sin(o.hd)); var f1 := Vector2(cos(player.hd), sin(player.hd))
-	var p0 := Vector2(o.x, o.y) - f0 * o.L2            # leader's tail
-	var p1 := Vector2(player.x, player.y) + f1 * player.L2   # player's nose
-	var d := p0 - p1; var ln := d.length()
-	if ln < 0.5: trail.visible = false; return
-	var mid := (p0 + p1) * 0.5; var ang := atan2(d.y, d.x)
+	var f0 := Vector2(cos(o.hd), sin(o.hd))
+	var ln := 18.0
+	var p0 := Vector2(o.x, o.y) - f0 * (o.L2 + 0.3)     # just behind the leader's tail
+	var mid := p0 - f0 * (ln * 0.5); var ang := atan2(f0.y, f0.x)   # local +x (UV.x = 1) toward the leader
+	a *= 0.8
 	trail.transform = Transform3D(Basis(Vector3.UP, -ang) * Basis(Vector3.RIGHT, -PI / 2), Vector3(mid.x, 0.45, mid.y)).scaled_local(Vector3(ln, WAKE_W[wake_style], 1))
 	var mat: ShaderMaterial = trail.material_override
 	mat.set_shader_parameter("strength", a); mat.set_shader_parameter("len", ln)

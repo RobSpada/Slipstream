@@ -29,6 +29,8 @@ static func get_model(spec: Dictionary) -> Dictionary:
 	_cache[spec.id] = m
 	return m
 
+const SHR := 0.19
+
 static func _build(sp: Dictionary) -> Dictionary:
 	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var a: float = sp.wb * 0.53; var b: float = sp.wb * 0.47; var r := 0.34; var tW := W2 + 0.012
 	var out := { "parts": {}, "home": {}, "lamps": {}, "wheel": null, "brake": null, "decal": null, "banner": null, "L2": L2, "W2": W2, "a": a, "b": b, "r": r }
@@ -52,19 +54,28 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var flare := func(x: float) -> float:
 		var f := 0.0
 		for ac: float in axles:
-			var d: float = absf(x - ac); var z := rA + 0.14
-			f = maxf(f, 1.0 if d < z - 0.07 else ((z - d) / 0.07 if d < z else 0.0))
+			var d: float = absf(x - ac); var z := rA + 0.2
+			var t := 1.0 if d < z - 0.16 else ((z - d) / 0.16 if d < z else 0.0)
+			f = maxf(f, t * t * (3.0 - 2.0 * t))
 		return f * FL
 	var wOf := func(x: float) -> float:
-		var e := 0.0; var k := 0.075
-		if x > L2 - 0.28: e = (x - (L2 - 0.28)) / 0.28
-		elif x < -L2 + 0.4: e = (-L2 + 0.4 - x) / 0.4; k = 0.11   # the tail tucks in a little more than the nose
+		# soft look: the corners roll round in plan (nose and tail tuck in over a longer, gentler curve)
+		var e := 0.0; var k := 0.13
+		if x > L2 - 0.42: e = (x - (L2 - 0.42)) / 0.42
+		elif x < -L2 + 0.5: e = (-L2 + 0.5 - x) / 0.5; k = 0.16   # the tail tucks in a little more than the nose
 		return W2 - k * e * e
 	var yb := func(x: float) -> float: return maxf(0.3 if absf(x) > L2 - 0.22 else 0.27, archY.call(x))
 	var lean := func(x: float, y: float) -> float:
 		if x > L2 - 0.12: return x + (y - 0.5) * 0.12 * (x - (L2 - 0.12)) / 0.12
 		# the tail panel stands upright (no lean)
 		return x
+	# soft look: the radius of the big rounded shoulder (flank -> top), and the height of the body's top at a
+	# distance d in from the side, for panels that lie on it (bonnet)
+	var shoulderY := func(x: float, d: float) -> float:
+		var yS2: float = ys.call(x); var yT2: float = yt.call(x)
+		if d >= SHR: return yT2
+		var t := acos(clampf(1.0 - maxf(d, 0.0) / SHR, -1.0, 1.0)) / (PI / 2.0)
+		return yS2 + (yT2 - yS2) * sin(t * PI / 2.0)
 	var bay0 := xws + 0.08; var bay1 := L2 - 0.17; var yBay := 0.42
 	var B := Geo.Builder.new()
 	var paint := WHITE
@@ -77,8 +88,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var cr: float = crown.call(x); var arch: bool = inArch.call(x); var bay := x > bay0 and x < bay1
 		var yIn: float = yB if arch else 0.24; var lo := yB + 0.02; var hi := yS - 0.012
 		var ind := 0.006 if lo < 0.46 else 0.0
-		var half := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.012, yB], [wL, lo], [wL, clampf(0.47, lo, hi)], [wL - ind, clampf(0.5, lo, hi)], [wL, clampf(0.53, lo, hi)], [wL, hi],
-			[w + 0.003, yS], [w - 0.006, yS + 0.006], [w - 0.022, yT - 0.04], [w - 0.06, yT - 0.006], [w - 0.1, yBay + 0.03] if bay else [w * 0.55, yT + cr * 0.8]]
+		# soft look: the sill rolls under and the shoulder is one big round curve from the flank up onto the top
+		var sh := []
+		for t: float in [0.3, 0.58, 0.82]:
+			sh.append([w + 0.002 - SHR * (1.0 - cos(t * PI / 2.0)), yS + (yT - yS) * sin(t * PI / 2.0)])
+		var half := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.035, yB], [wL - 0.009, yB + 0.012], [wL, lo], [wL + 0.008, clampf(0.47, lo, hi)], [wL + 0.008 - ind, clampf(0.5, lo, hi)], [wL + 0.008, clampf(0.53, lo, hi)], [wL + 0.004, hi],
+			[w + 0.002, yS], sh[0], sh[1], sh[2], [w - SHR, yT], [w - SHR - 0.012, yBay + 0.03] if bay else [w * 0.55, yT + cr * 0.8]]
 		var ring := [Vector3(x, 0.24, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, yBay if bay else yT + cr, 0))
@@ -98,10 +113,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 	x = xrw - 0.02
 	while x <= xws + 0.03:
 		var w: float = wOf.call(x); var g0: float = yt.call(x) - 0.02; var gT: float = maxf(yTopG.call(x), g0 + 0.01); var w0 := w - 0.07; var wT := w - 0.16
-		var half := [[w0, g0], [wT, gT - 0.04], [wT - 0.05, gT - 0.005], [wT * 0.62, gT + 0.022], [wT * 0.3, gT + 0.032]]
+		var half := [[w0, g0], [wT, gT - 0.06], [wT - 0.025, gT - 0.022], [wT - 0.075, gT + 0.002], [wT * 0.62, gT + 0.03], [wT * 0.3, gT + 0.042]]
 		var ring := [Vector3(x, g0, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
-		ring.append(Vector3(x, gT + 0.036, 0))
+		ring.append(Vector3(x, gT + 0.05, 0))
 		for k in range(half.size() - 1, -1, -1): ring.append(Vector3(x, half[k][1], -half[k][0]))
 		gRings.append(ring)
 		x += 0.08
@@ -287,7 +302,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	B.add(Geo.cylinder(0.035, 0.035, 0.02, 14), TRIM, "t", Geo.M(-b + 0.02, 0.82, W2 + 0.002, PI / 2))
 	for s: float in [-0.3, 0.22]: B.box(0.018, 0.012, W2 * 0.8, xws - 0.02, yt.call(xws) + 0.045, s * W2, TRIM, "t", 0, 0.25, 0)
 	B.add(Geo.cylinder(0.005, 0.005, 0.6, 4), TRIM, "t", Geo.M(-L2 + 0.4, yt.call(-L2 + 0.4) + 0.3, -W2 * 0.7, 0, 0, 0.3))
-	out.body = B.build()
+	out.body = B.build(Vector3.ZERO, 70.0)   # soft look: smooth shading over the rounded edges
 	out.outline = Geo.outline_mesh(out.body, true)
 
 	# ---- decals: door roundels + roof number (one mesh, UVs), windscreen banner
@@ -312,7 +327,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			for q: Vector2 in cs:
 				# u runs across the car (z), v along it (x): the digit reads left-to-right from the car's side
 				var zz := (q.x - 0.5) * rs; var xx := rcx - (q.y - 0.5) * rs
-				var yy := yRoof + 0.036 - 0.035 * pow(zz / rw, 2) + 0.012
+				var yy := yRoof + 0.05 - 0.05 * pow(zz / rw, 2) + 0.014
 				dP.append(Vector3(xx, yy, zz)); dU.append(Vector2(q.x, q.y))
 	out.decal = _uv_mesh(PackedVector3Array(dP), PackedVector2Array(dU))
 	var bU := []
@@ -322,8 +337,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- detachable parts (pivot at their mounting point)
 	var part := func(key: String, pivot: Vector3, fill: Callable) -> void:
 		var gb := Geo.Builder.new(); fill.call(gb)
-		out.parts[key] = gb.build(pivot); out.home[key] = pivot
-	var Wc := W2 + 0.004; var Rc := 0.26; var zc := Wc - Rc; var xF := L2 - 0.006
+		out.parts[key] = gb.build(pivot, 70.0); out.home[key] = pivot
+	var Wc := W2 + 0.004; var Rc := 0.36; var zc := Wc - Rc; var xF := L2 - 0.006
 	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
 		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
@@ -353,7 +368,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		return Geo.loft(rr)
 	var bumper := func(front: bool, gb) -> void:
 		var lo := 0.15 if front else 0.19
-		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo], [-0.01, lo], [0.004, lo + 0.035], [0.01, lo + 0.09], [0.012, 0.3], [0.011, 0.38], [0.006, 0.43], [-0.004, yKit], [-0.13, yKit]]), paint, "p")
+		gb.add(sweep.call(bumperPath.call(front), [[-0.13, lo], [-0.03, lo], [-0.005, lo + 0.02], [0.008, lo + 0.06], [0.012, lo + 0.11], [0.012, 0.3], [0.011, 0.37], [0.004, 0.415], [-0.012, yKit - 0.004], [-0.04, yKit], [-0.13, yKit]]), paint, "p")
 	var fz := func(z: float) -> float: return faceX.call(z) + 0.02
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
@@ -381,7 +396,9 @@ static func _build(sp: Dictionary) -> Dictionary:
 	while x <= L2 - 0.07:
 		var w: float = wOf.call(x) - 0.075; var y: float = yt.call(x); var cr: float = crown.call(x)
 		if cr == 0: cr = 0.022
-		var half := [[w, y - 0.004], [w + 0.004, y + 0.012], [w * 0.55, y + cr * 0.8 + 0.014]]
+		var wo: float = wOf.call(x)
+		var e0: float = shoulderY.call(x, wo - w); var e1: float = shoulderY.call(x, wo - (w - 0.05)); var e2: float = shoulderY.call(x, wo - (w - 0.11))
+		var half := [[w, e0 - 0.004], [w + 0.004, e0 + 0.012], [w - 0.05, e1 + 0.014], [w - 0.11, e2 + 0.015], [w * 0.55, y + cr * 0.8 + 0.014]]
 		var ring := [Vector3(x, y + 0.006, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, y + cr + 0.016, 0))
@@ -544,7 +561,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,
 	# mirrored by scaling for the left
 	var prof := []
-	for p in [[0.67, -0.125], [0.9, -0.135], [0.985, -0.11], [1.0, -0.07], [1.0, 0.07], [0.985, 0.11], [0.9, 0.135], [0.67, 0.125]]: prof.append(Vector2(r * p[0], p[1]))
+	for p in [[0.67, -0.12], [0.86, -0.135], [0.95, -0.125], [0.993, -0.09], [1.0, -0.04], [1.0, 0.04], [0.993, 0.09], [0.95, 0.125], [0.86, 0.135], [0.67, 0.12]]: prof.append(Vector2(r * p[0], p[1]))
 	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
 	var lo := Q.low
 	var wb := Geo.Builder.new(); var s1 := 1.0

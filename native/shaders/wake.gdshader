@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-// Slipstream wake, drawn from the follower's nose (UV.x = 0) to the leader's tail (UV.x = 1).
+// Slipstream wake behind the leading car: UV.x = 0 far end .. 1 at the leader's tail, along its heading.
 // style: 1 chevrons, 2 air ribbons, 3 heat shimmer, 4 particle stream, 5 vacuum cone, 6 neon lanes,
 //        7 comic whoosh, 8 tether beam, 9 breeze (soft cloud puffs)
 uniform int style = 1;
@@ -21,7 +21,8 @@ void fragment() {
 	float x = UV.x * len;                         // metres from the follower's nose
 	float yc = (UV.y - 0.5) * width;              // metres from the centre line
 	float y = abs(UV.y - 0.5) * 2.0;              // 0 centre .. 1 edge
-	float ends = smoothstep(0.0, 2.0, x) * smoothstep(0.0, 3.0, len - x);
+	// fades out softly toward the far end, gently in right at the tail
+	float ends = pow(clamp(x / len, 0.0, 1.0), 1.5) * smoothstep(0.0, 1.0, len - x);
 	float flow = TIME * 9.0;                      // air moving back toward the follower (m/s, visual)
 	vec3 c = col; float a = 0.0;
 
@@ -90,10 +91,12 @@ void fragment() {
 		vec2 q = vec2((x + TIME * 6.5) / 3.2, yc / 1.1);
 		float n = vnoise(q) * 0.7 + vnoise(q * 2.0 + 3.7) * 0.3;
 		float puff = smoothstep(0.36, 0.68, n);
-		float edge = 1.0 - smoothstep(0.3, 1.0, y);
-		float core = 1.0 - smoothstep(0.0, 0.7, y);
-		c = mix(vec3(0.8, 0.9, 1.0), vec3(1.0), puff);
-		a = edge * (0.16 + 0.62 * puff) + core * 0.08;
+		// narrow at the leader's tail, spreading a little as it trails off
+		float spread = mix(1.0, 0.55, UV.x);
+		float yy = clamp(y / spread, 0.0, 1.0);
+		float edge = 1.0 - smoothstep(0.35, 1.0, yy);
+		c = mix(vec3(0.82, 0.9, 1.0), vec3(1.0), puff);
+		a = edge * (0.1 + 0.4 * puff);
 	} else {                   // tether beam: a thin glowing line with pulses travelling down it
 		float core = band(yc, 0.07, 0.05);
 		float glow = band(yc, 0.0, 0.6);
