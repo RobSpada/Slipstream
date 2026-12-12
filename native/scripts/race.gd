@@ -1608,7 +1608,7 @@ func _prewarm() -> void:
 		_warm_nodes.clear()
 
 func _draw(dt: float) -> void:
-	_start_lights(); _streaks(dt); _trail()
+	_start_lights(); _trail()   # (no puffs or streaks around the car: only the wake between the two cars)
 	if trial: _ghost_show()
 	if _warm > 0: _prewarm()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
