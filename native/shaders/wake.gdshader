@@ -89,37 +89,31 @@ void fragment() {
 				else if (inkl * seg > 0.5) { c = vec3(0.12, 0.1, 0.22); a = max(a, 0.9 * seg); }
 			}
 		}
-	} else if (style == 9) {   // airflow: the air the leader punches through, in the leader's frame
-		// xb: metres back from the front edge (just ahead of the leader's nose); yc: metres to the side
+	} else if (style == 9) {   // airflow: the air the leader pushed aside, laid along the path it drove
+		// xb: metres back from just ahead of the leader's nose; yc: metres to the side
 		float xb = (1.0 - UV.x) * len;
 		float nose = lead_x, tail = lead_x + lead_len;
-		// how far the flow is pushed out round the leader: rises at its nose, holds along its flanks, then closes
-		// into the wake behind it
-		float e1 = smoothstep(nose - 1.2, nose + 0.5, xb) * (1.0 - smoothstep(tail - 0.3, tail + 4.5, xb));
-		float wake = smoothstep(tail, tail + 7.0, xb);
-		// and round the follower - only gently: it's in the leader's wake (that's the benefit)
+		float e1 = smoothstep(nose - 1.0, nose + 0.6, xb) * (1.0 - smoothstep(tail - 0.3, tail + 5.0, xb));
+		float wake = smoothstep(tail, tail + 8.0, xb);
 		float e2 = smoothstep(fol_x - 1.4, fol_x + 0.3, xb) * (1.0 - smoothstep(fol_x + fol_len - 0.4, fol_x + fol_len + 2.5, xb));
+		// older air further back has spread and faded
+		float age = smoothstep(tail, len, xb);
 		a = 0.0;
-		for (int k = 0; k < 6; k++) {
-			float b = (k < 3 ? -1.0 : 1.0) * (0.3 + float(k % 3) * 0.42);
-			float y = b + sign(b) * (lead_hw + 0.12) * e1 * (1.0 - abs(b) * 0.35);
-			y = mix(y, b * 0.78, wake * (1.0 - e1));
+		for (int k = 0; k < 4; k++) {
+			float b = (k < 2 ? -1.0 : 1.0) * (0.42 + float(k % 2) * 0.5);
+			float y = b + sign(b) * (lead_hw + 0.1) * e1 * (1.0 - abs(b) * 0.3);
+			y = mix(y, b * 0.8, wake * (1.0 - e1));
+			y *= 1.0 + age * 0.25;
 			float d = y - fol_y;
-			y += sign(d) * lead_hw * 0.55 * e2 * max(0.0, 1.0 - abs(d) / 1.9);
-			float line = 1.0 - smoothstep(0.035, 0.085, abs(yc - y));
-			// dashes travelling backward: the air streaming past, relative to the leader
-			float ph = fract((xb - TIME * 13.0) / 2.6 + float(k) * 0.37);
-			float dash = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.3, 0.75, ph));
-			float fade = (1.0 - smoothstep(fol_x + fol_len + 0.5, len, xb)) * (0.55 + 0.45 * (1.0 - float(k % 3) / 2.0));
-			a = max(a, line * (0.25 + 0.75 * dash) * fade);
+			y += sign(d) * lead_hw * 0.45 * e2 * max(0.0, 1.0 - abs(d) / 1.8);
+			float line = 1.0 - smoothstep(0.025, 0.07, abs(yc - y));
+			float ph = fract((xb - TIME * 9.0) / 3.2 + float(k) * 0.41);
+			float dash = smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.35, 0.85, ph));
+			float fade = (1.0 - age * 0.6) * (1.0 - smoothstep(fol_x + fol_len + 0.5, len, xb)) * (k % 2 == 0 ? 1.0 : 0.6);
+			a = max(a, line * (0.3 + 0.7 * dash) * fade);
 		}
-		// the calm pocket behind the leader where the follower rides: a faint, gently stirring haze
-		vec2 q = vec2((xb - TIME * 6.0) / 2.8, yc / 0.9);
-		float n = vnoise(q) * 0.7 + vnoise(q * 2.0 + 3.7) * 0.3;
-		float pocket = smoothstep(tail - 0.5, tail + 1.5, xb) * (1.0 - smoothstep(fol_x + fol_len, fol_x + fol_len + 3.0, xb)) * (1.0 - smoothstep(lead_hw * 0.5, lead_hw * 1.15, abs(yc)));
-		a = max(a, pocket * (0.08 + 0.14 * smoothstep(0.4, 0.7, n)));
-		c = vec3(0.9, 0.96, 1.0);
-		a *= 0.85;
+		c = vec3(0.92, 0.97, 1.0);
+		a *= 0.42;   // quiet: a hint of moving air, not a light show
 	} else {                   // tether beam: a thin glowing line with pulses travelling down it
 		float core = band(yc, 0.07, 0.05);
 		float glow = band(yc, 0.0, 0.6);
