@@ -511,8 +511,8 @@ func _build_track() -> void:
 		if unshaded: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		else: toon(m)
 		return m
-	var red_m: StandardMaterial3D = mat.call(Color.html("ff3b4e")); var wht_m: StandardMaterial3D = mat.call(Color.html("ffffff"))
-	var dark_m: StandardMaterial3D = mat.call(Color.html("23222c"))
+	var red_m: StandardMaterial3D = mat.call(Color.html("e0786c")); var wht_m: StandardMaterial3D = mat.call(Color.html("f6f0e4"))
+	var dark_m: StandardMaterial3D = mat.call(Color.html("4a4658"))
 	for zp: float in [gw0 + 1.2, -(gn0 + 1.2)]:
 		# pillar: stacked candy stripes on a chunky base, with a ball on top
 		for k in 7:
@@ -523,7 +523,7 @@ func _build_track() -> void:
 	# beam: chequered box with rounded caps
 	var span := gw0 + gn0 + 2.4; var zc := (gw0 - gn0) / 2.0
 	var beam := MeshInstance3D.new(); var bbx := Geo.rounded_box_mesh(Vector3(1.5, 1.5, span), -1.0); beam.mesh = bbx
-	var chk := StandardMaterial3D.new(); chk.albedo_color = Color.html("2b2f52") * Color(nf, nf, nf); toon(chk); beam.material_override = chk
+	var chk := StandardMaterial3D.new(); chk.albedo_color = Color.html("5c5677") * Color(nf, nf, nf); toon(chk); beam.material_override = chk
 	beam.position = Vector3(0, 8.2, zc); gantry.add_child(beam)
 	for zs: float in [-1.0, 1.0]:
 		var cap := MeshInstance3D.new(); var cs := SphereMesh.new(); cs.radius = 0.95; cs.height = 1.9; cs.radial_segments = 14; cs.rings = 8
@@ -601,11 +601,11 @@ func _build_track() -> void:
 	if far_ok.call(pp.x, pp.y, plen * 0.5 + 2):
 		_keep.append([pp.x, pp.y, plen * 0.5 + 8.0])
 		var grp := Node3D.new(); grp.position = Vector3(pp.x, 0, pp.y); grp.rotation.y = T.yaw(im2); add_child(grp)
-		box(plen, 5, 10, Color.html("aeb5bd"), Vector3(0, 2.5, 0), 0, grp); box(plen + 2, 0.4, 13, Color.html("3a3f48"), Vector3(0, 5.2, 1.5), 0, grp)
-		box(plen, 0.6, 0.3, Color.html("C80ADC"), Vector3(0, 4.7, 5.05), 0, grp)
-		for k in int(plen / 6): box(4.4, 3.4, 0.2, Color.html("23272e"), Vector3(-plen / 2 + 3 + k * 6, 1.7, 5.02), 0, grp, false)
-		box(6, 12, 6, Color.html("c3c8ce"), Vector3(plen / 2 - 4, 6, -1), 0, grp); box(7, 2.2, 7, Color.html("2a3140"), Vector3(plen / 2 - 4, 13, -1), 0, grp)
-		box(plen, 1.1, 0.5, Color.html("dadde1"), Vector3(0, 0.55, 9.5), 0, grp)
+		box(plen, 5, 10, Color.html("e2d8c6"), Vector3(0, 2.5, 0), 0, grp); box(plen + 2, 0.4, 13, Color.html("5c5677"), Vector3(0, 5.2, 1.5), 0, grp)
+		box(plen, 0.6, 0.3, Color.html("c25bd6"), Vector3(0, 4.7, 5.05), 0, grp)
+		for k in int(plen / 6): box(4.4, 3.4, 0.2, Color.html("4a4658"), Vector3(-plen / 2 + 3 + k * 6, 1.7, 5.02), 0, grp, false)
+		box(6, 12, 6, Color.html("efe6d6"), Vector3(plen / 2 - 4, 6, -1), 0, grp); box(7, 2.2, 7, Color.html("5c5677"), Vector3(plen / 2 - 4, 13, -1), 0, grp)
+		box(plen, 1.1, 0.5, Color.html("f6f0e4"), Vector3(0, 0.55, 9.5), 0, grp)
 	# grandstands with a crowd
 	var crowd := []
 	var step := int(T.N / 4)
@@ -616,8 +616,8 @@ func _build_track() -> void:
 		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
 		stands.append(p)
 		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
-		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("3fa7ff") if r2 % 2 else Color.html("ffffff"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
-		box(27, 0.3, 6.5, Color.html("ff4d6d"), Vector3(0, 5.2, -0.5), 0, grp)
+		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("8fbede") if r2 % 2 else Color.html("f6f0e4"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
+		box(27, 0.3, 6.5, Color.html("e0786c"), Vector3(0, 5.2, -0.5), 0, grp)
 		var yy := T.yaw(i)
 		for r2 in 4:
 			for c2 in 34:
@@ -734,8 +734,8 @@ func _build_track() -> void:
 		blob_at.append([it[0], it[1], (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2])
 	var bm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.14, 4)   # buildings: chunky rounded toy blocks
 	var rm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.45, 4)   # and soft, pillowy roofs
-	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
-	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
+	var pl := ["f2cf75", "8fbede", "e8a3a8", "8fd1a8", "b9a6dc", "f6f0e4"]
+	var roofs := ["e0786c", "6f9cc0", "d48c66", "8a7fb5", "6fae7e", "d98a98"]
 	if TH.biome == "desert":
 		pl = ["f0d6a8", "e8b98a", "f5e3c0", "d99a6c", "efc9a0", "fff0d6"]; roofs = ["c9794a", "b0603a", "d9a877", "a8552e", "e0b07a", "c98a5a"]
 	elif TH.biome in ["alpine", "forest"]:
@@ -1005,7 +1005,8 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 		var key := Vector2i(floori(x / CELL), floori(y / CELL))
 		if not cells.has(key): cells[key] = []
 		cells[key].append([tr, col, kind])
-		if Props.SIZE[kind][1] and h == 0.0: blob_at.append([x, y, Props.SIZE[kind][0] * sc * 2.6])
+		# a soft contact shadow under every prop (phones have no shadow maps): it sits things on the ground
+		if h == 0.0: blob_at.append([x, y, Props.SIZE[kind][0] * sc * (2.6 if Props.SIZE[kind][1] else 1.9)])
 	var mat := Props.material()
 	for key in cells:
 		var bykind := {}

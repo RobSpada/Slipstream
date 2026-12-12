@@ -43,7 +43,8 @@ func _init(kind_: String, conditions: Dictionary) -> void:
 	glow_mat = StandardMaterial3D.new(); glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; glow_mat.vertex_color_use_as_albedo = true
 
 func C(h: String, m := 1.0) -> Color:
-	var c := Color.html(h) * (k * m); c.a = 1.0
+	# the landmark's colour pulled toward the shared soft palette (a quarter less saturated)
+	var c0 := Color.html(h); var c := Color.from_hsv(c0.h, c0.s * 0.75, minf(1.0, c0.v * 1.02)) * (k * m); c.a = 1.0
 	return c
 
 func _mesh(b: Geo.Builder, m: Material = null) -> MeshInstance3D:
