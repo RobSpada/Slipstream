@@ -35,26 +35,26 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 	match kind:
 		"rock", "boulder":
 			var rc := Color.html({ "desert": "b9774c", "alpine": "8e939c", "forest": "7d806f", "coast": "a59c8c", "isle": "a59c8c" }.get(biome, "9a958a"))
-			var r := _lumpy(Geo.sphere(1.0, 7, 5), 0.38)
+			var r := _lumpy(Geo.sphere(1.0, 10, 7), 0.2)
 			b.add(r, rc, "t", Geo.M(0, 0.4, 0, 0, 0, 0, 1.35, 0.8, 1.0))
-			b.add(_lumpy(Geo.sphere(0.62, 6, 4), 0.3), rc * 0.88, "t", Geo.M(0.95, 0.25, 0.45, 0, 0.6, 0, 1.2, 0.75, 1.0))
+			b.add(_lumpy(Geo.sphere(0.62, 8, 6), 0.16), rc * 0.88, "t", Geo.M(0.95, 0.25, 0.45, 0, 0.6, 0, 1.2, 0.75, 1.0))
 			if biome == "alpine":
-				b.add(Geo.sphere(1.04, 7, 3, 0.0, TAU, 0.0, 0.75), Color.html("f4f8ff"), "t", Geo.M(0, 0.47, 0, 0, 0, 0, 1.35, 0.8, 1.0))
+				b.add(Geo.sphere(1.04, 10, 3, 0.0, TAU, 0.0, 0.75), Color.html("f4f8ff"), "t", Geo.M(0, 0.47, 0, 0, 0, 0, 1.35, 0.8, 1.0))
 			if biome == "desert":
-				b.add(_lumpy(Geo.sphere(0.5, 5, 4), 0.3), rc * 1.08, "t", Geo.M(-1.0, 0.15, -0.5, 0, 0, 0, 1.1, 0.6, 1.0))
+				b.add(_lumpy(Geo.sphere(0.5, 6, 4), 0.18), rc * 1.08, "t", Geo.M(-1.0, 0.15, -0.5, 0, 0, 0, 1.1, 0.6, 1.0))
 		"bush":
 			var g1 := Color.html({ "desert": "8d9a4a", "tropic": "2f9a44", "isle": "3aa54d" }.get(biome, "4b9a3c")); var g2 := g1 * 0.82
-			b.add(_lumpy(Geo.sphere(0.95, 8, 5), 0.18), g1, "t", Geo.M(0, 0.75, 0))
-			b.add(_lumpy(Geo.sphere(0.75, 7, 5), 0.18), g2, "t", Geo.M(0.85, 0.55, 0.3))
-			b.add(_lumpy(Geo.sphere(0.7, 7, 5), 0.18), g1 * 1.08, "t", Geo.M(-0.55, 0.5, 0.7))
+			b.add(_lumpy(Geo.sphere(0.95, 10, 7), 0.08), g1, "t", Geo.M(0, 0.75, 0))
+			b.add(_lumpy(Geo.sphere(0.75, 7, 5), 0.08), g2, "t", Geo.M(0.85, 0.55, 0.3))
+			b.add(_lumpy(Geo.sphere(0.7, 7, 5), 0.08), g1 * 1.08, "t", Geo.M(-0.55, 0.5, 0.7))
 			if biome in ["park", "italy", "tropic"]:
 				for k in 5:
 					var a := k * 1.3
 					b.add(Geo.sphere(0.13, 4, 3), Color.html(["ff5c8a", "ffd23a", "ffffff", "ff7a3a", "c070ff"][k]), "t", Geo.M(cos(a) * 0.7, 1.35 + sin(k) * 0.15, sin(a) * 0.6))
 		"scrub":
 			var sc := Color.html("9a9152")
-			b.add(_lumpy(Geo.sphere(0.6, 7, 4), 0.45), sc, "t", Geo.M(0, 0.32, 0, 0, 0, 0, 1.0, 0.6, 1.0))
-			b.add(_lumpy(Geo.sphere(0.45, 6, 4), 0.45), sc * 0.85, "t", Geo.M(0.6, 0.22, 0.3, 0, 0, 0, 1.0, 0.6, 1.0))
+			b.add(_lumpy(Geo.sphere(0.6, 7, 4), 0.2), sc, "t", Geo.M(0, 0.32, 0, 0, 0, 0, 1.0, 0.6, 1.0))
+			b.add(_lumpy(Geo.sphere(0.45, 6, 4), 0.2), sc * 0.85, "t", Geo.M(0.6, 0.22, 0.3, 0, 0, 0, 1.0, 0.6, 1.0))
 		"cactus":
 			var cg := Color.html("4f9a52"); var cd := cg * 0.85
 			b.add(Geo.cylinder(0.32, 0.36, 3.0, 8, true), cg, "t", Geo.M(0, 1.5, 0))
@@ -88,11 +88,13 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 		"pine":
 			var pc := Color.html({ "alpine": "2c6646", "forest": "2a5c3a" }.get(biome, "357048"))
 			b.add(Geo.cylinder(0.2, 0.28, 1.4, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.7, 0))
+			# a soft stack of rounded puffs, getting smaller toward the top (a little cloud of a tree)
 			for k in 3:
-				var rr := 1.9 - k * 0.5; var hh := 2.2 - k * 0.3
-				b.add(Geo.cylinder(0.0, rr, hh, 8), pc * (0.9 + k * 0.07), "t", Geo.M(0, 1.6 + k * 1.15 + hh / 2, 0))
+				var rr := 1.65 - k * 0.42; var hh := 1.25 - k * 0.2
+				b.add(Geo.sphere(1.0, 8, 5), pc * (0.9 + k * 0.07), "t", Geo.M(0, 2.2 + k * 1.25, 0, 0, 0, 0, rr, hh, rr))
+			b.add(Geo.sphere(0.5, 7, 4), pc * 1.12, "t", Geo.M(0, 5.25, 0, 0, 0, 0, 1.0, 1.25, 1.0))
 			if biome == "alpine":
-				b.add(Geo.cylinder(0.0, 0.62, 0.75, 8), Color.html("f4f8ff"), "t", Geo.M(0, 1.6 + 2 * 1.15 + 1.6 - 0.3, 0))
+				b.add(Geo.sphere(1.0, 7, 3, 0.0, TAU, 0.0, 1.0), Color.html("f4f8ff"), "t", Geo.M(0, 5.35, 0, 0, 0, 0, 0.53, 0.65, 0.53))
 		"cypress":
 			b.add(Geo.cylinder(0.14, 0.2, 1.0, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.5, 0))
 			b.add(_lumpy(Geo.sphere(1.0, 8, 7), 0.1), Color.html("2f5a36"), "t", Geo.M(0, 4.3, 0, 0, 0, 0, 0.95, 3.6, 0.95))
@@ -136,6 +138,8 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 			var hc := Color.html("dcb862")
 			b.add(Geo.cylinder(0.75, 0.75, 1.2, 12, false), hc, "t", Geo.M(0, 0.75, 0, 0, 0, PI / 2))
 
+const SOFT := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine", "hay", "cactus"]
+
 ## how much each kind sways in the wind (per metre of height)
 const SWAY := { "palm": 0.03, "pine": 0.012, "cypress": 0.01, "stonepine": 0.012, "bush": 0.02, "scrub": 0.02, "parasol": 0.01 }
 
@@ -145,7 +149,9 @@ static func library(kinds: Array, biome: String) -> ArrayMesh:
 	for id in kinds.size():
 		var b := Geo.Builder.new(); _kind(b, kinds[id], biome)
 		if b.pos.is_empty(): continue
-		var a: Array = b.build().surface_get_arrays(0)
+		# rounded, soft shading on the natural things (rocks, bushes, trees); man-made ones keep their edges
+		var soft: bool = kinds[id] in SOFT
+		var a: Array = b.build(Vector3.ZERO, 89.0 if soft else 40.0).surface_get_arrays(0)
 		var base := V.size(); var sw: float = SWAY.get(kinds[id], 0.0)
 		var P: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		V.append_array(P); Nn.append_array(a[Mesh.ARRAY_NORMAL]); C.append_array(a[Mesh.ARRAY_COLOR])

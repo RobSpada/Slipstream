@@ -119,8 +119,8 @@ void fragment() {
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// three tones: shadow / mid / lit, with a thin soft edge so the bands don't shimmer
-	float b = smoothstep(-0.02, 0.04, ndl) * 0.45 + smoothstep(0.42, 0.48, ndl) * 0.55;
+	// soft, rounded shading: one long smooth gradient from shade to light (no hard cartoon bands)
+	float b = smoothstep(-0.35, 0.75, ndl);
 	// shadow maps alias badly on panels lit at a grazing angle (the car's flat sides under a high sun turned into a
 	// saw-toothed dark band), so shadows fade out there; the toon band already darkens those faces
 	float att = mix(1.0, ATTENUATION, smoothstep(0.22, 0.45, ndl));
@@ -129,9 +129,9 @@ void light() {
 	// crisp cartoon highlight
 	vec3 H = normalize(VIEW + LIGHT);
 	// highlight only on glass and chrome (paint and tyres are matte)
-	float sp = smoothstep(0.955, 0.965, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * step(0.0, ndl);
-	SPECULAR_LIGHT += lc * sp * 1.6;
+	float sp = smoothstep(0.88, 0.99, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * smoothstep(0.0, 0.2, ndl);
+	SPECULAR_LIGHT += lc * sp * 1.1;
 	// rim light on the lit side of the silhouette
-	float rim = smoothstep(0.6, 0.66, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(0.0, 0.2, ndl);
-	DIFFUSE_LIGHT += lc * rim * 0.45;
+	float rim = smoothstep(0.45, 0.85, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(-0.1, 0.4, ndl);
+	DIFFUSE_LIGHT += lc * rim * 0.35;
 }

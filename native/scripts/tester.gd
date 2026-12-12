@@ -86,7 +86,7 @@ func _ready() -> void:
 		Save.S.money = 777; Save.save(); Save.load_save(); print("SAVETEST roundtrip = ", Save.S.money)
 	elif args.has("tow"): await _towtest()
 	elif args.has("wakes"):
-		for st in ([3] if argv.has("--one") else range(1, 9)):
+		for st in ([9] if argv.has("--one") else range(1, 10)):
 			Race.wake_style = st; shot_tag = "_%d" % st
 			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)

@@ -190,10 +190,12 @@ func update(race, dt: float) -> void:
 			# off-throttle: the overrun recordings are quieter than the on-load ones, so they get lifted - the engine
 			# must stay clearly audible coasting and braking (also under rain and road noise)
 			var lv: float = wgt * (sqrt(load) if j == 0 else sqrt(1.0 - load) * 1.25) * eng_vol
-			# silent layers are paused (not mixed at all); they keep their place in the loop
-			var mute := lv < 0.003
-			if p.stream_paused != mute: p.stream_paused = mute
-			if mute: continue
+			# silent layers are only turned right down, never paused: in the browser (Safari especially) a paused
+			# Web Audio sample doesn't always come back, which left the engine silent on or off the gas
+			if lv < 0.003:
+				if p.volume_db > -79.0: p.volume_db = -80.0
+				continue
+			if not p.playing: p.play()
 			_vp(p, _db(lv), pitch)
 	# overrun crackle: lifting off at high rpm pops through the exhaust
 	crackle_t -= dt
@@ -210,7 +212,7 @@ func update(race, dt: float) -> void:
 	duck = maxf(0.0, duck - dt * 1.5)
 	_loop("road", s01 * (0.22 + wet * 0.1), 0.7 + s01 * 0.8 + wet * 0.12)
 	_loop("road_real", s01 * 0.3, 0.8 + s01 * 0.45)
-	_loop("wind", s01 * s01 * 0.45 + P.tow * 0.4, 0.8 + s01 * 0.5 + P.tow * 0.25)
+	_loop("wind", s01 * s01 * 0.4 + P.tow * 0.12, 0.8 + s01 * 0.5 + P.tow * 0.1)   # the tow is a soft whoosh, never louder than the engine
 	# tyres: a light scrub as they start to slide, the full squeal as they let go (pitch rises with slip and load)
 	var sl: float = clampf(P.slip, 0, 1) * clampf(spd / 10.0, 0, 1) * (0.0 if P.reverse else 1.0)
 	var dry := 1.0 - wet * 0.65
@@ -266,7 +268,7 @@ func _loop(k: String, v: float, pitch: float) -> void:
 	var p: AudioStreamPlayer = env[k]
 	if p.stream == null: return
 	if v < 0.002:
-		if p.playing and not p.stream_paused: p.volume_db = -80; p.stream_paused = true
+		if p.volume_db > -79.0: p.volume_db = -80.0   # turned down, not paused (see the engine layers)
 		return
 	if p.stream_paused: p.stream_paused = false
 	if not p.playing: p.play()
@@ -278,9 +280,10 @@ func attach_rival(car) -> void:
 	car.root.add_child(src)
 
 func silence() -> void:
+	# stopped rather than paused: they restart cleanly (see the engine layers)
 	for pr in player_layers:
-		for p in pr: p.volume_db = -80; p.stream_paused = true
-	for k in env: env[k].volume_db = -80; env[k].stream_paused = true
+		for p in pr: p.volume_db = -80; p.stream_paused = false; p.stop()
+	for k in env: env[k].volume_db = -80; env[k].stream_paused = false; env[k].stop()
 	cur_spec = ""
 
 func stop_all() -> void:

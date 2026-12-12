@@ -1,6 +1,6 @@
 shader_type spatial;
 // a bird: the wing tips flap (each bird on its own beat)
-render_mode diffuse_toon, specular_disabled, cull_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled, cull_disabled;
 
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;

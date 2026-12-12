@@ -39,7 +39,7 @@ func _init(kind_: String, conditions: Dictionary) -> void:
 	kind = kind_; night = conditions.night; dusk = conditions.tod == "dusk"
 	k = 0.5 if night else (0.88 if dusk else 1.0)
 	mat = StandardMaterial3D.new(); mat.vertex_color_use_as_albedo = true; mat.roughness = 0.9
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON; mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP; mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	glow_mat = StandardMaterial3D.new(); glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; glow_mat.vertex_color_use_as_albedo = true
 
 func C(h: String, m := 1.0) -> Color:

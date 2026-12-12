@@ -768,5 +768,5 @@ static func _tyre_text_mat(col := "ffffff") -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://tex/tyre_brand.png"); m.albedo_color = Color.html(col)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.45
 	m.roughness = 1.0; m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; m.cull_mode = BaseMaterial3D.CULL_BACK
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 	_ttms[col] = m; return m

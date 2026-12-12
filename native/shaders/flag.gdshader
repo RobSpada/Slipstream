@@ -1,6 +1,6 @@
 shader_type spatial;
 // marshal flags: a wave runs down the cloth; custom.r = how hard it's being waved (1 = yellow flag, frantic)
-render_mode diffuse_toon, specular_disabled, cull_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled, cull_disabled;
 varying vec3 col;
 
 void vertex() {

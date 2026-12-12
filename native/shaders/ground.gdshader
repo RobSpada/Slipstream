@@ -2,7 +2,7 @@ shader_type spatial;
 // the ground: vertex colour = broad colour drift (rgb) + the circuit's patch noise (a). The patch edge is cut per
 // pixel from the smoothly interpolated noise, so snow, sand and red earth get crisp cartoon outlines instead of a
 // blur, for one smoothstep. (Race swaps in vertex_lighting on phones, like the other big flat surfaces.)
-render_mode diffuse_toon, specular_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled;
 
 uniform sampler2D tex : source_color, filter_linear, repeat_enable;
 uniform sampler2D patch_tex : source_color, filter_linear, repeat_enable;

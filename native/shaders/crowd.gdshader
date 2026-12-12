@@ -1,7 +1,7 @@
 shader_type spatial;
 // the grandstand crowd: each person bobs on their own beat; near the player's car (and everyone at the finish)
 // they jump up and down with their arms in the air
-render_mode diffuse_toon, specular_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled;
 
 uniform vec2 cheer_at = vec2(100000.0);
 uniform float cheer_all = 0.0;

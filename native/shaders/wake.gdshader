@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Slipstream wake, drawn from the follower's nose (UV.x = 0) to the leader's tail (UV.x = 1).
 // style: 1 chevrons, 2 air ribbons, 3 heat shimmer, 4 particle stream, 5 vacuum cone, 6 neon lanes,
-//        7 comic whoosh, 8 tether beam
+//        7 comic whoosh, 8 tether beam, 9 breeze (soft cloud puffs)
 uniform int style = 1;
 uniform float strength = 1.0;
 uniform float len = 20.0;
@@ -11,6 +11,11 @@ uniform vec3 col : source_color = vec3(0.25, 0.62, 1.0);
 
 float band(float d, float w, float soft) { return 1.0 - smoothstep(w, w + soft, abs(d)); }
 float hash(float n) { return fract(sin(n * 91.345) * 47453.53); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+}
 
 void fragment() {
 	float x = UV.x * len;                         // metres from the follower's nose
@@ -81,6 +86,14 @@ void fragment() {
 				else if (inkl * seg > 0.5) { c = vec3(0.12, 0.1, 0.22); a = max(a, 0.9 * seg); }
 			}
 		}
+	} else if (style == 9) {   // breeze: a soft trail of little cloud puffs drifting back from the car ahead
+		vec2 q = vec2((x + TIME * 6.5) / 3.2, yc / 1.1);
+		float n = vnoise(q) * 0.7 + vnoise(q * 2.0 + 3.7) * 0.3;
+		float puff = smoothstep(0.36, 0.68, n);
+		float edge = 1.0 - smoothstep(0.3, 1.0, y);
+		float core = 1.0 - smoothstep(0.0, 0.7, y);
+		c = mix(vec3(0.8, 0.9, 1.0), vec3(1.0), puff);
+		a = edge * (0.16 + 0.62 * puff) + core * 0.08;
 	} else {                   // tether beam: a thin glowing line with pulses travelling down it
 		float core = band(yc, 0.07, 0.05);
 		float glow = band(yc, 0.0, 0.6);

@@ -1,7 +1,7 @@
 shader_type spatial;
 // trackside props: every kind lives in one mesh; this instance's kind (custom data .r * 16) keeps its own
 // vertices and folds every other kind's to a point, so they draw nothing. Foliage sways a little in the wind.
-render_mode diffuse_toon, specular_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled;
 
 void vertex() {
 	float want = floor(INSTANCE_CUSTOM.r * 16.0 + 0.5);

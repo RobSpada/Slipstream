@@ -228,7 +228,7 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int)
 static func toon(m: BaseMaterial3D) -> BaseMaterial3D:
 	# cartoon look: two-tone diffuse, crisp highlight
 	# a toon highlight on a rough surface is too faint to see: skip its per-pixel maths on matte things
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON; m.specular_mode = BaseMaterial3D.SPECULAR_TOON if m.roughness < 0.75 else BaseMaterial3D.SPECULAR_DISABLED
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP; m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX if m.roughness < 0.75 else BaseMaterial3D.SPECULAR_DISABLED
 	return m
 
 ## phones: the big flat surfaces (the ground, the dry track) are lit per vertex instead of per pixel. They're
@@ -1495,13 +1495,13 @@ func order() -> Array:
 
 ## the wake: a flowing band of air from the car ahead back to the player's car while it's in a tow
 var trail: MeshInstance3D
-static var wake_style := 3
-const WAKE_NAMES := ["", "Chevrons", "Air ribbons", "Heat shimmer", "Particles", "Vacuum cone", "Neon lanes", "Comic whoosh", "Tether beam"]
-const WAKE_W := [0.0, 1.7, 2.4, 1.9, 2.0, 2.6, 2.0, 2.6, 1.6]
+static var wake_style := 9
+const WAKE_NAMES := ["", "Chevrons", "Air ribbons", "Heat shimmer", "Particles", "Vacuum cone", "Neon lanes", "Comic whoosh", "Tether beam", "Breeze"]
+const WAKE_W := [0.0, 1.7, 2.4, 1.9, 2.0, 2.6, 2.0, 2.6, 1.6, 2.6]
 func _trail() -> void:
 	if player == null: return
 	if trail == null:
-		if not OS.get_cmdline_user_args().has("--wakes"): wake_style = clampi(int(Save.S.get("wake", 3)), 1, 8)
+		if not OS.get_cmdline_user_args().has("--wakes"): wake_style = clampi(int(Save.S.get("wake", 9)), 1, 9)
 		trail = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(1, 1); trail.mesh = q
 		var m := ShaderMaterial.new(); m.shader = preload("res://shaders/wake.gdshader"); m.render_priority = 2
 		trail.material_override = m; trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(trail)
@@ -1528,10 +1528,11 @@ func _streaks(dt: float) -> void:
 	if streaks.is_empty():
 		_streak_mat = StandardMaterial3D.new(); _streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_streak_mat.albedo_texture = tx_("streak"); _streak_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		# little soft cloud puffs (not hard lines) slipping past the car
+		_streak_mat.albedo_texture = _cloud_tex(); _streak_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		_streak_mat.cull_mode = BaseMaterial3D.CULL_DISABLED; _streak_mat.disable_fog = true
 		for k in 14:
-			var m := MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(3.4, 0.16); m.mesh = q; m.material_override = _streak_mat
+			var m := MeshInstance3D.new(); var q := QuadMesh.new(); var ps := randf_range(0.8, 1.3); q.size = Vector2(ps * 1.6, ps); m.mesh = q; m.material_override = _streak_mat
 			m.rotation.x = -PI / 2; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var sd := -1.0 if k % 2 == 0 else 1.0
 			m.position = Vector3(randf_range(-4.0, 3.0), randf_range(0.25, 1.4), sd * (player.W2 + randf_range(0.15, 1.1)) if k < 12 else 0.0)
@@ -1539,14 +1540,31 @@ func _streaks(dt: float) -> void:
 			m.set_meta("v", randf_range(0.7, 1.2)); m.set_meta("sd", sd)
 			player.root.add_child(m); streaks.append(m)
 	var a := smoothstep(0.15, 0.6, player.tow)
-	_streak_mat.albedo_color = Color(1, 1, 1, 0.95 * a)
+	_streak_mat.albedo_color = Color(1, 1, 1, 0.75 * a)
 	for m: MeshInstance3D in streaks:
 		m.visible = a > 0.01
 		if not m.visible: continue
-		m.position.x -= player.speed * 0.45 * float(m.get_meta("v")) * dt
+		m.position.x -= player.speed * 0.3 * float(m.get_meta("v")) * dt
 		if m.position.x < -player.L2 - 3.0:
 			m.position.x = player.L2 + randf_range(0.5, 3.0); m.position.y = randf_range(0.25, 1.2)
 			m.position.z = float(m.get_meta("sd")) * (player.W2 + randf_range(0.2, 0.8))
+
+## a little soft cloud (three round lobes, a faint shade underneath) for the slipstream puffs
+static var _cloud: ImageTexture
+static func _cloud_tex() -> ImageTexture:
+	if _cloud: return _cloud
+	var n := 96; var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var lobes := [[Vector2(-0.38, 0.12), 0.42], [Vector2(0.05, -0.12), 0.52], [Vector2(0.42, 0.14), 0.38]]
+	for y in n:
+		for x in n:
+			var q := Vector2((x + 0.5) / n * 2.0 - 1.0, (y + 0.5) / n * 2.0 - 1.0)
+			var d := 1e9
+			for L in lobes: d = minf(d, (q - (L[0] as Vector2)).length() - float(L[1]))
+			var a := 1.0 - smoothstep(-0.12, 0.04, d)
+			var sh := lerpf(1.0, 0.82, smoothstep(-0.1, 0.45, q.y))
+			img.set_pixel(x, y, Color(sh, sh, minf(1.0, sh * 1.04), a))
+	img.generate_mipmaps(); _cloud = ImageTexture.create_from_image(img)
+	return _cloud
 
 ## Every building, tree, sign and stand type gets its shaders compiled the first time it's drawn - in the
 ## browser that's a stall, and it used to happen as each one first scrolled into view on the opening lap.
