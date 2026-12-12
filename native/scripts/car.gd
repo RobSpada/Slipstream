@@ -140,8 +140,14 @@ func step(dt: float, T: Track) -> void:
 	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not is_player
 	var Fb := brk * brake_max * (0.88 if locked else 1.0)
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along
-	var Fx := Feng - signf(lvx) * (Fb + roll) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - 0.6 * tow) * lvx * absf(lvx)
-	if tow > 0 and lvx > 0: Fx += tow * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
+	# engine braking: lifting off the gas slows the car noticeably (more at speed), not just a long coast
+	var ebrake := 0.0
+	if not reverse and thr < 0.05 and brk < 0.05 and not wrecked: ebrake = mass * G * (0.05 + 0.07 * clampf(absf(lvx) / 40.0, 0, 1))
+	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along - but only
+	# while you are on the gas (coasting in a tow still slows you down)
+	var tw := tow * clampf(thr * 1.5, 0.0, 1.0)
+	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - 0.6 * tw) * lvx * absf(lvx)
+	if tw > 0 and lvx > 0: Fx += tw * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
 	lvx += ax * dt

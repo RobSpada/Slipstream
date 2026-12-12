@@ -187,7 +187,9 @@ func update(race, dt: float) -> void:
 		var pitch: float = clampf(rpm / RPMS[i], 0.5, 2.0)
 		for j in 2:
 			var p: AudioStreamPlayer = player_layers[i][j]
-			var lv: float = wgt * (sqrt(load) if j == 0 else sqrt(1.0 - load) * 0.8) * eng_vol
+			# off-throttle: the overrun recordings are quieter than the on-load ones, so they get lifted - the engine
+			# must stay clearly audible coasting and braking (also under rain and road noise)
+			var lv: float = wgt * (sqrt(load) if j == 0 else sqrt(1.0 - load) * 1.25) * eng_vol
 			# silent layers are paused (not mixed at all); they keep their place in the loop
 			var mute := lv < 0.003
 			if p.stream_paused != mute: p.stream_paused = mute
@@ -206,7 +208,7 @@ func update(race, dt: float) -> void:
 	var spd: float = P.speed; var s01: float = clampf(spd / 60.0, 0, 1)
 	var wet: float = 1.0 if race.W.wet else 0.0
 	duck = maxf(0.0, duck - dt * 1.5)
-	_loop("road", s01 * (0.22 + wet * 0.25), 0.7 + s01 * 0.8 + wet * 0.3)
+	_loop("road", s01 * (0.22 + wet * 0.1), 0.7 + s01 * 0.8 + wet * 0.12)
 	_loop("road_real", s01 * 0.3, 0.8 + s01 * 0.45)
 	_loop("wind", s01 * s01 * 0.45 + P.tow * 0.4, 0.8 + s01 * 0.5 + P.tow * 0.25)
 	# tyres: a light scrub as they start to slide, the full squeal as they let go (pitch rises with slip and load)
@@ -227,7 +229,7 @@ func update(race, dt: float) -> void:
 	# kerbs: one thump per stripe, so the rate follows the speed
 	var kb: float = race.kerb_on / 4.0 if "kerb_on" in race else 0.0
 	_loop("rumble", clampf(kb * 1.6, 0, 1) * clampf(spd / 12.0, 0, 1) * 0.75, clampf(spd / 24.0, 0.5, 2.4))
-	_loop("rain", wet * 0.35, 1.0)
+	_loop("rain", wet * 0.2, 1.0)   # a soft bed under the engine, not over it
 	# the place: a landscape bed under everything, and the grandstand crowd swelling as you pass
 	_loop("amb", (0.12 if wet > 0.0 else 0.26) * (1.0 - duck * 0.6), 1.0)
 	var cd := 1e9

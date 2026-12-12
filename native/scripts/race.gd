@@ -1648,8 +1648,8 @@ func resume() -> void:
 func retire() -> void:
 	player.retired = true; finish_race()
 
-## slipstream: a car directly behind another - in its wake, pointing the same way, within ~35 m - gets a tow that
-## builds over half a second and drops quickly when it pulls out
+## slipstream: a car behind another - in its (wide) wake, pointing roughly the same way, within ~48 m - gets a tow
+## that builds over a third of a second and fades over about half a second when it pulls out
 func _tow(h: float) -> void:
 	for c: Car in cars:
 		var tgt := 0.0; var src = null
@@ -1659,13 +1659,16 @@ func _tow(h: float) -> void:
 				if o == c or o.wrecked or o.speed < 12.0: continue
 				var d := Vector2(o.x - c.x, o.y - c.y)
 				var along := d.dot(f)
-				if along < 4.0 or along > 38.0: continue
-				if cos(o.hd - c.hd) < 0.9: continue
-				var lat := absf(d.cross(f)); var wake := 1.0 + along * 0.028
+				# a generous wake: wide (about a car width either side close up, wider further back), long, and
+				# forgiving of a slightly different line; full strength across most of its width
+				if along < 3.0 or along > 48.0: continue
+				if cos(o.hd - c.hd) < 0.8: continue
+				var lat := absf(d.cross(f)); var wake := 2.2 + along * 0.05
 				if lat > wake: continue
-				var v := (1.0 - smoothstep(7.0, 38.0, along)) * (1.0 - smoothstep(0.35 * wake, wake, lat))
+				var v := (1.0 - smoothstep(14.0, 48.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
 				if v > tgt: tgt = v; src = o
-		c.tow = move_toward(c.tow, tgt, h * (2.2 if tgt > c.tow else 4.0))
+		# builds quickly, and fades gently when you drift out of it (a quick wiggle doesn't lose it)
+		c.tow = move_toward(c.tow, tgt, h * (3.0 if tgt > c.tow else 1.6))
 		if src != null: c.tow_src = src
 		elif c.tow <= 0.0: c.tow_src = null
 
