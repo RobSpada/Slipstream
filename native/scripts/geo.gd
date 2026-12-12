@@ -25,7 +25,9 @@ static func _grid_tris(grid: Array, nu: int, nv: int, out: PackedVector3Array, o
 ## a box with softly rounded edges and corners (radius r), smooth-shaded: each face is a small grid pushed out
 ## from an inner box, so the edges roll over instead of meeting at a hard corner. n = grid steps per face.
 static func rounded_box_mesh(size: Vector3, r: float, n := 4) -> ArrayMesh:
-	var hs := size * 0.5; r = minf(r, minf(hs.x, minf(hs.y, hs.z)) * 0.95); var inner := hs - Vector3(r, r, r)
+	var hs := size * 0.5
+	if r < 0.0: r = minf(0.35, minf(size.x, minf(size.y, size.z)) * 0.28)   # default: a generous soft rounding
+	r = minf(r, minf(hs.x, minf(hs.y, hs.z)) * 0.95); var inner := hs - Vector3(r, r, r)
 	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var I := PackedInt32Array()
 	var faces := [[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.UP, Vector3.FORWARD], [Vector3.UP, Vector3.BACK, Vector3.RIGHT],
 		[Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT], [Vector3.BACK, Vector3.UP, Vector3.LEFT], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
@@ -56,7 +58,7 @@ static func rounded_box_mesh(size: Vector3, r: float, n := 4) -> ArrayMesh:
 ## bevel scaled to the box (up to 12 cm)
 static var _rb_cache := {}
 static func rbox(w: float, h: float, d: float, r := -1.0) -> PackedVector3Array:
-	if r < 0.0: r = minf(0.12, minf(w, minf(h, d)) * 0.22)
+	if r < 0.0: r = minf(0.35, minf(w, minf(h, d)) * 0.28)   # soft look: a generous rounding
 	var key := Vector4(w, h, d, r)
 	if _rb_cache.has(key): return _rb_cache[key]
 	var a: Array = rounded_box_mesh(Vector3(w, h, d), r, 3).surface_get_arrays(0)

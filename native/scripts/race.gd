@@ -458,21 +458,42 @@ func _build_track() -> void:
 		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
 	# barriers: concrete blocks alternating white / red with a dark base (mesh + collision)
 	var wall_a := Color.html(TH.wall[0]) * 0.95; var wall_b := Color.html(TH.wall[1]) * 0.9
-	var wp := PackedVector3Array(); var wc := PackedColorArray(); var faces := PackedVector3Array()
+	# soft look: chunky rounded blocks - a 0.7 m thick barrier with a fully rounded top, like big soft toy bricks
+	# (lofted along the circuit in ~120-segment pieces so off-screen ones are skipped)
+	var faces := PackedVector3Array()
+	var dark := Color(0.22, 0.23, 0.26)
+	var prof := []   # [lateral offset outward, height, normal lateral, normal up, dark band?]
+	prof.append([0.0, 0.0, -1.0, 0.0, true]); prof.append([0.0, 0.22, -1.0, 0.0, true])
+	prof.append([0.0, 0.22, -1.0, 0.0, false])
+	for k in 7:
+		var th := PI - PI * k / 6.0
+		prof.append([0.35 + cos(th) * 0.35, 0.62 + sin(th) * 0.35, cos(th), sin(th), false])
+	prof.append([0.7, 0.22, 1.0, 0.0, false]); prof.append([0.7, 0.22, 1.0, 0.0, true]); prof.append([0.7, 0.0, 1.0, 0.0, true])
+	var wall_m := vc_mat(null, 0.8)
 	for sg: float in [-1.0, 1.0]:
-		for i in T.N:
-			var a := T.P(i, sg * (T.wall(i, sg) + 0.25)); var bq := T.P((i + 1) % T.N, sg * (T.wall((i + 1) % T.N, sg) + 0.25))
-			var blk := (i / 3) % 2 == 0
-			for q in [[0.0, 0.25, Color(0.22, 0.23, 0.26)], [0.25, 1.0, wall_a if blk else wall_b]]:
-				var h0: float = q[0]; var h1: float = q[1]
-				var v := [Vector3(a.x, h0, a.y), Vector3(bq.x, h0, bq.y), Vector3(a.x, h1, a.y), Vector3(bq.x, h0, bq.y), Vector3(bq.x, h1, bq.y), Vector3(a.x, h1, a.y)]
-				wp.append_array(v)
-				for kk in 6: wc.append(q[2])
-			faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
-	var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_COLOR] = wc
-	var st := SurfaceTool.new(); st.create_from_arrays(warr); st.generate_normals()
-	var wmesh := st.commit()
-	var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = vc_mat(null, 0.8); add_child(wmi)
+		var run := 120
+		for s0 in range(0, T.N, run):
+			var wp := PackedVector3Array(); var wn := PackedVector3Array(); var wc := PackedColorArray()
+			for i in range(s0, mini(T.N, s0 + run)):
+				var j := (i + 1) % T.N
+				var wi := T.wall(i, sg) + 0.25; var wj := T.wall(j, sg) + 0.25
+				var a := T.P(i, sg * wi); var bq := T.P(j, sg * wj)
+				var da := (T.P(i, sg * (wi + 1.0)) - a).normalized(); var db := (T.P(j, sg * (wj + 1.0)) - bq).normalized()
+				var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
+				for k in prof.size() - 1:
+					var p0: Array = prof[k]; var p1: Array = prof[k + 1]
+					if p0[0] == p1[0] and p0[1] == p1[1]: continue
+					var c0: Color = dark if p0[4] else col; var c1: Color = dark if p1[4] else col
+					var A0 := Vector3(a.x + da.x * p0[0], p0[1], a.y + da.y * p0[0]); var A1 := Vector3(a.x + da.x * p1[0], p1[1], a.y + da.y * p1[0])
+					var B0 := Vector3(bq.x + db.x * p0[0], p0[1], bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1], bq.y + db.y * p1[0])
+					var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
+					var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
+					wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
+				faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
+			if wp.is_empty(): continue
+			var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_NORMAL] = wn; warr[Mesh.ARRAY_COLOR] = wc
+			var wmesh := ArrayMesh.new(); wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warr)
+			var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = wall_m; add_child(wmi)
 	var wb := StaticBody3D.new(); wb.collision_layer = 1; var wcs := CollisionShape3D.new(); var cps := ConcavePolygonShape3D.new(); cps.backface_collision = true; cps.set_faces(faces); wcs.shape = cps; wb.add_child(wcs); add_child(wb)
 	# start/finish: a bold three-row chequered line, and a chunky cartoon gantry - candy-striped round pillars,
 	# a fat chequered beam with rounded ends, the SLIPSTREAM sign on top and five start-light pods underneath
@@ -500,7 +521,7 @@ func _build_track() -> void:
 		var bmi := MeshInstance3D.new(); bmi.mesh = base; bmi.material_override = dark_m; bmi.position = Vector3(0, 0.25, zp); gantry.add_child(bmi)
 	# beam: chequered box with rounded caps
 	var span := gw0 + gn0 + 2.4; var zc := (gw0 - gn0) / 2.0
-	var beam := MeshInstance3D.new(); var bbx := BoxMesh.new(); bbx.size = Vector3(1.5, 1.5, span); beam.mesh = bbx
+	var beam := MeshInstance3D.new(); var bbx := Geo.rounded_box_mesh(Vector3(1.5, 1.5, span), -1.0); beam.mesh = bbx
 	var chk := StandardMaterial3D.new(); chk.albedo_color = Color.html("2b2f52") * Color(nf, nf, nf); toon(chk); beam.material_override = chk
 	beam.position = Vector3(0, 8.2, zc); gantry.add_child(beam)
 	for zs: float in [-1.0, 1.0]:
@@ -511,12 +532,12 @@ func _build_track() -> void:
 		var sign := MeshInstance3D.new(); var sq := QuadMesh.new(); sq.size = Vector2(minf(span - 2.0, 14.0), 1.6); sign.mesh = sq
 		var sm := StandardMaterial3D.new(); sm.albedo_texture = tx_("gantry"); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.albedo_color = Color(nf, nf, nf); sign.material_override = sm
 		sign.position = Vector3(0.45 + sgn * 0.1, 10.1, zc); sign.rotation.y = sgn * PI / 2; gantry.add_child(sign)
-	var sb := MeshInstance3D.new(); var sbm := BoxMesh.new(); sbm.size = Vector3(0.18, 1.8, minf(span - 1.8, 14.2)); sb.mesh = sbm; sb.material_override = dark_m
+	var sb := MeshInstance3D.new(); var sbm := Geo.rounded_box_mesh(Vector3(0.18, 1.8, minf(span - 1.8, 14.2)), -1.0); sb.mesh = sbm; sb.material_override = dark_m
 	sb.position = Vector3(0.45, 10.1, zc); gantry.add_child(sb)
 	# five start-light pods hanging under the beam (they follow the countdown)
 	start_pods.clear()
 	for k in 5:
-		var pod := MeshInstance3D.new(); var pbm := BoxMesh.new(); pbm.size = Vector3(1.25, 0.5, 1.25); pod.mesh = pbm; pod.material_override = dark_m
+		var pod := MeshInstance3D.new(); var pbm := Geo.rounded_box_mesh(Vector3(1.25, 0.5, 1.25), -1.0); pod.mesh = pbm; pod.material_override = dark_m
 		var zz := zc + (k - 2) * 1.6
 		pod.position = Vector3(-1.0, 9.1, zz); gantry.add_child(pod)
 		var lens := MeshInstance3D.new(); var lsm := SphereMesh.new(); lsm.radius = 0.48; lsm.height = 0.6; lsm.radial_segments = 14; lsm.rings = 6; lens.mesh = lsm
@@ -546,7 +567,7 @@ func _build_track() -> void:
 		board_mats[nm] = dm
 	var post_m := StandardMaterial3D.new(); post_m.albedo_color = Color.html("2a2d36"); toon(post_m)
 	var bmesh := QuadMesh.new(); bmesh.size = Vector2(4.0, 2.0)
-	var pmesh := BoxMesh.new(); pmesh.size = Vector3(0.2, 1.8, 0.2)
+	var pmesh := Geo.rounded_box_mesh(Vector3(0.2, 1.8, 0.2), -1.0)
 	var last_entry := -100000; var n_boards := 0
 	for i in T.N:
 		if absf(T.curv[i]) < 1.0 / 75.0 or absf(T.curv[(i - 1 + T.N) % T.N]) >= 1.0 / 75.0: continue
@@ -618,7 +639,7 @@ func _build_track() -> void:
 	if lamp_on:
 		head_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; head_mat.albedo_color = Color(1, 0.95, 0.82) * (2.0 + 2.0 * W.flood)
 	else: head_mat.albedo_color = Color.html("b8bdc4")
-	var hm := BoxMesh.new(); hm.size = Vector3(2.4, 1.2, 0.5)
+	var hm := Geo.rounded_box_mesh(Vector3(2.4, 1.2, 0.5), -1.0)
 	for t2 in towers:
 		var mi := MeshInstance3D.new(); mi.mesh = hm; mi.material_override = head_mat; mi.position = Vector3(t2[0], 16.4, t2[1])
 		mi.look_at_from_position(mi.position, Vector3(t2[2], 16.4, t2[3]), Vector3.UP); add_child(mi)
@@ -678,7 +699,10 @@ func _build_track() -> void:
 			elif bio == "alpine" and r4 < 0.15 and clr > 9.0: xtra.append(["boulder", p.x, p.y, 1.0 + r3 * 1.6, r3 * TAU])
 			elif rr < (0.8 if bio in ["alpine", "forest"] else (0.12 if bio in ["coast", "isle", "tropic", "desert"] else 0.45)): con.append([p.x, p.y, r3, clr])
 			else: broad.append([p.x, p.y, r3, clr])
-	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 12; cone_m.rings = 1
+	# a soft rounded cone (a gumdrop of a fir), not a sharp spike
+	var cb := Geo.Builder.new()
+	cb.add(Geo.lathe([Vector2(0.0, -3.25), Vector2(2.0, -3.25), Vector2(2.25, -3.0), Vector2(2.0, -2.0), Vector2(1.55, -0.6), Vector2(1.1, 0.8), Vector2(0.7, 2.0), Vector2(0.38, 2.85), Vector2(0.12, 3.2), Vector2(0.0, 3.25)], 12), Color.WHITE)
+	var cone_m := cb.build(Vector3.ZERO, 70.0)
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
@@ -698,7 +722,8 @@ func _build_track() -> void:
 	var blob_at := []
 	for it in con + broad:
 		blob_at.append([it[0], it[1], (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2])
-	var bm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.05, 3)   # buildings: softly rounded edges
+	var bm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.14, 4)   # buildings: chunky rounded toy blocks
+	var rm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.45, 4)   # and soft, pillowy roofs
 	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
 	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
 	if TH.biome == "desert":
@@ -709,9 +734,9 @@ func _build_track() -> void:
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
 	ink(mm_b, 0.035, true)
-	var mm_r := multimesh(bm, blds, func(it):
+	var mm_r := multimesh(rm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
-		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.0, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.5, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
+		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.6, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.3, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
 	await _step(0.42, "Trackside")
 	_dress(R, far_ok)
 	_grass_logos(R)
