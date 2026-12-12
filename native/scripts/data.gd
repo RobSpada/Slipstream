@@ -52,7 +52,7 @@ const UPGRADES := [
 ]
 const MAX_UP := 4
 
-const PAINTS := ["C80ADC", "1f6feb", "e5484d", "f5a623", "16a36a", "f2f2f2", "222831"]
+const PAINTS := ["C80ADC", "5b8fd6", "e0706a", "f2b25a", "5fb889", "f6f0e4", "4a4658"]   # palette paints (cars a touch richer than the world)
 
 const TIERS := [
 	{ "name": "Club Cup", "mult": 1.0, "bonus": [4000, 2500, 1500], "ai": ["kestrel"], "aiUp": 0, "skill": [0.74, 0.84],
@@ -70,7 +70,7 @@ const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2]
 
 const DRIVERS := ["Kai Mercer", "Lena Voss", "Tomas Reyes", "Aiko Tan", "Jett Harlow", "Priya Nand",
 	"Oskar Lind", "Remy Duval", "Sasha Kerr", "Nico Hale", "Mara Quinn", "Dev Okafor"]
-const AI_COLORS := ["1f6feb", "e5484d", "f5a623", "16a36a", "f2f2f2", "222831", "00a3bf", "8a5a2b", "ff7a00", "5c6bc0"]
+const AI_COLORS := ["5b8fd6", "e0706a", "f2b25a", "5fb889", "f6f0e4", "4a4658", "5fc0cf", "b58a63", "f0915f", "8a7fd0"]
 
 const WHEEL_NAMES := ["front-left", "front-right", "rear-left", "rear-right"]
 const PART_LABELS := { "bumperF": "Front bumper", "bumperR": "Rear bumper", "bonnet": "Bonnet", "spoiler": "Rear wing",
