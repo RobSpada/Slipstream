@@ -22,6 +22,50 @@ static func _grid_tris(grid: Array, nu: int, nv: int, out: PackedVector3Array, o
 			var a: Vector3 = grid[j][i - 1]; var b: Vector3 = grid[j - 1][i - 1]; var c: Vector3 = grid[j - 1][i]; var d: Vector3 = grid[j][i]
 			out.append(a); out.append(b); out.append(d); out.append(b); out.append(c); out.append(d)
 
+## a box with softly rounded edges and corners (radius r), smooth-shaded: each face is a small grid pushed out
+## from an inner box, so the edges roll over instead of meeting at a hard corner. n = grid steps per face.
+static func rounded_box_mesh(size: Vector3, r: float, n := 4) -> ArrayMesh:
+	var hs := size * 0.5; r = minf(r, minf(hs.x, minf(hs.y, hs.z)) * 0.95); var inner := hs - Vector3(r, r, r)
+	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var I := PackedInt32Array()
+	var faces := [[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.UP, Vector3.FORWARD], [Vector3.UP, Vector3.BACK, Vector3.RIGHT],
+		[Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT], [Vector3.BACK, Vector3.UP, Vector3.LEFT], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
+	for f in faces:
+		var nrm: Vector3 = f[0]; var ua: Vector3 = f[1]; var va: Vector3 = f[2]
+		var base := V.size()
+		for j in n + 1:
+			for i in n + 1:
+				# grid points bunched toward the edges, where the rounding happens
+				var su := sin((float(i) / n - 0.5) * PI) ; var sv := sin((float(j) / n - 0.5) * PI)
+				var p: Vector3 = nrm * hs + va * su * hs + ua * sv * hs
+				var c := p.clamp(-inner, inner)
+				var d := (p - c); var nn := d.normalized() if d.length_squared() > 1e-9 else nrm
+				V.append(c + nn * r); Nn.append(nn)
+		for j in n:
+			for i in n:
+				var a := base + j * (n + 1) + i
+				I.append_array([a, a + 1, a + n + 2, a, a + n + 2, a + n + 1])
+	# wind the triangles so the face normals point outward (Godot: clockwise front faces)
+	for t in range(0, I.size(), 3):
+		var fnv := (V[I[t + 1]] - V[I[t]]).cross(V[I[t + 2]] - V[I[t]])
+		if fnv.dot(Nn[I[t]]) > 0.0: var tmp := I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = tmp
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_INDEX] = I
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+## the rounded box as plain triangles (same winding as box()), for the Builder; the radius defaults to a soft
+## bevel scaled to the box (up to 12 cm)
+static var _rb_cache := {}
+static func rbox(w: float, h: float, d: float, r := -1.0) -> PackedVector3Array:
+	if r < 0.0: r = minf(0.12, minf(w, minf(h, d)) * 0.22)
+	var key := Vector4(w, h, d, r)
+	if _rb_cache.has(key): return _rb_cache[key]
+	var a: Array = rounded_box_mesh(Vector3(w, h, d), r, 3).surface_get_arrays(0)
+	var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var I: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var o := PackedVector3Array()
+	for t in range(0, I.size(), 3): o.append(V[I[t]]); o.append(V[I[t + 2]]); o.append(V[I[t + 1]])
+	_rb_cache[key] = o
+	return o
+
 static func box(w: float, h: float, d: float) -> PackedVector3Array:
 	var x := w / 2; var y := h / 2; var z := d / 2
 	var v := [Vector3(-x, -y, -z), Vector3(x, -y, -z), Vector3(x, y, -z), Vector3(-x, y, -z), Vector3(-x, -y, z), Vector3(x, -y, z), Vector3(x, y, z), Vector3(-x, y, z)]

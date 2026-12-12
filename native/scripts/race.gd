@@ -53,7 +53,9 @@ func tx_(name: String) -> Texture2D:
 
 # ======================================================================= setup
 ## lets the loading screen draw between build stages (two frames: one to lay it out, one to show it)
+var _lt := 0
 func _step(f: float, what: String) -> void:
+	if Q.flag("loadprof"): print("LOADSTEP %5d ms  -> %s" % [Time.get_ticks_msec() - _lt, what]); _lt = Time.get_ticks_msec()
 	loading.emit(f, what)
 	await get_tree().process_frame; await get_tree().process_frame
 
@@ -244,7 +246,8 @@ func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
 	return m
 
 func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0, parent: Node3D = null, shadow := true) -> MeshInstance3D:
-	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(w, h, d); mi.mesh = bm
+	# soft look: rounded edges on every block (pit building, stands, walls)
+	var mi := MeshInstance3D.new(); mi.mesh = Geo.rounded_box_mesh(Vector3(w, h, d), minf(0.35, minf(w, minf(h, d)) * 0.3), 3)
 	var m := StandardMaterial3D.new(); m.albedo_color = color; m.roughness = 0.85; toon(m); mi.material_override = m
 	mi.position = pos; mi.rotation.y = rot_y
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -675,18 +678,18 @@ func _build_track() -> void:
 			elif bio == "alpine" and r4 < 0.15 and clr > 9.0: xtra.append(["boulder", p.x, p.y, 1.0 + r3 * 1.6, r3 * TAU])
 			elif rr < (0.8 if bio in ["alpine", "forest"] else (0.12 if bio in ["coast", "isle", "tropic", "desert"] else 0.45)): con.append([p.x, p.y, r3, clr])
 			else: broad.append([p.x, p.y, r3, clr])
-	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 7; cone_m.rings = 1
+	var cone_m := CylinderMesh.new(); cone_m.top_radius = 0.0; cone_m.bottom_radius = 2.2; cone_m.height = 6.5; cone_m.radial_segments = 12; cone_m.rings = 1
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
 	ink(mm_cone, 0.14)
-	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 9; crown_m.rings = 5
+	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 14; crown_m.rings = 8
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)
 	ink(mm_crown, 0.16)
-	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 5; trunk.cap_top = false; trunk.cap_bottom = false
+	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6)
 		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
@@ -695,7 +698,7 @@ func _build_track() -> void:
 	var blob_at := []
 	for it in con + broad:
 		blob_at.append([it[0], it[1], (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0) * 6.2])
-	var bm := BoxMesh.new(); bm.size = Vector3(1, 1, 1)
+	var bm := Geo.rounded_box_mesh(Vector3(1, 1, 1), 0.05, 3)   # buildings: softly rounded edges
 	var pl := ["ffb46b", "6fb6ff", "ff8aa6", "6fd69a", "ad94ff", "ffd54a"]
 	var roofs := ["e8483c", "2a8fb0", "e0961c", "5b4bd6", "2f9e57", "e0577f"]
 	if TH.biome == "desert":

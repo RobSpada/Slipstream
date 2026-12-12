@@ -82,9 +82,9 @@ func _ferris() -> void:
 	for zz in [-1.6, 1.6]:
 		b.add(Geo.cyl_between(Vector3(-6, 0, zz), hub + Vector3(0, 0, zz), 0.32, 0.22, 6), steel)
 		b.add(Geo.cyl_between(Vector3(6, 0, zz), hub + Vector3(0, 0, zz), 0.32, 0.22, 6), steel)
-	b.add(Geo.box(15, 1.2, 6), base, "t", Geo.M(0, 0.6, 0))
-	b.add(Geo.box(4, 2.6, 3), C("f2c14e"), "t", Geo.M(-8.5, 1.3, 3))   # ticket booth
-	b.add(Geo.box(4.4, 0.4, 3.4), C("e8483c"), "t", Geo.M(-8.5, 2.8, 3))
+	b.add(Geo.rbox(15, 1.2, 6), base, "t", Geo.M(0, 0.6, 0))
+	b.add(Geo.rbox(4, 2.6, 3), C("f2c14e"), "t", Geo.M(-8.5, 1.3, 3))   # ticket booth
+	b.add(Geo.rbox(4.4, 0.4, 3.4), C("e8483c"), "t", Geo.M(-8.5, 2.8, 3))
 	add_child(_mesh(b))
 	var w := Geo.Builder.new(); var n := 16
 	for side in [-1.3, 1.3]:
@@ -105,8 +105,8 @@ func _ferris() -> void:
 	spin.append([wheel, Vector3(0, 0, 1), 0.12])
 	# gondolas stay hanging upright: one MultiMesh, moved every frame
 	var gb := Geo.Builder.new()
-	gb.add(Geo.box(1.6, 1.4, 1.8), Color(1, 1, 1), "t", Geo.M(0, -1.1, 0))
-	gb.add(Geo.box(1.8, 0.2, 2.0), Color(0.85, 0.85, 0.85), "t", Geo.M(0, -0.32, 0))
+	gb.add(Geo.rbox(1.6, 1.4, 1.8), Color(1, 1, 1), "t", Geo.M(0, -1.1, 0))
+	gb.add(Geo.rbox(1.8, 0.2, 2.0), Color(0.85, 0.85, 0.85), "t", Geo.M(0, -0.32, 0))
 	gondolas = MultiMesh.new(); gondolas.transform_format = MultiMesh.TRANSFORM_3D; gondolas.use_colors = true
 	gondolas.mesh = gb.build(); gondolas.instance_count = 12
 	var gcols := ["e8483c", "2a8fb0", "f2c14e", "6fd69a", "ad94ff", "ff8aa6"]
@@ -137,17 +137,17 @@ func _cranes() -> void:
 		var col := C("d23a2a") if cx < 0 else C("2a6cff")
 		for lx in [-3.5, 3.5]:
 			for lz in [-4.0, 4.0]:
-				b.add(Geo.box(0.9, 17, 0.9), col, "t", Geo.M(cx + lx, 8.5, lz))
-			b.add(Geo.box(0.7, 0.7, 9), col, "t", Geo.M(cx + lx, 10, 0))
-			b.add(Geo.box(1.2, 0.6, 9.6), C("3a3a42"), "t", Geo.M(cx + lx, 0.3, 0))
-		b.add(Geo.box(8.6, 1.4, 1.2), col, "t", Geo.M(cx, 17.2, -4.0))
-		b.add(Geo.box(8.6, 1.4, 1.2), col, "t", Geo.M(cx, 17.2, 4.0))
+				b.add(Geo.rbox(0.9, 17, 0.9), col, "t", Geo.M(cx + lx, 8.5, lz))
+			b.add(Geo.rbox(0.7, 0.7, 9), col, "t", Geo.M(cx + lx, 10, 0))
+			b.add(Geo.rbox(1.2, 0.6, 9.6), C("3a3a42"), "t", Geo.M(cx + lx, 0.3, 0))
+		b.add(Geo.rbox(8.6, 1.4, 1.2), col, "t", Geo.M(cx, 17.2, -4.0))
+		b.add(Geo.rbox(8.6, 1.4, 1.2), col, "t", Geo.M(cx, 17.2, 4.0))
 		# the boom reaching out over the quay, the machinery house and the spreader hanging below
-		b.add(Geo.box(1.6, 1.2, 30), col, "t", Geo.M(cx, 18.4, 3.0))
-		b.add(Geo.box(5, 3, 5), C("f2f2f2"), "t", Geo.M(cx, 19.8, -6))
+		b.add(Geo.rbox(1.6, 1.2, 30), col, "t", Geo.M(cx, 18.4, 3.0))
+		b.add(Geo.rbox(5, 3, 5), C("f2f2f2"), "t", Geo.M(cx, 19.8, -6))
 		b.add(Geo.cyl_between(Vector3(cx, 24, -4), Vector3(cx, 18.8, 17), 0.15, 0.15, 4), C("f2f2f2"))
-		b.add(Geo.box(0.8, 6, 0.8), col, "t", Geo.M(cx, 21.5, -4))
-		b.add(Geo.box(3, 0.7, 6.5), C("ffd21f"), "t", Geo.M(cx, 12.5, 10 + cx * 0.3))
+		b.add(Geo.rbox(0.8, 6, 0.8), col, "t", Geo.M(cx, 21.5, -4))
+		b.add(Geo.rbox(3, 0.7, 6.5), C("ffd21f"), "t", Geo.M(cx, 12.5, 10 + cx * 0.3))
 		b.add(Geo.cyl_between(Vector3(cx, 18, 10 + cx * 0.3), Vector3(cx, 12.8, 10 + cx * 0.3), 0.06, 0.06, 3), C("2a2a2a"))
 	add_child(_mesh(b))
 
@@ -156,10 +156,10 @@ func _windmill() -> void:
 	var b := Geo.Builder.new()
 	b.add(Geo.cylinder(2.3, 3.4, 11, 10), C("f2ead8"), "t", Geo.M(0, 5.5, 0))
 	b.add(Geo.cylinder(0.0, 2.8, 3.4, 10), C("5a3a2a"), "t", Geo.M(0, 12.7, 0))
-	b.add(Geo.box(1.5, 2.4, 0.5), C("6a4a32"), "t", Geo.M(0, 1.2, 3.25))
+	b.add(Geo.rbox(1.5, 2.4, 0.5), C("6a4a32"), "t", Geo.M(0, 1.2, 3.25))
 	for y in [4.5, 8.0]:
-		b.add(Geo.box(1.0, 1.2, 0.4), C("4a6a8a"), "t", Geo.M(0, y, 3.4 - y * 0.08))
-	b.add(Geo.box(5, 0.5, 4), C("8a8478"), "t", Geo.M(0, 0.25, 0))
+		b.add(Geo.rbox(1.0, 1.2, 0.4), C("4a6a8a"), "t", Geo.M(0, y, 3.4 - y * 0.08))
+	b.add(Geo.rbox(5, 0.5, 4), C("8a8478"), "t", Geo.M(0, 0.25, 0))
 	add_child(_mesh(b))
 	var s := Geo.Builder.new()
 	s.add(Geo.cylinder(0.45, 0.45, 1.4, 8), C("3a2a20"), "t", Geo.M(0, 0, 0, PI / 2, 0, 0))
@@ -184,7 +184,7 @@ func _lighthouse() -> void:
 	b.add(Geo.cylinder(2.3, 2.3, 0.4, 12), C("2a2a30"), "t", Geo.M(0, H + 0.2, 0))
 	b.add(Geo.cylinder(1.2, 1.2, 1.8, 10), C("fff0a0", 1.2), "t", Geo.M(0, H + 1.3, 0))
 	b.add(Geo.cylinder(0.0, 1.6, 1.5, 10), C("e8283a"), "t", Geo.M(0, H + 2.95, 0))
-	b.add(Geo.box(6, 3, 4), C("f4f4f4"), "t", Geo.M(3.5, 1.5, 1.5))
+	b.add(Geo.rbox(6, 3, 4), C("f4f4f4"), "t", Geo.M(3.5, 1.5, 1.5))
 	b.add(Geo.cylinder(0.0, 4.0, 1.4, 4), C("e8283a"), "t", Geo.M(3.5, 3.7, 1.5, 0, PI / 4, 0, 1.0, 1.0, 0.7))
 	for i in 6:
 		b.add(Geo.sphere(1.2 + (i % 3) * 0.4, 6, 4), C("8a8478"), "t", Geo.M(-3.5 + (i % 3) * 1.6, 0.4, -2.5 + i * 0.9, 0, 0, 0, 1.2, 0.6, 1.0))
@@ -210,7 +210,7 @@ func _balloons() -> void:
 		for sgm in 10:
 			b.add(Geo.sphere(4.2, 1, 7, sgm * TAU / 10, TAU / 10), C(cs[sgm % 2]), "t", Geo.M(0, 6.5, 0, 0, 0, 0, 1.0, 1.15, 1.0))
 		b.add(Geo.cylinder(1.0, 1.6, 1.4, 10, true), C(cs[0], 0.85), "t", Geo.M(0, 1.8, 0))
-		b.add(Geo.box(1.2, 0.9, 1.2), C("8a5e3c"), "t", Geo.M(0, -1.4, 0))
+		b.add(Geo.rbox(1.2, 0.9, 1.2), C("8a5e3c"), "t", Geo.M(0, -1.4, 0))
 		for q in [Vector2(0.55, 0.55), Vector2(-0.55, 0.55), Vector2(0.55, -0.55), Vector2(-0.55, -0.55)]:
 			b.add(Geo.cyl_between(Vector3(q.x, -1.0, q.y), Vector3(q.x * 1.6, 1.2, q.y * 1.6), 0.04, 0.04, 3), C("3a2a20"))
 		var mi := _mesh(b); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -221,20 +221,20 @@ func _balloons() -> void:
 # ---------- bell tower (Parco) ----------
 func _campanile() -> void:
 	var b := Geo.Builder.new(); var brick := C("c8714a"); var trim := C("f2ead8")
-	b.add(Geo.box(5, 17, 5), brick, "t", Geo.M(0, 8.5, 0))
+	b.add(Geo.rbox(5, 17, 5), brick, "t", Geo.M(0, 8.5, 0))
 	for y in [5.0, 10.5, 15.5]:
-		b.add(Geo.box(5.4, 0.35, 5.4), trim, "t", Geo.M(0, y, 0))
+		b.add(Geo.rbox(5.4, 0.35, 5.4), trim, "t", Geo.M(0, y, 0))
 	for side in 4:
 		var a := side * PI / 2
 		var d := Vector3(sin(a), 0, cos(a))
-		b.add(Geo.box(1.4, 2.6, 0.2), C("3a2a20"), "t", Transform3D(Basis(Vector3.UP, a), d * 2.52 + Vector3(0, 13.2, 0)))
-		b.add(Geo.box(1.2, 1.2, 0.2), trim, "t", Transform3D(Basis(Vector3.UP, a), d * 2.55 + Vector3(0, 7.5, 0)))
+		b.add(Geo.rbox(1.4, 2.6, 0.2), C("3a2a20"), "t", Transform3D(Basis(Vector3.UP, a), d * 2.52 + Vector3(0, 13.2, 0)))
+		b.add(Geo.rbox(1.2, 1.2, 0.2), trim, "t", Transform3D(Basis(Vector3.UP, a), d * 2.55 + Vector3(0, 7.5, 0)))
 	b.add(Geo.cylinder(0.0, 3.9, 3.4, 4), C("a8452e"), "t", Geo.M(0, 18.7, 0, 0, PI / 4, 0))
 	b.add(Geo.sphere(1.1, 8, 5), C("e0961c"), "t", Geo.M(0, 9.2, 2.62, 0, 0, 0, 1, 1, 0.15))   # clock face
 	# a little church alongside
-	b.add(Geo.box(8, 6, 13), C("f2e6d0"), "t", Geo.M(7.5, 3, -2))
+	b.add(Geo.rbox(8, 6, 13), C("f2e6d0"), "t", Geo.M(7.5, 3, -2))
 	b.add(Geo.cylinder(0.0, 6.2, 3.0, 4), C("a8452e"), "t", Geo.M(7.5, 7.5, -2, 0, PI / 4, 0, 1.0, 1.0, 1.55))
-	b.add(Geo.box(2, 3.4, 0.3), C("6a4a32"), "t", Geo.M(7.5, 1.7, 4.6))
+	b.add(Geo.rbox(2, 3.4, 0.3), C("6a4a32"), "t", Geo.M(7.5, 1.7, 4.6))
 	add_child(_mesh(b))
 
 # ---------- castle keep (Ardenne) ----------
@@ -243,16 +243,16 @@ func _castle() -> void:
 	b.add(Geo.cylinder(3.8, 4.2, 13, 14), stone, "t", Geo.M(0, 6.5, 0))
 	for i in 10:
 		var a := i * TAU / 10
-		b.add(Geo.box(1.3, 1.2, 1.0), stone, "t", Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 3.7, 13.6, sin(a) * 3.7)))
+		b.add(Geo.rbox(1.3, 1.2, 1.0), stone, "t", Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 3.7, 13.6, sin(a) * 3.7)))
 	b.add(Geo.cylinder(0.0, 3.0, 4.5, 14), C("3c4660"), "t", Geo.M(0, 15.5, 0))
-	b.add(Geo.box(0.5, 1.4, 0.2), C("26262e"), "t", Geo.M(0, 9, 4.05))
-	b.add(Geo.box(0.5, 1.4, 0.2), C("26262e"), "t", Geo.M(-1.5, 5.5, 3.8, 0, -0.35, 0))
+	b.add(Geo.rbox(0.5, 1.4, 0.2), C("26262e"), "t", Geo.M(0, 9, 4.05))
+	b.add(Geo.rbox(0.5, 1.4, 0.2), C("26262e"), "t", Geo.M(-1.5, 5.5, 3.8, 0, -0.35, 0))
 	# a ruined curtain wall
 	for i in 5:
 		var h := 4.5 - absf(i - 1.5) * 0.9
-		b.add(Geo.box(3.2, h, 1.6), dark if i % 2 else stone, "t", Geo.M(5.5 + i * 3.0, h / 2, 1.0 - i * 0.6, 0, 0.2, 0))
-	b.add(Geo.box(0.12, 3.2, 0.12), C("3a3a3a"), "t", Geo.M(0, 19.3, 0))
-	b.add(Geo.box(1.6, 1.0, 0.06), C("ffd21f"), "t", Geo.M(0.85, 20.3, 0))
+		b.add(Geo.rbox(3.2, h, 1.6), dark if i % 2 else stone, "t", Geo.M(5.5 + i * 3.0, h / 2, 1.0 - i * 0.6, 0, 0.2, 0))
+	b.add(Geo.rbox(0.12, 3.2, 0.12), C("3a3a3a"), "t", Geo.M(0, 19.3, 0))
+	b.add(Geo.rbox(1.6, 1.0, 0.06), C("ffd21f"), "t", Geo.M(0.85, 20.3, 0))
 	add_child(_mesh(b))
 
 # ---------- cable car (Alpine) ----------
@@ -264,7 +264,7 @@ func _cablecar() -> void:
 		for sx in [-1.0, 1.0]:
 			b.add(Geo.cyl_between(Vector3(x + sx * 1.6, 0, -1.6), Vector3(x + sx * 0.4, h, 0), 0.22, 0.16, 4), steel)
 			b.add(Geo.cyl_between(Vector3(x + sx * 1.6, 0, 1.6), Vector3(x + sx * 0.4, h, 0), 0.22, 0.16, 4), steel)
-		b.add(Geo.box(1.4, 0.5, 4), C("d23a2a"), "t", Geo.M(x, h, 0))
+		b.add(Geo.rbox(1.4, 0.5, 4), C("d23a2a"), "t", Geo.M(x, h, 0))
 		tops.append(Vector3(x, h, 0))
 	for i in 2:
 		for z in [-1.2, 1.2]:
@@ -272,13 +272,13 @@ func _cablecar() -> void:
 	# stations at either end
 	for e: float in [-1.0, 1.0]:
 		var x := e * (L / 2 + 5)
-		b.add(Geo.box(8, 5, 7), C("f2e6d0"), "t", Geo.M(x, 2.5, 0))
+		b.add(Geo.rbox(8, 5, 7), C("f2e6d0"), "t", Geo.M(x, 2.5, 0))
 		b.add(Geo.cylinder(0.0, 6.2, 2.6, 4), C("8a3a2a"), "t", Geo.M(x, 6.3, 0, 0, PI / 4, 0, 1.0, 1.0, 0.85))
 	add_child(_mesh(b))
 	var gb := Geo.Builder.new()
-	gb.add(Geo.box(2.0, 1.8, 1.6), Color(1, 1, 1), "t", Geo.M(0, -2.2, 0))
-	gb.add(Geo.box(2.1, 0.6, 1.7), Color(0.75, 0.85, 0.95), "t", Geo.M(0, -1.6, 0))
-	gb.add(Geo.box(0.15, 1.4, 0.15), Color(0.4, 0.4, 0.45), "t", Geo.M(0, -0.7, 0))
+	gb.add(Geo.rbox(2.0, 1.8, 1.6), Color(1, 1, 1), "t", Geo.M(0, -2.2, 0))
+	gb.add(Geo.rbox(2.1, 0.6, 1.7), Color(0.75, 0.85, 0.95), "t", Geo.M(0, -1.6, 0))
+	gb.add(Geo.rbox(0.15, 1.4, 0.15), Color(0.4, 0.4, 0.45), "t", Geo.M(0, -0.7, 0))
 	gondolas = MultiMesh.new(); gondolas.transform_format = MultiMesh.TRANSFORM_3D; gondolas.use_colors = true
 	gondolas.mesh = gb.build(); gondolas.instance_count = 4
 	for i in 4: gondolas.set_instance_color(i, C(["e8283a", "ffd21f", "e8283a", "2a6cff"][i]))
@@ -295,11 +295,11 @@ func _mast() -> void:
 		var col := C("e8283a") if i % 2 == 0 else C("f4f4f4")
 		for c in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			b.add(Geo.cyl_between(Vector3(c.x * w0, y0, c.y * w0), Vector3(c.x * w1, y1, c.y * w1), 0.16, 0.14, 4), col)
-		b.add(Geo.box(w1 * 2.0, 0.18, 0.18), col, "t", Geo.M(0, y1, w1)); b.add(Geo.box(w1 * 2.0, 0.18, 0.18), col, "t", Geo.M(0, y1, -w1))
-		b.add(Geo.box(0.18, 0.18, w1 * 2.0), col, "t", Geo.M(w1, y1, 0)); b.add(Geo.box(0.18, 0.18, w1 * 2.0), col, "t", Geo.M(-w1, y1, 0))
+		b.add(Geo.rbox(w1 * 2.0, 0.18, 0.18), col, "t", Geo.M(0, y1, w1)); b.add(Geo.rbox(w1 * 2.0, 0.18, 0.18), col, "t", Geo.M(0, y1, -w1))
+		b.add(Geo.rbox(0.18, 0.18, w1 * 2.0), col, "t", Geo.M(w1, y1, 0)); b.add(Geo.rbox(0.18, 0.18, w1 * 2.0), col, "t", Geo.M(-w1, y1, 0))
 	b.add(Geo.cylinder(1.4, 1.4, 1.0, 10), C("f4f4f4"), "t", Geo.M(0, 15.5, 0))
-	b.add(Geo.box(0.2, 4, 0.2), C("e8283a"), "t", Geo.M(0, H + 2, 0))
-	b.add(Geo.box(5, 3, 4), C("d8d2c4"), "t", Geo.M(4.5, 1.5, 2))
+	b.add(Geo.rbox(0.2, 4, 0.2), C("e8283a"), "t", Geo.M(0, H + 2, 0))
+	b.add(Geo.rbox(5, 3, 4), C("d8d2c4"), "t", Geo.M(4.5, 1.5, 2))
 	add_child(_mesh(b))
 	var lb := Geo.Builder.new(); lb.add(Geo.sphere(0.45, 6, 4), Color(1.0, 0.15, 0.1), "t", Geo.M(0, H + 4.1, 0))
 	add_child(_mesh(lb, glow_mat))
@@ -308,19 +308,19 @@ func _mast() -> void:
 func _pumps() -> void:
 	var b := Geo.Builder.new(); var rock := C("c27a4c")
 	# the arch
-	b.add(Geo.box(4, 9, 5), rock, "t", Geo.M(-12, 4.5, -3, 0, 0, 0.08))
-	b.add(Geo.box(4, 9, 5), rock * 0.92, "t", Geo.M(-3, 4.5, -3, 0, 0, -0.06))
-	b.add(Geo.box(14, 3.2, 5.4), rock * 1.05, "t", Geo.M(-7.5, 10, -3))
-	b.add(Geo.box(5, 1.2, 4.6), rock * 0.85, "t", Geo.M(-7.5, 11.9, -3.2, 0, 0.3, 0.1))
+	b.add(Geo.rbox(4, 9, 5), rock, "t", Geo.M(-12, 4.5, -3, 0, 0, 0.08))
+	b.add(Geo.rbox(4, 9, 5), rock * 0.92, "t", Geo.M(-3, 4.5, -3, 0, 0, -0.06))
+	b.add(Geo.rbox(14, 3.2, 5.4), rock * 1.05, "t", Geo.M(-7.5, 10, -3))
+	b.add(Geo.rbox(5, 1.2, 4.6), rock * 0.85, "t", Geo.M(-7.5, 11.9, -3.2, 0, 0.3, 0.1))
 	for i in 2:
 		var x := 6.0 + i * 8.0; var z := 3.0 - i * 3.0
-		b.add(Geo.box(5.5, 0.4, 2.2), C("6a6a70"), "t", Geo.M(x, 0.2, z))
+		b.add(Geo.rbox(5.5, 0.4, 2.2), C("6a6a70"), "t", Geo.M(x, 0.2, z))
 		b.add(Geo.cyl_between(Vector3(x - 0.2, 0.4, z - 0.9), Vector3(x, 4.2, z), 0.14, 0.12, 4), C("ffd21f"))
 		b.add(Geo.cyl_between(Vector3(x - 0.2, 0.4, z + 0.9), Vector3(x, 4.2, z), 0.14, 0.12, 4), C("ffd21f"))
-		b.add(Geo.box(1.4, 1.4, 1.2), C("3a3a42"), "t", Geo.M(x + 1.9, 1.1, z))
+		b.add(Geo.rbox(1.4, 1.4, 1.2), C("3a3a42"), "t", Geo.M(x + 1.9, 1.1, z))
 		var bb := Geo.Builder.new()
-		bb.add(Geo.box(6.0, 0.5, 0.45), C("ffd21f"), "t", Geo.M(0.6, 0, 0))
-		bb.add(Geo.box(0.6, 1.6, 0.7), C("3a3a42"), "t", Geo.M(-2.6, -0.5, 0))   # the horse head
+		bb.add(Geo.rbox(6.0, 0.5, 0.45), C("ffd21f"), "t", Geo.M(0.6, 0, 0))
+		bb.add(Geo.rbox(0.6, 1.6, 0.7), C("3a3a42"), "t", Geo.M(-2.6, -0.5, 0))   # the horse head
 		bb.add(Geo.cyl_between(Vector3(-2.7, -1.2, 0), Vector3(-2.7, -3.6, 0), 0.05, 0.05, 3), C("2a2a2a"))
 		var beam_n := _mesh(bb); beam_n.position = Vector3(x, 4.3, z); add_child(beam_n)
 		pumps.append(beam_n)

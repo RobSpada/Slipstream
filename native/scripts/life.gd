@@ -14,10 +14,10 @@ static func crowd_mat() -> ShaderMaterial:
 ## a person: body and head (the shader paints the head skin-coloured, the body takes the instance colour)
 static func person_mesh() -> ArrayMesh:
 	var b := Geo.Builder.new()
-	b.add(Geo.box(0.46, 0.5, 0.34), Color(1, 1, 1), "t", Geo.M(0, -0.1, 0))
-	b.add(Geo.box(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(-0.29, 0.02, 0, 0, 0, 0.35))
-	b.add(Geo.box(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(0.29, 0.02, 0, 0, 0, -0.35))
-	b.add(Geo.box(0.28, 0.28, 0.26), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
+	b.add(Geo.rbox(0.46, 0.5, 0.34), Color(1, 1, 1), "t", Geo.M(0, -0.1, 0))
+	b.add(Geo.rbox(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(-0.29, 0.02, 0, 0, 0, 0.35))
+	b.add(Geo.rbox(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(0.29, 0.02, 0, 0, 0, -0.35))
+	b.add(Geo.rbox(0.28, 0.28, 0.26), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
 	return b.build()
 
 var race: Node
