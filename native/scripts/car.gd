@@ -206,6 +206,11 @@ func corners() -> Array:
 
 # ---------- damage ----------
 func impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: String) -> void:
+	var _ti := Q.t()
+	_impact(wx, wy, fdx, fdy, spd, kind)
+	Q.add("impact", _ti)
+
+func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: String) -> void:
 	if spd < 0.6: return
 	if spd > 3: spin_t = maxf(spin_t, minf(1.0, spd * 0.06))
 	var lp := to_local(wx, wy); var lx := lp.x; var ly := lp.y
@@ -295,9 +300,11 @@ func add_dent(lx: float, lz: float, depth: float, rad: float, ux: float, uz: flo
 		q[6] = minf(1.0, q[6] + sc)
 	else:
 		D2.append([lx, lz, depth, rad, ux, uz, sc, float(impN * 17 % 997) + randf() * 13.0])
-	_push_dents()
+	_dents_dirty = true   # sent to the GPU once, at the next render (contacts can add several a frame)
 
+var _dents_dirty := false
 func _push_dents() -> void:
+	_dents_dirty = false
 	if mats.is_empty(): return
 	var A := PackedVector4Array(); var Bv := PackedVector4Array()
 	for q in dmg.dents:
@@ -328,6 +335,27 @@ func _merge() -> void:
 	for k in lamp_nodes: lamp_nodes[k].mesh = null
 	if lamps_mi: lamps_mi.visible = true
 	merged = true; _lamp_state.clear()
+	hide_mask = 0; split_keys.clear(); lamp_gone = Vector4.ZERO
+	mat_body.set_shader_parameter("part_hide", 0); lamp_all.set_shader_parameter("gone", lamp_gone)
+
+## a panel that hangs or comes off leaves the merged body: only that panel becomes its own draw (it is collapsed
+## out of the merged mesh), instead of the whole car falling apart into a dozen draws
+var hide_mask := 0; var split_keys := {}; var lamp_gone := Vector4.ZERO
+func _split(k: String) -> void:
+	if not merged or split_keys.has(k): return
+	split_keys[k] = true
+	var keys: Array = model.parts.keys(); var pi := keys.find(k)
+	if pi >= 0 and part_nodes.has(k) and part_nodes[k] is MeshInstance3D:
+		hide_mask |= 1 << pi; mat_body.set_shader_parameter("part_hide", hide_mask)
+		part_nodes[k].mesh = model.parts[k]
+	if lamp_nodes.has(k):
+		lamp_nodes[k].mesh = model.lamps[k]
+		var li := lamp_keys.find(k)
+		if li >= 0: lamp_gone[li] = 1.0; lamp_all.set_shader_parameter("gone", lamp_gone)
+		_lamp_state.erase(k)
+	# lamps riding on this panel go with it
+	for lk in lamp_nodes:
+		if lamp_nodes[lk].get_parent() == part_nodes.get(k) and not split_keys.has(lk): _split(lk)
 
 func _unmerge() -> void:
 	if not merged: return
@@ -347,6 +375,7 @@ func _concat(src: Array, uv_mode: int) -> ArrayMesh:
 	for sm in src:
 		var m: Mesh = sm[0]; var off: Vector3 = sm[1]; var us: Vector2 = sm[2]
 		var xf: Transform3D = sm[3] if sm.size() > 3 else Transform3D(Basis(), off)
+		var tag: float = float(sm[4]) if sm.size() > 4 else 0.0   # part number (merged body), for collapsing it out later
 		var flip := xf.basis.determinant() < 0
 		var nb := xf.basis.inverse().transposed()
 		for si in m.get_surface_count():
@@ -367,7 +396,7 @@ func _concat(src: Array, uv_mode: int) -> ArrayMesh:
 			for q in v.size():
 				if uv_mode == 0: U.append(us)
 				else: U.append((uu[q] if uu != null and (uu as PackedVector2Array).size() == v.size() else Vector2.ZERO) + us)
-				U2.append(u2[q] if has2 else Vector2.ZERO)
+				U2.append(Vector2((u2[q] as Vector2).x if has2 else 0.0, tag) if tag > 0 else (u2[q] if has2 else Vector2.ZERO))
 			var idx = a[Mesh.ARRAY_INDEX]
 			var tri := PackedInt32Array()
 			if idx != null and (idx as PackedInt32Array).size() > 0: tri = idx
@@ -382,11 +411,13 @@ func _concat(src: Array, uv_mode: int) -> ArrayMesh:
 
 func _merge_mesh() -> ArrayMesh:
 	var srcs := [[model.body, Vector3.ZERO, Vector2.ZERO]]
-	for k in model.parts: srcs.append([model.parts[k], model.home[k], Vector2.ZERO])
+	var pi := 0
+	for k in model.parts:
+		pi += 1; srcs.append([model.parts[k], model.home[k], Vector2.ZERO, Transform3D(Basis(), model.home[k]), pi])
 	return _concat(srcs, 1)
 
 func detach_part(k: String) -> void:
-	_unmerge()
+	_split(k)
 	var n: Node3D = part_nodes.get(k)
 	if n == null or not n.visible: return
 	if Fx.i: Fx.i.debris(n, self, 0.6, false)
@@ -519,7 +550,7 @@ func sync_visuals() -> void:
 	var P: Dictionary = dmg.parts
 	if merged:
 		for k in model.parts:
-			if P.get(k, 1.0) < 0.5: _unmerge(); break
+			if P.get(k, 1.0) < 0.5: _split(k)
 	var hang := func(k: String, rx: float, rz: float, dy: float) -> void:
 		var m: Node3D = part_nodes.get(k)
 		if m == null or P.get(k, 0) <= 0: return
@@ -545,6 +576,7 @@ func sync_visuals() -> void:
 
 func render(alpha: float) -> void:
 	if root == null: return
+	if _dents_dirty: _push_dents()
 	var dh := wrapf(hd - phd, -PI, PI)
 	ix = px + (x - px) * alpha; iy = py + (y - py) * alpha
 	var h := phd + dh * alpha
@@ -563,7 +595,7 @@ func render(alpha: float) -> void:
 		var st := Vector2(e, 1.0 if ok else 0.0)
 		if _lamp_state.get(k, Vector2(-1, -1)) != st:
 			_lamp_state[k] = st; changed = true
-			if merged: lamp_all.set_shader_parameter("tint%d" % li, tn)
+			if merged and not split_keys.has(k): lamp_all.set_shader_parameter("tint%d" % li, tn)
 			elif lamp_mats.has(k):
 				lamp_mats[k].set_shader_parameter("energy", e); lamp_mats[k].set_shader_parameter("tint", tn)
 	if changed and merged: lamp_all.set_shader_parameter("energy", en)
@@ -647,10 +679,16 @@ static func wall_collide(car: Car, T: Track, dt: float) -> void:
 				Fx.i.spark(wx, wy, 0.4, 2 + int(absf(vt) / 12.0), car.vx, car.vy)
 				if car.is_player: Fx.i.rumble(0.18)
 
+## corners for this physics step, worked out once per car (not once per pair); Race calls it before the pair tests
+var cn: Array = []; var brad2 := 0.0
+func cache_corners() -> void:
+	cn = corners(); brad2 = L2 * L2 + W2 * W2
+
 static func car_collide(A: Car, B: Car) -> void:
 	var dx := B.x - A.x; var dy := B.y - A.y
-	if dx * dx + dy * dy > 40: return
-	var ca := A.corners(); var cb := B.corners()
+	var rr := sqrt(A.brad2) + sqrt(B.brad2) + 0.05
+	if dx * dx + dy * dy > rr * rr: return
+	var ca := A.cn; var cb := B.cn
 	var axes := [Vector2(cos(A.hd), sin(A.hd)), Vector2(-sin(A.hd), cos(A.hd)), Vector2(cos(B.hd), sin(B.hd)), Vector2(-sin(B.hd), cos(B.hd))]
 	var minO := INF; var n := Vector2.ZERO
 	for ax in axes:
@@ -677,6 +715,7 @@ static func car_collide(A: Car, B: Car) -> void:
 	else: pp = Vector2((A.x + B.x) / 2.0, (A.y + B.y) / 2.0)
 	var nx := n.x; var ny := n.y; var tm := A.mass + B.mass
 	A.x -= nx * minO * B.mass / tm; A.y -= ny * minO * B.mass / tm; B.x += nx * minO * A.mass / tm; B.y += ny * minO * A.mass / tm
+	A.cn = A.corners(); B.cn = B.corners()   # pushed apart: fresh corners for the rest of this step's pairs
 	var rax := pp.x - A.x; var ray := pp.y - A.y; var rbx := pp.x - B.x; var rby := pp.y - B.y
 	var vax := A.vx - A.w * ray; var vay := A.vy + A.w * rax; var vbx := B.vx - B.w * rby; var vby := B.vy + B.w * rbx
 	var rvx := vbx - vax; var rvy := vby - vay; var vn := rvx * nx + rvy * ny

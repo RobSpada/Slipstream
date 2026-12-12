@@ -7,6 +7,14 @@ uniform vec3 tint1 : source_color = vec3(1.0);
 uniform vec3 tint2 : source_color = vec3(1.0);
 uniform vec3 tint3 : source_color = vec3(1.0);
 
+uniform vec4 gone = vec4(0.0);   // a lamp now drawn on its own (broken off): collapsed out of this draw
+
+void vertex() {
+	int i = int(UV.x + 0.5);
+	float g = i == 0 ? gone.x : (i == 1 ? gone.y : (i == 2 ? gone.z : gone.w));
+	if (g > 0.5) VERTEX = vec3(0.0);
+}
+
 void fragment() {
 	int i = int(UV.x + 0.5);
 	vec3 t = i == 0 ? tint0 : (i == 1 ? tint1 : (i == 2 ? tint2 : tint3));

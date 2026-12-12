@@ -13,6 +13,7 @@ uniform float half_l = 2.1;
 uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
+uniform float paint_sat = 1.18;
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
 uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
 uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
@@ -28,6 +29,7 @@ void vertex() {
 	float sc = 0.0;
 	vec3 d = dent_apply(base, sc);
 	VERTEX += d;
+	if (part_hide != 0 && UV2.y > 0.5 && ((part_hide >> (int(UV2.y + 0.5) - 1)) & 1) != 0) VERTEX = vec3(0.0);
 	v_op = base; v_on = NORMAL; v_dmg = min(sc, 1.0); v_def = clamp(length(d) * 22.0, 0.0, 1.0);
 }
 
@@ -98,8 +100,8 @@ void fragment() {
 		rough = mix(mix(rough, 0.75, primer), 0.3, bare);
 		metal = mix(metal, 1.0, bare);
 	}
-	// soft look: paint eased toward pastel (a little less saturated, a touch lighter), so even a loud colour sits calmly
-	albedo = mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, 0.8) * 0.96 + 0.03;
+	// the cars carry the colour: paint a touch richer than the soft world around it, so they read clearly
+	albedo = max(mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, paint_sat), vec3(0.0));
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine

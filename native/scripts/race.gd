@@ -1303,7 +1303,7 @@ func _update(dt: float) -> void:
 	else: P.throttle = 0; P.brake = 0
 	acc += dt
 	var steps := 0
-	var max_steps := 4 if Q.low else 10
+	var max_steps := 6 if Q.low else 10   # up to 50 ms of catch-up: a heavy crash frame no longer puts the race into slow motion
 	while acc >= h and steps < max_steps:
 		acc -= h; steps += 1; time += h
 		var go := time >= 0
@@ -1322,6 +1322,7 @@ func _update(dt: float) -> void:
 			c.step(h, T)
 		Q.add("phys", _t); _t = Q.t()
 		if go:
+			for c in cars: c.cache_corners()
 			for a in cars.size():
 				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
 			for c in cars: Car.wall_collide(c, T, h)

@@ -4,11 +4,11 @@ extends Control
 ## progress bar and what is being built right now. Drawn over everything (its own CanvasLayer) and faded out when
 ## the race is ready.
 
-const MAG := Color("b866c9")   # soft orchid accent (calm look)
-const MAG_HI := Color("c985d8")
-const INK := Color("f5f1ea")
-const MUTED := Color("aaa3b4")
-const BG := Color("25232d")
+const MAG := Color("c25bd6")   # orchid accent: the game's magenta, a little calmer
+const MAG_HI := Color("d47ee4")
+const INK := Color("f7f3ec")
+const MUTED := Color("a3a9c2")
+const BG := Color("1b1f33")
 const SK := 0.0   # upright (calm look)
 
 var title := ""; var sub := ""; var what := ""

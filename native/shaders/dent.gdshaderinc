@@ -6,6 +6,7 @@ uniform int dent_n = 0;
 uniform vec4 dA[32];   // x, z, depth, radius
 uniform vec4 dB[32];   // push dir x, push dir z, scuff, seed
 uniform vec3 part_off = vec3(0.0);
+uniform int part_hide = 0;   // merged body: parts (bit = UV2.y - 1) now drawn on their own, collapsed out of it
 uniform float buckle = 0.7;
 uniform float half_w = 0.86;
 

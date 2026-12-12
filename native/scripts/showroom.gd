@@ -22,7 +22,7 @@ func _ready() -> void:
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
 	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("2a2733")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.5; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.adjustment_enabled = true; env.adjustment_saturation = 0.74; env.adjustment_contrast = 0.94; env.adjustment_brightness = 1.03; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.adjustment_enabled = true; env.adjustment_saturation = 0.95; env.adjustment_contrast = 1.0; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
 	var key := DirectionalLight3D.new(); key.light_energy = 0.95; key.light_color = Color(1.0, 0.95, 0.88); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
 	_garage()
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
@@ -153,7 +153,7 @@ func _garage() -> void:
 	Race.toon(rm); room.material_override = rm; add_child(room)
 	# ---- the neon sign over the roller door, and strip lights along the top of the side walls
 	var nm := StandardMaterial3D.new(); nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; nm.albedo_texture = load("res://tex/grass_logos.png")
-	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.2, 0.78, 1.3); nm.uv1_scale = Vector3(1, 0.25, 1)
+	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.45, 0.62, 1.6); nm.uv1_scale = Vector3(1, 0.25, 1)
 	var sign_q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(6.0, 1.5); sign_q.mesh = qm; sign_q.material_override = nm
 	sign_q.position = Vector3(0, 6.0, -Dp + 0.3); add_child(sign_q)
 	var lb := Geo.Builder.new()

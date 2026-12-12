@@ -91,6 +91,7 @@ func _ready() -> void:
 			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
+	elif args.has("pileup"): await _pileup(args["pileup"])
 	elif args.has("crash"): await _crash()
 	elif args.has("store"): await _store(args.store)
 	elif args.has("meshstat"): _meshstat()
@@ -620,6 +621,37 @@ func _gantry(trk: String) -> void:
 		var d3 := Vector3(d.x, 0.0, d.y)
 		R.camera.position = d3 + Vector3(0, 70, 38); R.camera.look_at(d3, Vector3.UP)
 		await _frames(3); await _snap("boards_" + trk)
+
+## a pile-up: after the start every car is thrown at the same spot and they keep grinding into each other;
+## prints where the frame time goes (the phone profile when run with --low)
+func _pileup(trk: String) -> void:
+	Q.prof = true
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.govern = false
+	R.ais.append(AIDriver.new(R.player, R.T, 0.9))
+	while R.time < 2.5: await get_tree().process_frame
+	Q.ft.clear(); Q._acc.clear(); Q._frames = 0; Q._t0 = 0
+	var t_end := Time.get_ticks_msec() + 9000; var throws := 0; var mx_s := 0; var mx_p := 0.0
+	var j0 := (R.player.idx + 40) % R.T.N
+	while Time.get_ticks_msec() < t_end:
+		if throws % 25 == 0:
+			# throw everyone at the point 40 m ahead of the player, from all sides
+			var cx: float = R.T.x[j0]; var cy: float = R.T.y[j0]
+			for k in R.cars.size():
+				var c: Car = R.cars[k]; var ang := TAU * k / R.cars.size()
+				c.x = cx + cos(ang) * 9.0; c.y = cy + sin(ang) * 9.0; c.hd = ang + PI
+				c.vx = -cos(ang) * 16.0; c.vy = -sin(ang) * 16.0
+		throws += 1
+		await get_tree().process_frame
+		mx_s = maxi(mx_s, R.last_script_us); mx_p = maxf(mx_p, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+	var hits := 0; var dents := 0
+	for c in R.cars: hits += c.hits; dents += c.dmg.dents.size()
+	print("PILEUP hits=%d dents=%d debris=%d max_script=%.1fms max_physics=%.1fms" % [hits, dents, R.fx.debris_list.size(), mx_s / 1000.0, mx_p])
+	print(Q.frame_report())
+	get_tree().quit()
 
 func _crash() -> void:
 	var sr = main.showroom

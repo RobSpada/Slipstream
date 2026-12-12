@@ -6,17 +6,17 @@ signal start_race(cfg: Dictionary)
 
 # ---- the look: dark "pit wall" glass, magenta for what you press, yellow for money and highlights, slanted
 # buttons and bold italic type (racing livery, not a settings app)
-const MAG := Color("b866c9")   # soft orchid accent (calm look)
-const MAG_HI := Color("c985d8")
-const INK := Color("f5f1ea")
-const MUTED := Color("aaa3b4")
-const YEL := Color("f0cf72")
-const GOOD := Color("86d3a2")
-const BAD := Color("e8878d")
-const WARN := Color("e8a777")
-const CARD := Color("373443")
-const CARD_HI := Color("454154")
-const BG := Color(0.17, 0.16, 0.21, 0.93)
+const MAG := Color("c25bd6")   # orchid accent: the game's magenta, a little calmer
+const MAG_HI := Color("d47ee4")
+const INK := Color("f7f3ec")
+const MUTED := Color("a3a9c2")
+const YEL := Color("f6c453")
+const GOOD := Color("62d49b")
+const BAD := Color("f2727a")
+const WARN := Color("f4a25a")
+const CARD := Color("262c45")
+const CARD_HI := Color("313a5c")
+const BG := Color(0.105, 0.12, 0.2, 0.93)   # deep dusk navy
 const SK := 0.0   # slant of buttons and plates (none: the calm look is upright and rounded)
 var theme_: Theme
 var fb: FontVariation; var fi: FontVariation; var fr: FontVariation; var fcap: FontVariation
@@ -53,9 +53,9 @@ func _ready() -> void:
 	theme_.set_stylebox("normal", "Button", _sb(CARD, 12, 14, SK, Color(0, 0, 0, 0.35)))
 	theme_.set_stylebox("hover", "Button", _sb(CARD_HI, 12, 14, SK, Color(0, 0, 0, 0.35)))
 	theme_.set_stylebox("pressed", "Button", _sb(CARD_HI.lightened(0.08), 12, 14, SK, Color(0, 0, 0, 0.0)))
-	theme_.set_stylebox("disabled", "Button", _sb(Color("2b2934"), 12, 14, SK))
+	theme_.set_stylebox("disabled", "Button", _sb(Color("20253b"), 12, 14, SK))
 	theme_.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	theme_.set_color("font_color", "Button", INK); theme_.set_color("font_disabled_color", "Button", Color("6f6a7c"))
+	theme_.set_color("font_color", "Button", INK); theme_.set_color("font_disabled_color", "Button", Color("666d88"))
 	theme_.set_color("font_hover_color", "Button", INK); theme_.set_color("font_pressed_color", "Button", INK)
 	theme_.set_font("font", "Button", fb)
 	theme_.set_color("font_color", "Label", INK)
@@ -117,11 +117,11 @@ func btn(t: String, cb: Callable, kind := "", disabled := false, sz := 18) -> Bu
 			b.add_theme_stylebox_override("pressed", _sb(MAG.darkened(0.12), 12, 14, SK))
 			for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color.WHITE)
 		"dark":
-			for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, _sb(Color("2b2934") if st != "pressed" else Color("353240"), 12, 14, SK))
+			for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, _sb(Color("20253b") if st != "pressed" else Color("2a3150"), 12, 14, SK))
 		"yellow":
 			b.add_theme_stylebox_override("normal", _sb(YEL, 12, 14, SK, YEL.darkened(0.4))); b.add_theme_stylebox_override("hover", _sb(YEL.lightened(0.1), 12, 14, SK))
 			b.add_theme_stylebox_override("pressed", _sb(YEL.darkened(0.1), 12, 14, SK))
-			for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color("2a2731"))
+			for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color("1f2236"))
 		"link":
 			for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
 			b.add_theme_color_override("font_color", MUTED)
@@ -207,7 +207,7 @@ func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 		var bb := btn("", func(): go(back), "dark", false, 20); bb.custom_minimum_size = Vector2(60, 56)
 		var ic := Icon.make("back", Color.WHITE, 26); ic.set_anchors_and_offsets_preset(Control.PRESET_CENTER); ic.position -= Vector2(13, 13); bb.add_child(ic)
 		top.add_child(bb)
-	var tp := PanelContainer.new(); tp.add_theme_stylebox_override("panel", _sb(Color(0.17, 0.16, 0.21, 0.88), 12, 16, SK)); tp.size_flags_vertical = Control.SIZE_SHRINK_CENTER; top.add_child(tp)
+	var tp := PanelContainer.new(); tp.add_theme_stylebox_override("panel", _sb(Color(0.105, 0.12, 0.2, 0.88), 12, 16, SK)); tp.size_flags_vertical = Control.SIZE_SHRINK_CENTER; top.add_child(tp)
 	var tv := VBoxContainer.new(); tv.add_theme_constant_override("separation", 0); tp.add_child(tv)
 	tv.add_child(lbl(title.to_upper(), 30, Color.WHITE, fi))
 	tv.add_child(_slash(110))
@@ -242,7 +242,7 @@ func _slash(w: float) -> Control:
 
 ## money and level, bottom left of every screen
 func _wallet() -> Control:
-	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color(0.17, 0.16, 0.21, 0.85), 12, 12, SK)); pc.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color(0.105, 0.12, 0.2, 0.85), 12, 12, SK)); pc.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var h := hbox(10); pc.add_child(h)
 	h.add_child(_plate("LV %d" % Progress.level(), MAG, 18))
 	h.add_child(Icon.make("coin", YEL, 22))
@@ -387,7 +387,7 @@ var welcomed := false
 func _welcome() -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.6); _fill_parent(dim); add_child(dim)
 	var cc := CenterContainer.new(); _fill_parent(cc); dim.add_child(cc)
-	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color("2a2833"), 16, 30)); cc.add_child(pc)
+	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color("1d2236"), 16, 30)); cc.add_child(pc)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size = Vector2(540, 0); pc.add_child(v)
 	var hl := hbox(0); hl.add_child(lbl("WELCOME TO ", 30, Color.WHITE, fi)); hl.add_child(lbl("SLIP", 30, MAG, fi)); hl.add_child(lbl("STREAM", 30, Color.WHITE, fi)); v.add_child(hl)
 	v.add_child(_slash(140))
@@ -459,7 +459,7 @@ func perf_results(rows: Array, info: Dictionary) -> void:
 func confirm(msg: String, yes: Callable, yes_txt := "Erase") -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.6); _fill_parent(dim); add_child(dim)
 	var cc := CenterContainer.new(); _fill_parent(cc); dim.add_child(cc)
-	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(460, 0); p.add_theme_stylebox_override("panel", _sb(Color("2a2833"), 16, 26)); cc.add_child(p)
+	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(460, 0); p.add_theme_stylebox_override("panel", _sb(Color("1d2236"), 16, 26)); cc.add_child(p)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 16); p.add_child(v)
 	v.add_child(lbl(msg, 19, INK, null, true))
 	var h := hbox(10); v.add_child(h)
@@ -503,11 +503,11 @@ func level_bar() -> Control:
 
 func _swatch(col: String, sel: bool, locked_txt: String, cb: Callable) -> Button:
 	var sw := Button.new(); sw.custom_minimum_size = Vector2(48, 48)
-	var s := StyleBoxFlat.new(); s.bg_color = Color.html(col) if col != "" else Color("3d3a4a"); s.set_corner_radius_all(10); s.anti_aliasing = true
+	var s := StyleBoxFlat.new(); s.bg_color = Color.html(col) if col != "" else Color("343c5c"); s.set_corner_radius_all(10); s.anti_aliasing = true
 	if sel:
 		s.border_color = Color.WHITE; s.set_border_width_all(3); s.expand_margin_left = 2; s.expand_margin_right = 2; s.expand_margin_top = 2; s.expand_margin_bottom = 2
 	if locked_txt != "":
-		s.bg_color = s.bg_color.lerp(Color("2a2833"), 0.6)
+		s.bg_color = s.bg_color.lerp(Color("1d2236"), 0.6)
 		sw.text = locked_txt; sw.add_theme_font_size_override("font_size", 11); sw.add_theme_font_override("font", fb)
 		for k in ["font_color", "font_hover_color", "font_pressed_color"]: sw.add_theme_color_override(k, INK)
 	elif col == "":
@@ -587,7 +587,7 @@ func challenges() -> void:
 func rewards_block(rep: Dictionary, cash: int) -> void:
 	h4("Rewards")
 	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
-	if cash > 0: f.add_child(_plate("+" + D.money(cash), YEL, 16, Color("2a2731")))
+	if cash > 0: f.add_child(_plate("+" + D.money(cash), YEL, 16, Color("1f2236")))
 	f.add_child(_plate("+%d XP" % rep.xp, MAG, 16))
 	if rep.streak > 0: f.add_child(_plate("Day %d streak +%s" % [rep.streak, D.money(rep.streak_cash)], WARN, 14))
 	var xl := []
@@ -757,7 +757,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 	if main_ref: main_ref.showroom.podium(0 if out.dnf else int(out.playerPos))
 	var head := hbox(18); body.add_child(head)
 	var pos_s := "DNF" if out.dnf else "P%d" % out.playerPos
-	head.add_child(_plate(pos_s, BAD if out.dnf else (MAG if out.playerPos > 3 else [YEL, Color("d8dde6"), Color("d8a57e")][out.playerPos - 1]), 56, Color.WHITE if out.dnf or out.playerPos > 3 else Color("2a2731")))
+	head.add_child(_plate(pos_s, BAD if out.dnf else (MAG if out.playerPos > 3 else [YEL, Color("d8dde6"), Color("d8a57e")][out.playerPos - 1]), 56, Color.WHITE if out.dnf or out.playerPos > 3 else Color("1f2236")))
 	var hv := VBoxContainer.new(); hv.alignment = BoxContainer.ALIGNMENT_CENTER; head.add_child(hv)
 	hv.add_child(lbl(("RETIRED" if out.dnf else (["WINNER!", "SECOND", "THIRD"][out.playerPos - 1] if out.playerPos <= 3 else "FINISHED")), 22, Color.WHITE, fi))
 	if out.best != null: hv.add_child(lbl("Best lap " + D.fmt_time(out.best), 15, MUTED, fb))

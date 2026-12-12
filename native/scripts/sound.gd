@@ -293,17 +293,25 @@ func play(k: String, vol := 1.0, pitch := 1.0) -> void:
 	var p := pool[pool_k]; pool_k = (pool_k + 1) % pool.size()
 	p.stream = streams[k]; p.volume_db = _db(vol); p.pitch_scale = pitch; p.play()
 
+var _race: Node = null
 func near(car) -> float:
-	var R = get_tree().get_first_node_in_group("race")
+	if _race == null or not is_instance_valid(_race): _race = get_tree().get_first_node_in_group("race")
+	var R = _race
 	if car == null or R == null or R.player == null or car.is_player: return 1.0
 	var d := Vector2(car.x - R.player.x, car.y - R.player.y).length()
 	return 1.0 / (1.0 + pow(d / 14.0, 2))
 
+var _crash_ms := -1000; var _crash_loud := 0.0
 func crash(sev: float, car) -> void:
 	if sev < 0.6: return
 	var k := near(car)
 	if k < 0.04: return
 	var s: float = minf(sev, 16.0) / 16.0
+	# a pile-up reports many contacts a frame (both cars of every pair): one crash sound per ~90 ms, unless a
+	# clearly bigger hit comes in. Each sound start costs real time on phones, and stacked copies just sound muddy.
+	var now := Time.get_ticks_msec(); var loud := s * k
+	if now - _crash_ms < 90 and loud < _crash_loud * 1.5: return
+	_crash_ms = now; _crash_loud = loud
 	var tier := 0 if s < 0.25 else (1 if s < 0.6 else 2)
 	play("crash_%d" % tier, (0.25 + s * 0.45) * k, randf_range(0.92, 1.08))
 	play("crash_real_%d" % tier, (0.4 + s * 0.6) * k, randf_range(0.94, 1.06))

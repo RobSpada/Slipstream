@@ -162,11 +162,16 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 var amb_node: MeshInstance3D
 
 # ---------- emitters (track x/y map to world x/z) ----------
+## a pile-up asks for hundreds of sparks and shards in one frame; past a budget per frame more add nothing you can
+## see, only time on phones
+var budget := 120
 func spark(x: float, y: float, h: float, n: int, cvx: float, cvy: float) -> void:
+	n = mini(n, budget); budget -= n
 	for k in n:
 		sparks.emit(Vector3(x, h, y), Vector3(cvx * 0.6 + (randf() - 0.5) * 9, 1 + randf() * 4, cvy * 0.6 + (randf() - 0.5) * 9), 0.25 + randf() * 0.4, Color(4, 2.6 + randf() * 0.8, 0.9), 1.0, now)
 
 func shards(car: Car, lx: float, ly: float, n: int) -> void:
+	n = mini(n, budget); budget -= n
 	var c := cos(car.hd); var s := sin(car.hd); var x := car.x + c * lx - s * ly; var y := car.y + s * lx + c * ly
 	for k in n:
 		var b := 0.75 + randf() * 0.5
@@ -259,7 +264,7 @@ func debris(node: Node3D, car: Car, power: float, is_wheel: bool) -> void:
 	if is_wheel: av += Vector3.UP.cross(Vector3(v.x, 0, v.z)) / car.r
 	rb.angular_velocity = av
 	debris_list.append(rb)
-	if debris_list.size() > (16 if Q.low else 40):
+	if debris_list.size() > (12 if Q.low else 40):
 		var old: RigidBody3D = debris_list.pop_front(); old.queue_free()
 
 func _aabb(n: Node3D) -> AABB:
@@ -273,7 +278,7 @@ func _aabb(n: Node3D) -> AABB:
 	return ab
 
 func update(dt: float, focus: Vector2) -> void:
-	now += dt
+	now += dt; budget = 60 if Q.low else 120
 	for s in [sparks, flames, glass, smoke, spray, confetti_s, fireworks]:
 		if s == null: continue
 		var live: bool = now < s.until
