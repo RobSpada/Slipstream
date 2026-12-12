@@ -145,17 +145,21 @@ const SWAY := { "palm": 0.03, "pine": 0.012, "cypress": 0.01, "stonepine": 0.012
 static func library(kinds: Array, biome: String) -> ArrayMesh:
 	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var C := PackedColorArray(); var U2 := PackedVector2Array(); var I := PackedInt32Array()
 	for id in kinds.size():
-		var b := Geo.Builder.new(); _kind(b, kinds[id], biome)
-		if b.pos.is_empty(): continue
-		# rounded, soft shading on the natural things (rocks, bushes, trees); man-made ones keep their edges
-		var soft: bool = kinds[id] in SOFT
-		var a: Array = b.build(Vector3.ZERO, 89.0 if soft else 40.0).surface_get_arrays(0)
+		# the Blender-built model when there is one (soft shapes, baked occlusion), else the code-built fallback
+		var k: String = kinds[id]
+		var bio: String = { "park": "default", "hills": "default", "city": "default", "italy": "default" }.get(biome, biome)
+		var a: Array = Models.pick([k + "_" + bio, k + "_default", k])
+		if a.is_empty():
+			var b := Geo.Builder.new(); _kind(b, k, biome)
+			if b.pos.is_empty(): continue
+			var soft: bool = k in SOFT
+			a = b.build(Vector3.ZERO, 89.0 if soft else 40.0).surface_get_arrays(0)
 		var base := V.size(); var sw: float = SWAY.get(kinds[id], 0.0)
 		var P: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		V.append_array(P); Nn.append_array(a[Mesh.ARRAY_NORMAL]); C.append_array(a[Mesh.ARRAY_COLOR])
 		for p in P: U2.append(Vector2(id, sw * maxf(0.0, p.y)))
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-		for k in idx: I.append(k + base)
+		for q in idx: I.append(q + base)
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV2] = U2; arr[Mesh.ARRAY_INDEX] = I
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

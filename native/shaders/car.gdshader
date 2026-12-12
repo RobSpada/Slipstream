@@ -13,7 +13,7 @@ uniform float half_l = 2.1;
 uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
-uniform float paint_sat = 1.18;
+uniform float paint_sat = 1.0;
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
 uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
 uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
@@ -102,6 +102,9 @@ void fragment() {
 	}
 	// the cars carry the colour: paint a touch richer than the soft world around it, so they read clearly
 	albedo = max(mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, paint_sat), vec3(0.0));
+	// soft occlusion: the body darkens gently toward the sills and underneath (light from the sky can't reach
+	// there), so the rounded shape reads even from the race camera
+	albedo *= mix(0.68, 1.0, smoothstep(0.22, 0.8, v_op.y)) * mix(0.85, 1.0, smoothstep(-0.2, 0.4, v_on.y));
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine

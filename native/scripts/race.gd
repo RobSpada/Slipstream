@@ -120,7 +120,7 @@ func _test_flags() -> void:
 	hud.begin(self)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
-const SOFT_SAT := 0.66; const SOFT_CON := 0.88
+const SOFT_SAT := 0.9; const SOFT_CON := 0.92   # the palette is soft by design: only a light grade on top
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
@@ -161,7 +161,7 @@ func _build_environment() -> void:
 	var tn: Color = gr[0]
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
-	tn.a *= 1.4   # a slightly stronger, creamy wash: part of the soft look
+
 	Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
@@ -321,7 +321,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	if _gshader == null:
 		_gshader = Shader.new()
 		var code: String = (load("res://shaders/ground.gdshader") as Shader).code
-		if Q.low and not Q.flag("pixlit"): code = code.replace("render_mode diffuse_toon,", "render_mode vertex_lighting, diffuse_toon,")
+		if Q.low and not Q.flag("pixlit"): code = code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
 		_gshader.code = code
 	var m := ShaderMaterial.new(); m.shader = _gshader
 	var pa: Array = TH.get("patch", ["000000", 0.0])
@@ -333,7 +333,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
 	m.set_shader_parameter("water_t", water_t)
 	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
-	var deep := Color.html(TH.get("water_col", "2f86c8")) * wk; var shallow := Color.html("5fd0d8") * wk; var beach := Color.html(TH.get("shore", "ead9a6")) * wk * (0.8 if W.wet else 1.0)
+	var deep := Color.html(TH.get("water_col", "5aa6c8")) * wk; var shallow := Color.html("9ad8d6") * wk; var beach := Color.html(TH.get("shore", "ecd3a3")) * wk * (0.8 if W.wet else 1.0)
 	m.set_shader_parameter("w_deep", deep); m.set_shader_parameter("w_shallow", shallow); m.set_shader_parameter("w_beach", beach)
 	m.set_shader_parameter("w_glint", Color(1, 1, 1) * (0.5 if W.night else 0.9))
 	return m
@@ -388,8 +388,8 @@ func _build_track() -> void:
 	var b := T.bounds
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
 	var gbase := Color.html(TH.get("ground", T.def.ground))
-	var sat_k := 1.55 if TH.tex == "grass" else 1.1
-	var gc := _lit_ground(Color.from_hsv(gbase.h + 0.03, minf(1.0, gbase.s * sat_k), gbase.v * 0.78))
+	# the palette colour as designed (no saturation boost)
+	var gc := _lit_ground(Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.15), gbase.v * 0.64))
 	var gtex := tx_("noise_" + TH.tex)
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.material_override = _ground_mat(gtex); add_child(ground)
@@ -425,8 +425,9 @@ func _build_track() -> void:
 		return [a, bb, ca, 0.012, cb], verge_mat)
 	# asphalt colour by landscape: sun-bleached and warm in the desert, fresh and dark at the docks
 	var at: Color = { "desert": Color(1.12, 1.04, 0.92), "city": Color(0.86, 0.86, 0.88), "alpine": Color(0.98, 1.0, 1.04), "italy": Color(1.05, 1.0, 0.94) }.get(TH.biome, Color(1, 1, 1))
-	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.40 * at.r, 0.42 * at.g, 0.48 * at.b), 0.02], road)
-	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.35 * at.r, 0.365 * at.g, 0.42 * at.b), 0.022], road)
+	# palette tarmac: a warm violet grey, the racing line a soft shade darker
+	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
+	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r, 0.305 * at.g, 0.355 * at.b), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
@@ -708,7 +709,16 @@ func _build_track() -> void:
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
 	ink(mm_cone, 0.14)
-	var crown_m := SphereMesh.new(); crown_m.radius = 2.6; crown_m.height = 5.2; crown_m.radial_segments = 14; crown_m.rings = 8
+	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
+	var crown_m: Mesh = null
+	var ca: Array = Models.arrays("tree_round")
+	if not ca.is_empty():
+		var cv: PackedVector3Array = (ca[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+		for vi in cv.size(): cv[vi] *= 1.7
+		var ca2 := ca.duplicate(); ca2[Mesh.ARRAY_VERTEX] = cv
+		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca2); crown_m = am
+	else:
+		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
 		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)

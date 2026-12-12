@@ -16,14 +16,14 @@ var vel := IDLE; var drag_id := -1; var dragging := false; var d0 := Vector2.ZER
 func _ready() -> void:
 	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; add_child(we)
 	var sky := Sky.new(); var sm := ShaderMaterial.new(); sm.shader = preload("res://shaders/sky.gdshader")
-	sm.set_shader_parameter("top", Color.html("8d959c")); sm.set_shader_parameter("hor", Color.html("6f777e")); sm.set_shader_parameter("gnd", Color.html("3c4146"))
+	sm.set_shader_parameter("top", Color.html("8f8aa0")); sm.set_shader_parameter("hor", Color.html("807870")); sm.set_shader_parameter("gnd", Color.html("4a4540"))
 	sm.set_shader_parameter("sun_e", 0.0)
 	var spots := PackedVector3Array([Vector3(0.1, 1, 0.15).normalized(), Vector3(1, 0.3, 0.7).normalized(), Vector3(-1, 0.35, -0.4).normalized(), Vector3(0.2, 0.15, -1).normalized()])
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
-	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("2a2733")
+	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("3a3646")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.5; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.adjustment_enabled = true; env.adjustment_saturation = 0.95; env.adjustment_contrast = 1.0; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
-	var key := DirectionalLight3D.new(); key.light_energy = 0.95; key.light_color = Color(1.0, 0.95, 0.88); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.88; env.adjustment_enabled = true; env.adjustment_saturation = 0.95; env.adjustment_contrast = 1.0; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
+	var key := DirectionalLight3D.new(); key.light_energy = 0.9; key.light_color = Color(1.0, 0.94, 0.85); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
 	_garage()
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
 	Ink.attach(cam, false, Color(1, 0.96, 0.9, 0.0), 0.2)
@@ -81,44 +81,44 @@ var place := 0
 func _garage() -> void:
 	var b := Geo.Builder.new()
 	var W := 11.0; var Dp := 8.5; var H := 6.5          # half width (x), half depth (z), wall height
-	var lower := Color.html("3b3f4a"); var upper := Color.html("8c929e"); var trim := Color.html("e6c46e"); var steel := Color.html("6b717c")
+	var lower := Color.html("7d93ab"); var upper := Color.html("ddd2bf"); var trim := Color.html("f2cf75"); var steel := Color.html("9a97a6")   # soft toy-studio palette
 	# ---- floor: dark epoxy, yellow bay lines round the car, hazard stripes by the door
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(W * 2, Dp * 2); fl.mesh = pm
-	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("4a4e5a"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
-	fm.roughness = 0.3; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("8f877d"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
+	fm.roughness = 0.85; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
 	for q in [[0.0, -2.9, 6.6, 0.12], [0.0, 2.9, 6.6, 0.12], [-3.3, 0.0, 0.12, 5.9], [3.3, 0.0, 0.12, 5.9]]:
-		b.add(Geo.box(q[2], 0.01, q[3]), trim, "t", Geo.M(q[0], 0.0, q[1]))
+		b.add(Geo.rbox(q[2], 0.01, q[3]), trim, "t", Geo.M(q[0], 0.0, q[1]))
 	# ---- walls: dark metal panelling below, light block wall above, a yellow rail between
 	var walls := [[Vector3(0, 0, -Dp), 0.0, W * 2], [Vector3(0, 0, Dp), PI, W * 2], [Vector3(-W, 0, 0), PI / 2, Dp * 2], [Vector3(W, 0, 0), -PI / 2, Dp * 2]]
 	for wd in walls:
 		var o: Vector3 = wd[0]; var yaw: float = wd[1]; var ln: float = wd[2]
 		var tr := Transform3D(Basis(Vector3.UP, yaw), o)
-		b.add(Geo.box(ln, 2.2, 0.2), lower, "t", tr * Geo.M(0, 1.1, 0))
-		b.add(Geo.box(ln, H - 2.2, 0.2), upper, "t", tr * Geo.M(0, 2.2 + (H - 2.2) / 2, 0))
-		b.add(Geo.box(ln, 0.14, 0.3), trim, "t", tr * Geo.M(0, 2.2, 0.06))
+		b.add(Geo.rbox(ln, 2.2, 0.2), lower, "t", tr * Geo.M(0, 1.1, 0))
+		b.add(Geo.rbox(ln, H - 2.2, 0.2), upper, "t", tr * Geo.M(0, 2.2 + (H - 2.2) / 2, 0))
+		b.add(Geo.rbox(ln, 0.14, 0.3), trim, "t", tr * Geo.M(0, 2.2, 0.06))
 		for k in int(ln / 2.0):   # panel seams
-			b.add(Geo.box(0.05, 2.1, 0.24), Color.html("30333c"), "t", tr * Geo.M(-ln / 2 + 1.0 + k * 2.0, 1.1, 0))
+			b.add(Geo.rbox(0.05, 2.1, 0.24), Color.html("7d8fa3"), "t", tr * Geo.M(-ln / 2 + 1.0 + k * 2.0, 1.1, 0))
 	# ---- back wall (north): the big roller door with hazard-striped posts
 	var door := Transform3D(Basis(), Vector3(0, 0, -Dp + 0.15))
 	for k in 14:
-		b.add(Geo.box(7.6, 0.34, 0.1), Color.html("c9ced8") if k % 2 else Color.html("b6bcc7"), "t", door * Geo.M(0, 0.22 + k * 0.36, 0))
-	b.add(Geo.box(8.2, 0.5, 0.4), steel, "t", door * Geo.M(0, 5.3, 0.05))
+		b.add(Geo.rbox(7.6, 0.34, 0.1), Color.html("efe6d6") if k % 2 else Color.html("e2d8c6"), "t", door * Geo.M(0, 0.22 + k * 0.36, 0))
+	b.add(Geo.rbox(8.2, 0.5, 0.4), steel, "t", door * Geo.M(0, 5.3, 0.05))
 	for sx: float in [-4.2, 4.2]:
 		for k in 10:
-			b.add(Geo.box(0.45, 0.5, 0.36), trim if k % 2 == 0 else Color.html("1c1c22"), "t", door * Geo.M(sx, 0.25 + k * 0.5, 0.05))
+			b.add(Geo.rbox(0.45, 0.5, 0.36), trim if k % 2 == 0 else Color.html("5c5677"), "t", door * Geo.M(sx, 0.25 + k * 0.5, 0.05))
 	# ---- east wall: workbench, red tool chests, pegboard with tools
 	var east := Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(W - 0.15, 0, 0))
-	b.add(Geo.box(5.5, 0.12, 1.0), Color.html("a8754a"), "t", east * Geo.M(-1.0, 1.0, 0.55))
+	b.add(Geo.rbox(5.5, 0.12, 1.0), Color.html("c49a72"), "t", east * Geo.M(-1.0, 1.0, 0.55))
 	for k in 2:
 		var cx := -3.0 + k * 2.6
-		b.add(Geo.box(1.4, 0.94, 0.85), Color.html("c46a5e"), "t", east * Geo.M(cx, 0.47, 0.5))
-		for d in 4: b.add(Geo.box(1.3, 0.03, 0.03), Color.html("e8e8ee"), "t", east * Geo.M(cx, 0.2 + d * 0.22, 0.94))
-	b.add(Geo.box(5.0, 1.8, 0.06), Color.html("c9a978"), "t", east * Geo.M(-1.0, 2.3 + 0.95, 0.12))
+		b.add(Geo.rbox(1.4, 0.94, 0.85), Color.html("e0786c"), "t", east * Geo.M(cx, 0.47, 0.5))
+		for d in 4: b.add(Geo.rbox(1.3, 0.03, 0.03), Color.html("e8e8ee"), "t", east * Geo.M(cx, 0.2 + d * 0.22, 0.94))
+	b.add(Geo.rbox(5.0, 1.8, 0.06), Color.html("e6cfa6"), "t", east * Geo.M(-1.0, 2.3 + 0.95, 0.12))
 	for k in 9:
 		var tx := -3.2 + k * 0.55
-		b.add(Geo.box(0.07, 0.5 + (k % 3) * 0.15, 0.06), Color.html("454a55") if k % 2 else Color.html("c46a5e"), "t", east * Geo.M(tx, 3.2, 0.18))
-	b.add(Geo.box(1.6, 2.0, 0.7), Color.html("6489c4"), "t", east * Geo.M(3.6, 1.0, 0.4))           # tall blue locker
-	b.add(Geo.box(0.04, 1.9, 0.02), Color.html("4a6596"), "t", east * Geo.M(3.6, 1.0, 0.76))
+		b.add(Geo.rbox(0.07, 0.5 + (k % 3) * 0.15, 0.06), Color.html("7d7a88") if k % 2 else Color.html("e0786c"), "t", east * Geo.M(tx, 3.2, 0.18))
+	b.add(Geo.rbox(1.6, 2.0, 0.7), Color.html("8fbede"), "t", east * Geo.M(3.6, 1.0, 0.4))           # tall blue locker
+	b.add(Geo.rbox(0.04, 1.9, 0.02), Color.html("6f9cc0"), "t", east * Geo.M(3.6, 1.0, 0.76))
 	# ---- west wall: tyre stacks (lying flat, so they read as tyres) and oil drums
 	var west := Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-W + 0.15, 0, 0))
 	var tyre := Geo.lathe([Vector2(0.2, 0.03), Vector2(0.27, 0.0), Vector2(0.33, 0.02), Vector2(0.36, 0.08), Vector2(0.36, 0.18), Vector2(0.33, 0.24), Vector2(0.27, 0.26), Vector2(0.2, 0.23)], 16)
@@ -126,29 +126,29 @@ func _garage() -> void:
 	for st in 5:
 		var sx := -3.4 + st * 0.82; var n := 3 + (st % 3)
 		for k in n:
-			b.add(tyre, Color.html("23242a"), "t", west * Geo.M(sx, k * 0.26, 0.5))
-		b.add(rim, Color.html("9aa0aa"), "t", west * Geo.M(sx, (n - 1) * 0.26, 0.5))
+			b.add(tyre, Color.html("3a3844"), "t", west * Geo.M(sx, k * 0.26, 0.5))
+		b.add(rim, Color.html("d8d4dc"), "t", west * Geo.M(sx, (n - 1) * 0.26, 0.5))
 	for k in 3:
 		var dx := 1.9 + k * 0.75
-		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("6489c4") if k != 1 else Color.html("cf7466"), "t", west * Geo.M(dx, 0.45, 0.45))
-		b.add(Geo.cylinder(0.31, 0.31, 0.05, 14), Color.html("c8ccd4"), "t", west * Geo.M(dx, 0.62, 0.45))
+		b.add(Geo.cylinder(0.3, 0.3, 0.9, 14), Color.html("8fbede") if k != 1 else Color.html("e0786c"), "t", west * Geo.M(dx, 0.45, 0.45))
+		b.add(Geo.cylinder(0.31, 0.31, 0.05, 14), Color.html("efe6d6"), "t", west * Geo.M(dx, 0.62, 0.45))
 	# a covered car in the corner, waiting its turn
-	b.add(Geo.box(4.2, 1.0, 1.9), Color.html("6a6f7c"), "t", west * Geo.M(-0.2, 0.55, 3.2))
-	b.add(Geo.sphere(1.0, 12, 6, 0, TAU, 0, PI / 2), Color.html("737885"), "t", west * Geo.M(0.0, 1.0, 3.2, 0, 0, 0, 1.6, 0.5, 0.85))
+	b.add(Geo.rbox(4.2, 1.0, 1.9), Color.html("a7a3b5"), "t", west * Geo.M(-0.2, 0.55, 3.2))
+	b.add(Geo.sphere(1.0, 12, 6, 0, TAU, 0, PI / 2), Color.html("b3afc0"), "t", west * Geo.M(0.0, 1.0, 3.2, 0, 0, 0, 1.6, 0.5, 0.85))
 	# ---- south wall: window strip, chequered banner
 	var south := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, Dp - 0.15))
 	for k in 6:
-		b.add(Geo.box(2.6, 1.1, 0.06), Color.html("9fd0f0"), "t", south * Geo.M(-8.0 + k * 3.2, 4.3, 0.12))
-		b.add(Geo.box(2.75, 0.1, 0.1), steel, "t", south * Geo.M(-8.0 + k * 3.2, 3.7, 0.14))
+		b.add(Geo.rbox(2.6, 1.1, 0.06), Color.html("bfe1f2"), "t", south * Geo.M(-8.0 + k * 3.2, 4.3, 0.12))
+		b.add(Geo.rbox(2.75, 0.1, 0.1), steel, "t", south * Geo.M(-8.0 + k * 3.2, 3.7, 0.14))
 	for k in 16:
 		for r in 2:
-			b.add(Geo.box(0.5, 0.5, 0.04), Color(0.95, 0.95, 0.95) if (k + r) % 2 == 0 else Color(0.1, 0.1, 0.12), "t", south * Geo.M(-4.0 + k * 0.5, 2.85 + r * 0.5, 0.14))
+			b.add(Geo.rbox(0.5, 0.5, 0.04), Color.html("f6f0e4") if (k + r) % 2 == 0 else Color.html("5c5677"), "t", south * Geo.M(-4.0 + k * 0.5, 2.85 + r * 0.5, 0.14))
 	# rolling tool cart and cones near the car
-	b.add(Geo.box(1.0, 0.8, 0.6), Color.html("c46a5e"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
-	for k in 4: b.add(Geo.cylinder(0.06, 0.06, 0.1, 6), Color.html("1c1c22"), "t", Geo.M(4.8 + (k % 2 - 0.5) * 0.8, 0.06, -2.6 + (k / 2 - 0.5) * 0.45))
+	b.add(Geo.rbox(1.0, 0.8, 0.6), Color.html("e0786c"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
+	for k in 4: b.add(Geo.cylinder(0.06, 0.06, 0.1, 6), Color.html("4a4658"), "t", Geo.M(4.8 + (k % 2 - 0.5) * 0.8, 0.06, -2.6 + (k / 2 - 0.5) * 0.45))
 	for k in 2:
-		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("e39a6a"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
-		b.add(Geo.box(0.46, 0.04, 0.46), Color.html("1c1c22"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
+		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("f0915f"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
+		b.add(Geo.rbox(0.46, 0.04, 0.46), Color.html("4a4658"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
 	var room := MeshInstance3D.new(); room.mesh = b.build(); var rm := StandardMaterial3D.new(); rm.vertex_color_use_as_albedo = true; rm.roughness = 0.85
 	Race.toon(rm); room.material_override = rm; add_child(room)
 	# ---- the neon sign over the roller door, and strip lights along the top of the side walls
@@ -159,15 +159,15 @@ func _garage() -> void:
 	var lb := Geo.Builder.new()
 	for wd in walls:
 		var tr := Transform3D(Basis(Vector3.UP, wd[1]), wd[0])
-		lb.add(Geo.box(float(wd[2]) * 0.8, 0.12, 0.12), Color(1.3, 1.3, 1.25), "t", tr * Geo.M(0, H - 0.4, 0.3))
+		lb.add(Geo.rbox(float(wd[2]) * 0.8, 0.12, 0.12), Color(1.3, 1.3, 1.25), "t", tr * Geo.M(0, H - 0.4, 0.3))
 	var lmat := StandardMaterial3D.new(); lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lmat.vertex_color_use_as_albedo = true
 	var lmi := MeshInstance3D.new(); lmi.mesh = lb.build(); lmi.material_override = lmat; add_child(lmi)
 	# ---- the turntable: a dark steel disc with a ring of chasing lights
 	var tt := MeshInstance3D.new(); var tc := CylinderMesh.new(); tc.top_radius = 3.2; tc.bottom_radius = 3.25; tc.height = 0.06; tc.radial_segments = 48; tt.mesh = tc
-	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("2c2f38"); tm.roughness = 0.25; tm.metallic_specular = 0.6; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
+	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("5c5677"); tm.roughness = 0.8; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
 	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 3.08; tq.outer_radius = 3.2; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.08; tl.position.y = 0.05
 	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
-	var fill := OmniLight3D.new(); fill.light_color = Color.html("b9a0e0"); fill.light_energy = 0.7; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
+	var fill := OmniLight3D.new(); fill.light_color = Color.html("b9a0e0"); fill.light_energy = 0.45; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
 	var warm := OmniLight3D.new(); warm.light_color = Color.html("ffd9a0"); warm.light_energy = 0.5; warm.omni_range = 12.0; warm.position = Vector3(5, 3.5, 4); add_child(warm)
 	# ---- the podium (hidden until a top-three finish)
 	podium_n = Node3D.new(); podium_n.visible = false; add_child(podium_n)

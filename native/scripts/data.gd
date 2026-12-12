@@ -79,9 +79,9 @@ const PART_LABELS := { "bumperF": "Front bumper", "bumperR": "Rear bumper", "bon
 
 # ---------- conditions: time of day x weather ----------
 const TOD := {
-	"morning": { "name": "Morning", "sky": ["6fa6d8", "f4d9b8"], "hemi": ["fff1e0", "5a6650", 0.85], "sun": ["ffd6a0", 1.55], "dir": [0.85, 0.42, 0.45], "fog": "e6d9c6", "fogK": [2.0, 5.6], "exp": 0.95, "mist": 0.5, "grade": [1.1, 1.05] },
-	"day": { "name": "Day", "sky": ["3f8fd8", "d8ebf5"], "hemi": ["d8ecff", "4a5a3a", 0.55], "sun": ["fff0d8", 1.55], "dir": [-0.45, 1.0, 0.35], "fog": "cfe1ea", "fogK": [2.6, 6.5], "exp": 0.92, "grade": [1.18, 1.08] },
-	"dusk": { "name": "Dusk", "sky": ["27396a", "f4a35a"], "hemi": ["ffdcc4", "2a2f45", 0.7], "sun": ["ffb27a", 1.75], "dir": [-0.95, 0.32, 0.25], "fog": "d2946c", "fogK": [2.2, 5.8], "exp": 1.0, "lights": true, "flood": 0.55, "grade": [1.04, 1.06] },
+	"morning": { "name": "Morning", "sky": ["86b6dc", "f6e2c6"], "hemi": ["fff1e0", "6a6656", 0.8], "sun": ["ffd6a0", 1.55], "dir": [0.85, 0.42, 0.45], "fog": "e6d9c6", "fogK": [2.0, 5.6], "exp": 0.95, "mist": 0.5, "grade": [1.02, 1.0] },
+	"day": { "name": "Day", "sky": ["7fb4de", "e6eff2"], "hemi": ["e2efff", "6a6a56", 0.55], "sun": ["fff0d8", 1.55], "dir": [-0.45, 1.0, 0.35], "fog": "cfe1ea", "fogK": [2.6, 6.5], "exp": 0.92, "grade": [1.04, 1.0] },
+	"dusk": { "name": "Dusk", "sky": ["27396a", "f4a35a"], "hemi": ["ffdcc4", "2a2f45", 0.7], "sun": ["ffb27a", 1.75], "dir": [-0.95, 0.32, 0.25], "fog": "d2946c", "fogK": [2.2, 5.8], "exp": 1.0, "lights": true, "flood": 0.55, "grade": [1.0, 1.0] },
 	"night": { "name": "Night", "sky": ["040814", "18213c"], "hemi": ["5a6ca0", "05060a", 0.16], "sun": ["a9bcff", 0.28], "dir": [0.3, 1.0, -0.4], "fog": "0a0f1c", "fogK": [1.9, 4.6], "exp": 1.15, "lights": true, "flood": 1.0, "stars": true, "grade": [0.82, 1.1] },
 }
 const WX := {
@@ -98,27 +98,30 @@ func car_by_id(id: String) -> Dictionary:
 ## each circuit's look: its landscape (biome), the ground texture, kerb / barrier / painted run-off colours, a second
 ## ground colour that's blotched through the grass (snow, sand, red earth...), and the trackside props it's dressed with
 ## (see Race._props: rock, bush, cactus, palm, pine, container, tyres, parasol, scrub, lamp, cone, cypress, stone pine, hay)
+## Art direction: "sunlit toy diorama" - soft matte shapes in a warm afternoon light, one shared palette:
+##   grass 9cc47a / meadow b5cf86 / forest 6f9e62, sand ecd3a3, tarmac 6f6b7a, cream f6f0e4, coral e0786c,
+##   sky 8fbede, ocean 6fb3cf, butter f2cf75, mint 8fd1a8, terracotta d48c66, plum shadow 5c5677, orchid c25bd6
 const THEMES := {
-	"harbour": { "water": 0.5, "biome": "park", "tex": "grass", "kerb": ["e8283a", "ffffff"], "wall": ["ffffff", "e8283a"],
-		"patch": ["6fa84a", 0.35], "props": { "bush": 5, "tyres": 1, "rock": 1, "parasol": 1, "pine": 1 } },
-	"docklands": { "water": 0.42, "water_col": "2a6a8a", "shore": "a49d90", "biome": "city", "tex": "pave", "kerb": ["ffd21f", "26262e"], "wall": ["f2f2f2", "2a6cff"],
-		"ground": "b9b2a2", "patch": ["8f8a80", 0.4], "props": { "container": 5, "lamp": 2, "cone": 2, "tyres": 2, "bush": 1 } },
-	"hillside": { "biome": "hills", "tex": "grass", "kerb": ["e8283a", "ffffff"], "wall": ["ffffff", "e8283a"],
-		"patch": ["b8b050", 0.3], "props": { "hay": 4, "rock": 3, "bush": 3, "pine": 1 } },
-	"coastal": { "water": 0.62, "biome": "coast", "tex": "grass", "kerb": ["1f6feb", "ffffff"], "wall": ["ffffff", "1f8fd6"], "paint": ["1f8fd6", "ffffff"],
-		"patch": ["e8d9a6", 0.45], "props": { "palm": 4, "parasol": 3, "rock": 2, "bush": 2 } },
-	"hairpin": { "water": 0.6, "biome": "isle", "tex": "grass", "kerb": ["e8283a", "ffffff"], "wall": ["ffffff", "17a86b"],
-		"patch": ["e8d9a6", 0.3], "props": { "palm": 5, "bush": 3, "rock": 2, "tyres": 1 } },
-	"parco": { "water": 0.28, "biome": "italy", "tex": "grass", "kerb": ["e8283a", "ffffff"], "wall": ["ffffff", "1e9e50"], "paint": ["e8283a", "ffffff"],
-		"patch": ["a8b45a", 0.3], "props": { "cypress": 4, "stonepine": 2, "bush": 2, "hay": 1 } },
-	"ardenne": { "biome": "forest", "tex": "grass", "kerb": ["e8283a", "ffffff"], "wall": ["ffd21f", "26262e"],
-		"patch": ["4f7a3a", 0.45], "props": { "pine": 6, "rock": 2, "bush": 2 } },
-	"alpine": { "biome": "alpine", "tex": "grass", "ground": "84ae6c", "patch_tex": "sand", "rim": 0.0, "kerb": ["1f6feb", "ffffff"], "wall": ["ffffff", "1f6feb"],
-		"patch": ["f2f6fb", 0.5], "props": { "pine": 5, "rock": 4, "bush": 1 } },
-	"serra": { "biome": "tropic", "tex": "grass", "kerb": ["1e9e50", "ffd21f"], "wall": ["ffffff", "1e9e50"], "paint": ["1e9e50", "ffd21f"],
-		"patch": ["b0613a", 0.35], "props": { "palm": 3, "bush": 4, "rock": 1, "tyres": 1 } },
-	"sands": { "biome": "desert", "tex": "sand", "patch_tex": "sand", "kerb": ["e8283a", "ffffff"], "wall": ["ffffff", "ff7a1a"], "paint": ["e8283a", "ffffff"],
-		"ground": "e2c48e", "patch": ["c98a5a", 0.4], "props": { "rock": 4, "cactus": 4, "scrub": 4, "palm": 1 } },
+	"harbour": { "water": 0.5, "biome": "park", "tex": "grass", "ground": "9cc47a", "kerb": ["e0786c", "f6f0e4"], "wall": ["f6f0e4", "e0786c"], "paint": ["f6f0e4", "f6f0e4"],
+		"patch": ["b5cf86", 0.35], "props": { "bush": 5, "tyres": 1, "rock": 1, "parasol": 1, "pine": 1 } },
+	"docklands": { "water": 0.42, "water_col": "4f93b5", "shore": "b8ae9c", "biome": "city", "tex": "pave", "kerb": ["f2cf75", "4a4658"], "wall": ["f6f0e4", "8fbede"], "paint": ["f6f0e4", "f2cf75"],
+		"ground": "c9bfae", "patch": ["a9a094", 0.4], "props": { "container": 5, "lamp": 2, "cone": 2, "tyres": 2, "bush": 1 } },
+	"hillside": { "biome": "hills", "tex": "grass", "ground": "a6c67c", "kerb": ["e0786c", "f6f0e4"], "wall": ["f6f0e4", "e0786c"], "paint": ["f6f0e4", "f6f0e4"],
+		"patch": ["cfc98a", 0.3], "props": { "hay": 4, "rock": 3, "bush": 3, "pine": 1 } },
+	"coastal": { "water": 0.62, "biome": "coast", "tex": "grass", "ground": "acc985", "kerb": ["8fbede", "f6f0e4"], "wall": ["f6f0e4", "8fbede"], "paint": ["8fbede", "f6f0e4"],
+		"patch": ["ecd3a3", 0.45], "props": { "palm": 4, "parasol": 3, "rock": 2, "bush": 2 } },
+	"hairpin": { "water": 0.6, "biome": "isle", "tex": "grass", "ground": "97c278", "kerb": ["e0786c", "f6f0e4"], "wall": ["f6f0e4", "8fd1a8"], "paint": ["f6f0e4", "f6f0e4"],
+		"patch": ["ecd3a3", 0.3], "props": { "palm": 5, "bush": 3, "rock": 2, "tyres": 1 } },
+	"parco": { "water": 0.28, "biome": "italy", "tex": "grass", "ground": "a8c47c", "kerb": ["e0786c", "f6f0e4"], "wall": ["f6f0e4", "8fd1a8"], "paint": ["e0786c", "f6f0e4"],
+		"patch": ["c9c787", 0.3], "props": { "cypress": 4, "stonepine": 2, "bush": 2, "hay": 1 } },
+	"ardenne": { "biome": "forest", "tex": "grass", "ground": "88b06d", "kerb": ["e0786c", "f6f0e4"], "wall": ["f2cf75", "4a4658"], "paint": ["f6f0e4", "f6f0e4"],
+		"patch": ["6f9e62", 0.45], "props": { "pine": 6, "rock": 2, "bush": 2 } },
+	"alpine": { "biome": "alpine", "tex": "grass", "ground": "98bf80", "patch_tex": "sand", "rim": 0.0, "kerb": ["8fbede", "f6f0e4"], "wall": ["f6f0e4", "8fbede"], "paint": ["f6f0e4", "f6f0e4"],
+		"patch": ["f4f6fa", 0.5], "props": { "pine": 5, "rock": 4, "bush": 1 } },
+	"serra": { "biome": "tropic", "tex": "grass", "ground": "92c27a", "kerb": ["8fd1a8", "f2cf75"], "wall": ["f6f0e4", "8fd1a8"], "paint": ["8fd1a8", "f2cf75"],
+		"patch": ["d48c66", 0.35], "props": { "palm": 3, "bush": 4, "rock": 1, "tyres": 1 } },
+	"sands": { "biome": "desert", "tex": "sand", "patch_tex": "sand", "kerb": ["e0786c", "f6f0e4"], "wall": ["f6f0e4", "d48c66"], "paint": ["e0786c", "f6f0e4"],
+		"ground": "ecd3a3", "patch": ["d9a77e", 0.4], "props": { "rock": 4, "cactus": 4, "scrub": 4, "palm": 1 } },
 }
 
 func theme(id: String) -> Dictionary:
