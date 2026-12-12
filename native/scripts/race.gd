@@ -1535,7 +1535,7 @@ func order() -> Array:
 ## the wake: a flowing band of air from the car ahead back to the player's car while it's in a tow
 var trail: MeshInstance3D
 static var wake_style := 9
-const WAKE_NAMES := ["", "Chevrons", "Air ribbons", "Heat shimmer", "Particles", "Vacuum cone", "Neon lanes", "Comic whoosh", "Tether beam", "Breeze"]
+const WAKE_NAMES := ["", "Chevrons", "Air ribbons", "Heat shimmer", "Particles", "Vacuum cone", "Neon lanes", "Comic whoosh", "Tether beam", "Airflow"]
 const WAKE_W := [0.0, 1.7, 2.4, 1.9, 2.0, 2.6, 2.0, 2.6, 1.6, 2.6]
 func _trail() -> void:
 	if player == null: return
@@ -1548,18 +1548,27 @@ func _trail() -> void:
 	var a := smoothstep(0.08, 0.4, player.tow)
 	trail.visible = a > 0.01 and src != null
 	if not trail.visible: return
-	# the wake streams straight back from the car in front, along its own direction - a subtle trail of disturbed
-	# air of a fixed length that you drive into, not a band snapped onto your car
+	# the air the leader punches through: drawn in the leader's own frame (its heading), from just ahead of its nose
+	# back past the follower. The flow runs backward along the leader's direction - split at its nose, round its
+	# flanks, closing into the wake behind it - and the follower sits in that wake, the air easing round it.
 	var o: Car = src
-	var f0 := Vector2(cos(o.hd), sin(o.hd))
-	var ln := 18.0
-	var p0 := Vector2(o.x, o.y) - f0 * (o.L2 + 0.3)     # just behind the leader's tail
-	var mid := p0 - f0 * (ln * 0.5); var ang := atan2(f0.y, f0.x)   # local +x (UV.x = 1) toward the leader
-	a *= 0.8
-	trail.transform = Transform3D(Basis(Vector3.UP, -ang) * Basis(Vector3.RIGHT, -PI / 2), Vector3(mid.x, 0.45, mid.y)).scaled_local(Vector3(ln, WAKE_W[wake_style], 1))
+	var f0 := Vector2(cos(o.hd), sin(o.hd)); var perp := Vector2(-f0.y, f0.x)
+	var nose := Vector2(o.x, o.y) + f0 * o.L2
+	var f1 := Vector2(cos(player.hd), sin(player.hd))
+	var fnose := Vector2(player.x, player.y) + f1 * player.L2
+	var lead_x := 1.5                                         # metres of air ahead of the leader's nose
+	var fol_x0 := lead_x + (nose - fnose).dot(f0)             # follower's nose, back from the front edge
+	var ln := maxf(fol_x0 + player.L2 * 2.0 + 4.0, lead_x + o.L2 * 2.0 + 8.0)
+	var front := nose + f0 * lead_x
+	var mid := front - f0 * (ln * 0.5); var ang := atan2(f0.y, f0.x)   # local +x (UV.x = 1) toward the leader's nose
+	var wd := 5.2
+	trail.transform = Transform3D(Basis(Vector3.UP, -ang) * Basis(Vector3.RIGHT, -PI / 2), Vector3(mid.x, 0.42, mid.y)).scaled_local(Vector3(ln, wd if wake_style == 9 else WAKE_W[wake_style], 1))
 	var mat: ShaderMaterial = trail.material_override
 	mat.set_shader_parameter("strength", a); mat.set_shader_parameter("len", ln)
-	mat.set_shader_parameter("style", wake_style); mat.set_shader_parameter("width", WAKE_W[wake_style])
+	mat.set_shader_parameter("lead_x", lead_x); mat.set_shader_parameter("lead_len", o.L2 * 2.0); mat.set_shader_parameter("lead_hw", o.W2)
+	mat.set_shader_parameter("fol_x", fol_x0); mat.set_shader_parameter("fol_len", player.L2 * 2.0)
+	mat.set_shader_parameter("fol_y", (Vector2(player.x, player.y) - Vector2(o.x, o.y)).dot(perp))
+	mat.set_shader_parameter("style", wake_style); mat.set_shader_parameter("width", wd if wake_style == 9 else WAKE_W[wake_style])
 
 ## wind streaks rushing past the player's car while it's in a tow
 var streaks: Array = []; var _streak_mat: StandardMaterial3D
