@@ -92,6 +92,7 @@ func _ready() -> void:
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("sbs"): await _sbs()
+	elif args.has("boom"): await _boom()
 	elif args.has("slowpass"): await _slowpass()
 	elif args.has("pileup"): await _pileup(args["pileup"])
 	elif args.has("crash"): await _crash()
@@ -623,6 +624,25 @@ func _gantry(trk: String) -> void:
 		var d3 := Vector3(d.x, 0.0, d.y)
 		R.camera.position = d3 + Vector3(0, 70, 38); R.camera.look_at(d3, Vector3.UP)
 		await _frames(3); await _snap("boards_" + trk)
+
+## a car fired into the barrier at ~110 km/h: it should blow apart (snapshots just after)
+func _boom() -> void:
+	var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null },
+		{ "name": D.DRIVERS[0], "carId": "vale", "color": D.AI_COLORS[0], "up": {}, "skill": 0.9 }]
+	await main._on_start({ "mode": "quick", "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.test_gas = true; R.test_steer = 0.0
+	while R.time < 1.0: await get_tree().process_frame
+	var P: Car = R.player
+	# aim straight at the outside barrier
+	var i: int = P.idx
+	var tg := Vector2(R.T.x[(i + 1) % R.T.N] - R.T.x[i], R.T.y[(i + 1) % R.T.N] - R.T.y[i]).normalized()
+	var side := Vector2(-tg.y, tg.x)
+	P.hd = atan2(side.y, side.x); P.vx = side.x * 31.0; P.vy = side.y * 31.0
+	var t1 := R.time + 0.9
+	while R.time < t1: await get_tree().process_frame
+	print("BOOM exploded=%s wrecked=%s parts_left=%d" % [P.exploded, P.wrecked, P.dmg.parts.values().filter(func(v): return v > 0).size()])
+	await _snap("boom")
+	get_tree().quit()
 
 ## a rival behind a player who lifts off: it should go round, not sit behind
 func _slowpass() -> void:

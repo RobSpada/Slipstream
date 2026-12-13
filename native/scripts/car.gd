@@ -282,7 +282,33 @@ func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Str
 	if Fx.i:
 		Fx.i.spark(wx, wy, 0.6, mini(40, 4 + int(sev * 3)), vx, vy)
 		Fx.i.crash(sev, self)
+	# a really violent hit (into a wall or another car at ~85 km/h or more): the car blows apart
+	if spd >= BLOW_SPEED and not exploded: explode(lx, ly)
 	recompute(); sync_visuals()
+
+## Blowing apart: every panel, lamp and the wing are thrown off, the wheels come away, the glass bursts, the car
+## is wrecked and scorched, with a fireball, smoke and a bang.
+const BLOW_SPEED := 23.5   # m/s of closing speed
+var exploded := false
+func explode(lx := 0.0, ly := 0.0) -> void:
+	exploded = true
+	var d := dmg; var P: Dictionary = d.parts
+	for k in P:
+		if k == "glass" or P[k] <= 0: continue
+		P[k] = 0.0; detach_part(k, 1.9)
+	P.glass = 0.0
+	for i in 4:
+		var Dw: Dictionary = d.wheels[i]
+		if Dw.off or randf() < 0.25: continue
+		Dw.off = true; Dw.punct = true; detach_wheel(i, 1.6)
+	d.engine = 0.0
+	for k in 3:
+		add_dent(lx * 0.5 + randf_range(-0.8, 0.8), ly * 0.5 + randf_range(-0.5, 0.5), 0.18, 0.7, randf_range(-1, 1), randf_range(-1, 1), 1.0)
+	# scorched paint
+	for m: ShaderMaterial in mats:
+		m.set_shader_parameter("paint", Color(0.16, 0.15, 0.17)); m.set_shader_parameter("paint2", Color(0.12, 0.11, 0.13))
+	if Fx.i: Fx.i.explode(self)
+	events.append({ "msg": "Car destroyed!", "lvl": 3 })
 
 func scuff(wx: float, wy: float, amount: float) -> void:
 	var lp := to_local(wx, wy)
@@ -422,18 +448,18 @@ func _merge_mesh() -> ArrayMesh:
 		pi += 1; srcs.append([model.parts[k], model.home[k], Vector2.ZERO, Transform3D(Basis(), model.home[k]), pi])
 	return _concat(srcs, 1)
 
-func detach_part(k: String) -> void:
+func detach_part(k: String, power := 0.6) -> void:
 	_split(k)
 	var n: Node3D = part_nodes.get(k)
 	if n == null or not n.visible: return
-	if Fx.i: Fx.i.debris(n, self, 0.6, false)
+	if Fx.i: Fx.i.debris(n, self, power, false)
 	n.visible = false
 
-func detach_wheel(i: int) -> void:
+func detach_wheel(i: int, power := 1.0) -> void:
 	if wheel_nodes.size() <= i: return
 	var g: Node3D = wheel_nodes[i].steer
 	if not g.visible: return
-	if Fx.i: Fx.i.debris(g, self, 1.0, true)
+	if Fx.i: Fx.i.debris(g, self, power, true)
 	g.visible = false
 
 # ---------- 3D rig ----------

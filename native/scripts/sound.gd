@@ -322,6 +322,11 @@ func crash(sev: float, car) -> void:
 	play("crash_real_%d" % tier, (0.4 + s * 0.6) * k, randf_range(0.94, 1.06))
 	if car == null or car.is_player: duck = maxf(duck, 0.4 + s * 0.6)
 
+func explosion(car) -> void:
+	var v := near(car)
+	play("thunder_near", 1.0 * v, randf_range(1.55, 1.8))   # a close thunderclap, pitched up: a sharp bang
+	play("crash_2", 1.0 * v, 0.85)
+	play("glass", 0.7 * v, 0.9)
 func glass(car) -> void: play("glass", 0.8 * near(car), randf_range(0.95, 1.05))
 func pop(car) -> void: play("pop", 0.9 * near(car))
 func firework() -> void: play("firework", 0.5, randf_range(0.85, 1.15))

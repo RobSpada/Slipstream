@@ -200,6 +200,27 @@ func firework(p: Vector3) -> void:
 		fireworks.emit(p, d, 1.1 + randf() * 0.5, c, 1.0, now)
 	Sound.firework()
 
+## a car blowing apart: a fireball, a burst of sparks and glass, a column of smoke, a flash of light and a bang
+func explode(car: Car) -> void:
+	var p := Vector3(car.x, 0.7, car.y)
+	for k in (26 if Q.low else 44):
+		var d := Vector3(randf_range(-1, 1), randf_range(0.2, 1.2), randf_range(-1, 1)).normalized() * randf_range(2.5, 7.0)
+		flames.emit(p + Vector3(randf_range(-0.6, 0.6), randf_range(0, 0.4), randf_range(-0.6, 0.6)), d + Vector3(car.vx, 0, car.vy) * 0.3,
+			0.35 + randf() * 0.45, Color(5, 1.9 + randf() * 0.8, 0.35) if randf() < 0.8 else Color(5, 4, 2), 3.0 + randf() * 2.5, now)
+	for k in (16 if Q.low else 28):
+		smoke.emit(p + Vector3(randf_range(-0.8, 0.8), randf_range(0, 0.6), randf_range(-0.8, 0.8)), Vector3(randf_range(-1.5, 1.5) + car.vx * 0.2, 1.5 + randf() * 2.5, randf_range(-1.5, 1.5) + car.vy * 0.2),
+			1.8 + randf() * 1.6, Color(0.14, 0.13, 0.14) if randf() < 0.7 else Color(0.35, 0.33, 0.33), 2.2 + randf() * 1.2, now)
+	var sb := budget; budget = 999
+	spark(car.x, car.y, 0.7, 70, car.vx, car.vy); shards(car, 0.0, 0.0, 36)
+	budget = sb
+	# a flash that lights the surroundings for a moment
+	var L := OmniLight3D.new(); L.light_color = Color(1.0, 0.6, 0.25); L.light_energy = 9.0; L.omni_range = 16.0; L.position = p + Vector3(0, 1.2, 0)
+	add_child(L)
+	var tw := L.create_tween(); tw.tween_property(L, "light_energy", 0.0, 0.6); tw.tween_callback(L.queue_free)
+	Sound.explosion(car)
+	if car.is_player:
+		shake = minf(2.0, shake + 1.4); Haptics.pulse(8, 60)
+
 func rumble(k: float) -> void:
 	rumble_k = maxf(rumble_k, k)
 
