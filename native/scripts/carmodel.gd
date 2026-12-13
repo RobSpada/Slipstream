@@ -5,10 +5,10 @@ extends RefCounted
 
 static var _cache := {}
 
-const TRIM := Color(0.094, 0.098, 0.11)
-const CHROME := Color(0.78, 0.8, 0.82)
+const TRIM := Color(0.2, 0.19, 0.23)      # soft dark plum-grey instead of black (indie polish)
+const CHROME := Color(0.8, 0.79, 0.83)
 const GLASS := Color(0.106, 0.149, 0.192)
-const RUBBER := Color(0.15, 0.15, 0.17)   # soft charcoal: dark enough for rubber, light enough that its curves show
+const RUBBER := Color(0.29, 0.29, 0.32)   # dark grey rubber: reads as tyre, and its rounded shape shows
 const WHITE := Color(1, 1, 1)
 
 static func c(hex: String) -> Color:
@@ -204,7 +204,6 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var tilt := -atan(0.12)
 	var nose := func(y: float) -> float: return L2 + (y - 0.5) * 0.12
 	B.box(0.02, 0.2, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
-	for k in 4: B.box(0.02, 0.018, W2 * 0.46, nose.call(0.545 + k * 0.035) + 0.026, 0.545 + k * 0.035, 0, CHROME, "c", 0, 0, tilt)
 	# ---- rear panel + boot shut line
 	B.box(0.02, 0.12, W2 * 0.62, -L2 - 0.004, 0.66, 0, TRIM, "t")
 	B.box(0.03, 0.007, (wOf.call(-L2 + 0.4) - 0.085) * 2.0, xrw - 0.06, yt.call(xrw - 0.06) + 0.006, 0, c("26282c"), "t")
@@ -219,17 +218,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 		for i in pts.size() - 1:
 			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]; var m := (p0 + p1) / 2.0; var d := p1 - p0
 			B.box(d.length() + wd * 0.6, wd, 0.006, m.x, m.y, sd * (sideZ.call(m.x, m.y) + 0.0015), col, "t", 0, 0, atan2(d.y, d.x))
-	var GAP := c("26282c")
+	var GAP := c("3a3744")
 	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.17; var xRw: float = xR   # the rear door ends in a straight upright cut just ahead of the rear arch flare
 	for s: float in [-1.0, 1.0]:
 		# front wing / front door, front door / rear door, rear door / rear wing
 		gap.call([Vector2(xFd, ySk), Vector2(xFd, yt.call(xFd) - 0.012)], s, GAP)
 		gap.call([Vector2(xBd, ySk), Vector2(xBd, yt.call(xBd) + 0.02)], s, GAP)
 		gap.call([Vector2(xR, ySk), Vector2(xR, yt.call(xR) + 0.02)], s, GAP)
-		# door handles, by each door's rear edge, and the side repeater on the front wing
-		B.box(0.12, 0.024, 0.02, xBd + 0.11, 0.79, s * (sideZ.call(xBd + 0.11, 0.79) - 0.006), CHROME, "c")
-		B.box(0.12, 0.024, 0.02, xR + 0.11, 0.79, s * (sideZ.call(xR + 0.11, 0.79) - 0.006), CHROME, "c")
-		B.box(0.06, 0.025, 0.01, a - rA - 0.08, 0.64, s * (sideZ.call(a - rA - 0.08, 0.64) + 0.002), c("ff8a1e"), "t")
+		# (polish: no door handles or repeaters - clean flanks read better than fiddly bits)
 	# door skins: each door is its own panel standing a few mm proud of the body, its edges rolled down into the
 	# shut lines (like the bumpers), so every gap is a real groove that catches light and ink
 	var stepY := func(px: float) -> float:
@@ -280,15 +276,6 @@ static func _build(sp: Dictionary) -> Dictionary:
 	for s: float in [-1.0, 1.0]:
 		skin.call(xFd + 0.004, xBd + 0.004, false, s)
 		skin.call(xBd - 0.004, xR + 0.004, false, s)
-		# black rubbing strip along the flank (E30 style), broken at every shut line and stopping at the arches
-		var ySt := 0.43
-		var segs := [[a - rA - 0.06, xFd + 0.01, 0.0], [xFd - 0.01, xBd + 0.01, 0.011], [xBd - 0.01, xR + 0.01, 0.011], [xR - 0.01, -b + rA + 0.06, 0.0]]
-		for sg in segs:
-			var xa: float = sg[0]; var xb: float = sg[1]
-			if xa - xb < 0.05: continue
-			var xm: float = (xa + xb) / 2.0
-			B.box(xa - xb, 0.038, 0.014, xm, ySt, s * (sideZ.call(xm, ySt) + sg[2] + 0.006), c("1c1d20"), "t")
-			B.box(xa - xb, 0.005, 0.004, xm, ySt + 0.012, s * (sideZ.call(xm, ySt) + sg[2] + 0.014), CHROME, "c")
 	# boot lid: the shut line across, and down both sides along the deck edge
 	for s: float in [-1.0, 1.0]:
 		var bz: float = s * (wOf.call(-L2 + 0.4) - 0.085)
@@ -298,10 +285,6 @@ static func _build(sp: Dictionary) -> Dictionary:
 			var xa: float = lerpf(x0, x1, float(i) / n); var xb: float = lerpf(x0, x1, float(i + 1) / n)
 			var ya: float = yt.call(xa) + crown.call(xa) * 0.35 + 0.003; var yb2: float = yt.call(xb) + crown.call(xb) * 0.35 + 0.003
 			B.box(Vector2(xb - xa, yb2 - ya).length() + 0.004, 0.006, 0.007, (xa + xb) / 2.0, (ya + yb2) / 2.0, bz, GAP, "t", 0, 0, atan2(yb2 - ya, xb - xa))
-	B.add(Geo.cylinder(0.055, 0.055, 0.016, 18), CHROME, "c", Geo.M(-b + 0.02, 0.82, W2 - 0.004, PI / 2))
-	B.add(Geo.cylinder(0.035, 0.035, 0.02, 14), TRIM, "t", Geo.M(-b + 0.02, 0.82, W2 + 0.002, PI / 2))
-	for s: float in [-0.3, 0.22]: B.box(0.018, 0.012, W2 * 0.8, xws - 0.02, yt.call(xws) + 0.045, s * W2, TRIM, "t", 0, 0.25, 0)
-	B.add(Geo.cylinder(0.005, 0.005, 0.6, 4), TRIM, "t", Geo.M(-L2 + 0.4, yt.call(-L2 + 0.4) + 0.3, -W2 * 0.7, 0, 0, 0.3))
 	out.body = B.build(Vector3.ZERO, 70.0)   # soft look: smooth shading over the rounded edges
 	out.outline = Geo.outline_mesh(out.body, true)
 
@@ -373,23 +356,18 @@ static func _build(sp: Dictionary) -> Dictionary:
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
 		gb.box(0.03, 0.085, W2 * 0.86, fz.call(0) - 0.006, 0.245, 0, TRIM, "t")
-		for k in 3: gb.box(0.012, 0.008, W2 * 0.82, fz.call(0) + 0.006, 0.222 + k * 0.024, 0, c("2c2f34"), "t")
 		for s: float in [-1.0, 1.0]:
 			var zd := s * W2 * 0.66; var zf := s * W2 * 0.47; var zi := s * W2 * 0.74
 			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 10), TRIM, "t", Geo.M(fz.call(zd) - 0.008, 0.245, zd, 0, 0, PI / 2))
 			gb.add(Geo.cylinder(0.046, 0.046, 0.02, 10), c("fff1c8"), "t", Geo.M(fz.call(zf) + 0.002, 0.345, zf, 0, 0, PI / 2))
-			gb.add(Geo.torus(0.048, 0.009, 4, 10), CHROME, "c", Geo.M(fz.call(zf) + 0.008, 0.345, zf, 0, PI / 2, 0))
-			gb.box(0.012, 0.035, 0.09, fz.call(zi) + 0.001, 0.405, zi, c("ff8a1e"), "t")
-		gb.box(0.03, 0.1, 0.035, fz.call(0) + 0.012, 0.2, -W2 * 0.3, c("d81e24"), "t"))
+		)
 	part.call("bumperR", Vector3(-L2, 0.34, 0), func(gb):
 		bumper.call(false, gb)
 		gb.box(0.03, 0.06, W2 * 1.1, -fz.call(0) + 0.006, 0.225, 0, TRIM, "t")
-		for k in range(-3, 4): gb.box(0.12, 0.05, 0.008, -fz.call(0) + 0.03, 0.215, k * W2 * 0.15, c("26292e"), "t")
 		for s: float in [-1.0, 1.0]: gb.box(0.012, 0.028, 0.12, -fz.call(s * W2 * 0.7) - 0.002, 0.36, s * W2 * 0.7, c("c0262b"), "t")
-		for z: float in [-W2 * 0.62, -W2 * 0.46]:
-			gb.add(Geo.cylinder(0.034, 0.034, 0.16, 10), CHROME, "c", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
-			gb.add(Geo.cylinder(0.025, 0.025, 0.162, 8), c("111214"), "r", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
-		gb.box(0.03, 0.1, 0.035, -fz.call(0) - 0.012, 0.25, W2 * 0.3, c("d81e24"), "t"))
+		for z: float in [-W2 * 0.56]:
+			gb.add(Geo.cylinder(0.045, 0.045, 0.14, 12), CHROME, "c", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
+			gb.add(Geo.cylinder(0.033, 0.033, 0.142, 10), TRIM, "r", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2)))
 	# bonnet
 	var bx0 := xws + 0.03; var bon := []
 	x = bx0
@@ -406,10 +384,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		bon.append(ring); x += 0.075
 	part.call("bonnet", Vector3(bx0, yt.call(bx0) + 0.01, 0), func(gb):
 		gb.add(Geo.loft(Geo.densify(bon, 0.13, func(k, K): return false)), paint, "p")
-		for s: float in [-1.0, 1.0]:
-			var px := L2 - 0.24; var pz := s * W2 * 0.62; var py: float = yt.call(px) + 0.03
-			gb.add(Geo.cylinder(0.018, 0.018, 0.02, 8), CHROME, "c", Geo.M(px, py, pz))
-			gb.add(Geo.torus(0.03, 0.006, 3, 8, PI * 1.4), c("1c1d20"), "t", Geo.M(px - 0.02, py + 0.004, pz, PI / 2, 0, 0)))
+		)
 	if sp.spoiler:
 		# a proper rear wing: a cambered aerofoil blade on two pylons, trailing edge raised, flat end plates and a gurney lip
 		var deck: float = yt.call(-L2 + 0.2) + crown.call(-L2 + 0.2)
@@ -477,7 +452,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var key := "lightFL" if s < 0 else "lightFR"; var ly := 0.605; var lx: float = nose.call(ly) + 0.03
 		part.call(key, Vector3(lx, ly, s * W2 * 0.62), func(gb):
 			for zz: float in [0.47, 0.77]:
-				gb.add(Geo.torus(0.079, 0.013, 4, 16), CHROME, "c", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
+				gb.add(Geo.torus(0.08, 0.016, 6, 18), TRIM, "t", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
 				gb.add(Geo.sphere(0.075, 12, 3, 0, TAU, 0, PI / 2), CHROME, "c", Geo.M(lx - 0.012, ly, s * W2 * zz, 0, 0, PI / 2 + tilt, 1, 0.5, 1)))
 		var lb := Geo.Builder.new()
 		for zz: float in [0.47, 0.77]: lb.add(lampG, WHITE, "t", Geo.M(lx - 0.004, ly, s * W2 * zz, 0, 0, PI / 2 + tilt))
@@ -577,16 +552,11 @@ static func _build(sp: Dictionary) -> Dictionary:
 	wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.22, 12 if lo else 18, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
 	if not lo: wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.01, 18), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
 	wb.add(Geo.torus(r * 0.645, 0.02, 4, 14 if lo else 22), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.11))
-	var nsp := 5 if lo else 10
-	for k in nsp:
-		var t := k * TAU / float(nsp)
-		for tw: float in [-0.32, 0.32]:
-			wb.add(Geo.box(r * 0.5, 0.022, 0.02), c("d6dade"), "s", Geo.M(cos(t) * r * 0.36, sin(t) * r * 0.36, s1 * (0.09 + (0.006 if tw > 0 else 0.0)), 0, 0, t + tw))
-	wb.add(Geo.cylinder(0.06, 0.06, 0.04, 10), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.095, PI / 2))
-	if not lo:
-		for k in 5:
-			var t := k * TAU / 5.0
-			wb.add(Geo.cylinder(0.011, 0.011, 0.03, 6), c("9da3a9"), "c", Geo.M(cos(t) * 0.04, sin(t) * 0.04, s1 * 0.12, PI / 2))
+	# five chunky, softly rounded spokes and a domed centre (clean toy-like wheel, no fiddly lug nuts)
+	for k in 5:
+		var t := k * TAU / 5.0
+		wb.add(Geo.rbox(r * 0.52, 0.06, 0.04, 0.018), c("d6dade"), "s", Geo.M(cos(t) * r * 0.34, sin(t) * r * 0.34, s1 * 0.09, 0, 0, t))
+	wb.add(Geo.sphere(0.075, 10, 4, 0, TAU, 0, PI / 2), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.09, -PI / 2 * s1, 0, 0, 1, 1, 0.6))
 	out.wheel = wb.build()
 	# white sidewall lettering: a textured disc on each sidewall (the inner one has mirrored UVs, so on the left-hand
 	# wheels, which are mirrored, it reads the right way round from outside)

@@ -19,7 +19,7 @@ void fragment() {
 	int i = int(UV.x + 0.5);
 	vec3 t = i == 0 ? tint0 : (i == 1 ? tint1 : (i == 2 ? tint2 : tint3));
 	float e = i == 0 ? energy.x : (i == 1 ? energy.y : (i == 2 ? energy.z : energy.w));
-	ALBEDO = COLOR.rgb * t * 0.35;
+	ALBEDO = COLOR.rgb * t * 0.7;   // unlit lenses read as pale glass, not dark holes
 	ROUGHNESS = 0.1;
 	METALLIC = 0.0;
 	EMISSION = COLOR.rgb * t * e;
