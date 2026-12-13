@@ -561,7 +561,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,
 	# mirrored by scaling for the left
 	var prof := []
-	for p in [[0.67, -0.12], [0.86, -0.135], [0.95, -0.125], [0.993, -0.09], [1.0, -0.04], [1.0, 0.04], [0.993, 0.09], [0.95, 0.125], [0.86, 0.135], [0.67, 0.12]]: prof.append(Vector2(r * p[0], p[1]))
+	# tyre section: sidewall, then a well-rounded shoulder (a quarter-round of ~6.5 cm) into the tread
+	var tp := [[0.67, -0.12], [0.76, -0.134]]
+	for k in 5:
+		var th := PI / 2.0 * k / 4.0
+		tp.append([0.81 + 0.19 * sin(th), -(0.135 - 0.068 * (1.0 - cos(th)))])
+	var half_n := tp.size()
+	for k in range(half_n - 1, -1, -1): tp.append([tp[k][0], -tp[k][1]])
+	for p in tp: prof.append(Vector2(r * p[0], p[1]))
 	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
 	var lo := Q.low
 	var wb := Geo.Builder.new(); var s1 := 1.0
