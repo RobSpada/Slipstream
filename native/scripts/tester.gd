@@ -11,7 +11,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("iconcar"): await _iconcar(args.iconcar)
+	if args.has("genlods"): await _genlods()
+	elif args.has("iconcar"): await _iconcar(args.iconcar)
 	elif args.has("shot"): await _shot_menu(args.shot)
 	elif args.has("race"): await _race(args.race)
 	elif args.has("live"): await _live(args.live)
@@ -1127,4 +1128,18 @@ func _iconcar(spec: String) -> void:
 	var img := vp.get_texture().get_image()
 	var out := "/tmp/ic_%s_%s_%s_%d.png" % [p[0], p[1], paint, liv]
 	img.save_png(out); print("SHOT ", out)
+	get_tree().quit()
+
+## writes models/lod_*.bin for every car: body, merged one-draw body, four-wheel set (run in the editor binary)
+func _genlods() -> void:
+	main.ui.visible = false
+	var w := Node3D.new(); add_child(w)
+	for spec in D.CARS:
+		var car := Car.new(spec, { "name": "x", "color": "C80ADC", "up": {}, "dmg": null, "style": {} })
+		car.in_race = true
+		car.model = CarModel.get_model(spec); var m: Dictionary = car.model
+		print("LOD ", Lod.generate(m.body, spec.id + "_body"))
+		print("LOD ", Lod.generate(car._merge_mesh(), spec.id + "_merged"))
+		print("LOD ", Lod.generate(car._wheels4_mesh(), spec.id + "_wheels4"))
+		print("LOD ", Lod.generate(m.wheel, spec.id + "_wheel"))
 	get_tree().quit()

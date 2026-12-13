@@ -392,7 +392,7 @@ var body_mi: MeshInstance3D; var merged := false
 var wheels_mi: MeshInstance3D
 var lamp_nodes := {}; var lamp_keys: Array = []; var lamps_mi: MeshInstance3D; var lamp_all: ShaderMaterial; var _lamp_state := {}
 func _merge() -> void:
-	if not model.has("merged"): model["merged"] = _merge_mesh()
+	if not model.has("merged"): model["merged"] = Lod.apply(_merge_mesh(), spec.id + "_merged")
 	body_mi.mesh = model.merged
 	for k in model.parts:
 		if part_nodes.has(k) and part_nodes[k] is MeshInstance3D: part_nodes[k].mesh = null
@@ -424,7 +424,7 @@ func _split(k: String) -> void:
 func _unmerge() -> void:
 	if not merged: return
 	merged = false
-	body_mi.mesh = model.body
+	body_mi.mesh = model.body_lod
 	for k in model.parts:
 		if part_nodes.has(k) and part_nodes[k] is MeshInstance3D: part_nodes[k].mesh = model.parts[k]
 	for k in lamp_nodes: lamp_nodes[k].mesh = model.lamps[k]
@@ -473,6 +473,13 @@ func _concat(src: Array, uv_mode: int) -> ArrayMesh:
 	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_TEX_UV2] = U2; arr[Mesh.ARRAY_INDEX] = I
 	var out := ArrayMesh.new(); out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return out
 
+func _wheels4_mesh() -> ArrayMesh:
+	var src := []
+	for i in 4:
+		var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
+		src.append([model.wheel, Vector3.ZERO, Vector2.ZERO, Transform3D(Basis().scaled(Vector3(1, 1, sd)), Vector3(W.px, r, W.py))])
+	return _concat(src, 1)
+
 func _merge_mesh() -> ArrayMesh:
 	var srcs := [[model.body, Vector3.ZERO, Vector2.ZERO]]
 	var pi := 0
@@ -515,7 +522,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
-	var bm := MeshInstance3D.new(); bm.mesh = model.body; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
+	var bm := MeshInstance3D.new(); bm.mesh = model.body_lod; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
 	body_mi = bm
 	# cartoon ink outline: an inverted shell around the body that dents along with it
 	var ol_sh: Shader = preload("res://shaders/outline.gdshader")
@@ -584,7 +591,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
 		var steer := Node3D.new(); steer.position = Vector3(W.px, r, W.py); root.add_child(steer)
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
-		var spin := MeshInstance3D.new(); spin.mesh = model.wheel; spin.material_override = clean; squash.add_child(spin)
+		var spin := MeshInstance3D.new(); spin.mesh = model.wheel_lod; spin.material_override = clean; squash.add_child(spin)
 		if not (Q.low and in_race and not is_player):   # rivals' lettering is invisible at race-camera distance
 			var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
 			brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
@@ -594,12 +601,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	if Q.low and in_race and not is_player:
 		# rivals on phones: all four wheels in one static draw (spin/steer are invisible from the race camera)
 		var key := "wheels4_%.3f_%.3f" % [wheels[0].px, wheels[0].py]
-		if not model.has(key):
-			var src := []
-			for i in 4:
-				var W: Dictionary = wheels[i]; var sd := 1.0 if W.py > 0 else -1.0
-				src.append([model.wheel, Vector3.ZERO, Vector2.ZERO, Transform3D(Basis().scaled(Vector3(1, 1, sd)), Vector3(W.px, r, W.py))])
-			model[key] = _concat(src, 1)
+		if not model.has(key): model[key] = Lod.apply(_wheels4_mesh(), spec.id + "_wheels4")
 		wheels_mi = MeshInstance3D.new(); wheels_mi.mesh = model[key]; wheels_mi.material_override = clean
 		wheels_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(wheels_mi)
 		for wn in wheel_nodes: wn.spin.mesh = null
@@ -703,7 +705,7 @@ func render(alpha: float) -> void:
 			if Dw.punct or Dw.off: bad = true
 		if not bad: return
 		wheels_mi.queue_free(); wheels_mi = null
-		for wn in wheel_nodes: wn.spin.mesh = model.wheel
+		for wn in wheel_nodes: wn.spin.mesh = model.wheel_lod
 	for i in 4:
 		var W: Dictionary = wheels[i]; var Dw: Dictionary = dmg.wheels[i]; var wn: Dictionary = wheel_nodes[i]
 		wn.steer.rotation.y = -((delta if W.front else 0.0) + Dw.toe)

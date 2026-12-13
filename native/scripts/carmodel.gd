@@ -26,6 +26,8 @@ static func lerp_pts(pts: Array, x: float) -> float:
 static func get_model(spec: Dictionary) -> Dictionary:
 	if _cache.has(spec.id): return _cache[spec.id]
 	var m := _build(spec)
+	# distance LODs (models/lod_*.bin); the plain meshes stay for splitting and merging
+	m["body_lod"] = Lod.apply(m.body, spec.id + "_body"); m["wheel_lod"] = Lod.apply(m.wheel, spec.id + "_wheel")
 	_cache[spec.id] = m
 	return m
 
