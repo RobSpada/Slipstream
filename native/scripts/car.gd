@@ -318,12 +318,7 @@ func explode(lx := 0.0, ly := 0.0) -> void:
 ## where the car died, with whatever wheels are left on it
 func _shatter(lx: float, ly: float) -> void:
 	if body_mi == null: return
-	if not model.has("chunks"):
-		var l3 := L2 / 3.0; var roof_y := top_y * 0.6
-		model["chunks"] = Geo.split_cells(model.body, func(c: Vector3) -> String:
-			if c.y > roof_y: return "roof"
-			var ix := 0 if c.x < -l3 else (2 if c.x > l3 else 1)
-			return "%d%s" % [ix, "L" if c.z < 0 else "R"])
+	_prep_chunks()
 	var C: Dictionary = model.chunks
 	var keep := ArrayMesh.new()
 	for k in C:
@@ -334,6 +329,20 @@ func _shatter(lx: float, ly: float) -> void:
 		body.add_child(mi)
 		if Fx.i: Fx.i.debris(mi, self, 2.6 if k == "roof" else 2.0, false, _blast)
 		mi.queue_free()
+	_shatter_rest(keep)
+
+## the cut-up shell is made once per car model, when the race loads, so the blast itself costs no time
+func _prep_chunks() -> void:
+	if not model.has("chunks"):
+		var t0 := Time.get_ticks_usec()
+		var l3 := L2 / 3.0; var roof_y := top_y * 0.6
+		model["chunks"] = Geo.split_cells(model.body, func(c: Vector3) -> String:
+			if c.y > roof_y: return "roof"
+			var ix := 0 if c.x < -l3 else (2 if c.x > l3 else 1)
+			return "%d%s" % [ix, "L" if c.z < 0 else "R"])
+		if OS.is_debug_build(): print("CHUNKS %s %.1fms" % [spec.id, (Time.get_ticks_usec() - t0) / 1000.0])
+
+func _shatter_rest(keep: ArrayMesh) -> void:
 	body_mi.mesh = keep
 	for n in body.get_children():
 		if n == body_mi or n == mech or n is Node3D and not (n is MeshInstance3D): continue
@@ -524,6 +533,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	mat_body = mk.call(Vector3.ZERO, 0.7)
 	var bm := MeshInstance3D.new(); bm.mesh = model.body_lod; bm.material_override = mat_body; bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(bm)
 	body_mi = bm
+	if in_race: _prep_chunks()
 	# cartoon ink outline: an inverted shell around the body that dents along with it
 	var ol_sh: Shader = preload("res://shaders/outline.gdshader")
 	var mk_ol := func(off: Vector3, buckle: float) -> ShaderMaterial:
