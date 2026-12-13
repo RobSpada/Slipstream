@@ -433,7 +433,21 @@ func _build_track() -> void:
 	var at: Color = { "desert": Color(1.12, 1.04, 0.92), "city": Color(0.86, 0.86, 0.88), "alpine": Color(0.98, 1.0, 1.04), "italy": Color(1.05, 1.0, 0.94) }.get(TH.biome, Color(1, 1, 1))
 	# palette tarmac: a warm violet grey, the racing line a soft shade darker
 	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
-	strip(func(i): return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r, 0.305 * at.g, 0.355 * at.b), 0.022], road)
+	# rubbered-in racing line: darkest through the corners and in the braking zones before them
+	var rub := PackedFloat32Array(); rub.resize(T.N)
+	var rspan := maxi(2, int(6.0 / T.ds))
+	for i in T.N:
+		var a0 := Vector2(T.x[i] - T.x[(i - rspan + T.N) % T.N], T.y[i] - T.y[(i - rspan + T.N) % T.N]).angle()
+		var a1 := Vector2(T.x[(i + rspan) % T.N] - T.x[i], T.y[(i + rspan) % T.N] - T.y[i]).angle()
+		rub[i] = clampf(absf(wrapf(a1 - a0, -PI, PI)) * 2.2, 0.0, 1.0)
+	var rub2 := rub.duplicate(); var rback := int(45.0 / T.ds)
+	for i in T.N:
+		if rub[i] > 0.35:
+			for d in range(1, rback):
+				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
+	strip(func(i):
+		var k := 1.0 - 0.1 * rub2[i]
+		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r * k, 0.305 * at.g * k, 0.355 * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
