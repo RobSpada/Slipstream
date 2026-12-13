@@ -92,6 +92,7 @@ func _ready() -> void:
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("sbs"): await _sbs()
+	elif args.has("slowpass"): await _slowpass()
 	elif args.has("pileup"): await _pileup(args["pileup"])
 	elif args.has("crash"): await _crash()
 	elif args.has("store"): await _store(args.store)
@@ -622,6 +623,25 @@ func _gantry(trk: String) -> void:
 		var d3 := Vector3(d.x, 0.0, d.y)
 		R.camera.position = d3 + Vector3(0, 70, 38); R.camera.look_at(d3, Vector3.UP)
 		await _frames(3); await _snap("boards_" + trk)
+
+## a rival behind a player who lifts off: it should go round, not sit behind
+func _slowpass() -> void:
+	var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null },
+		{ "name": D.DRIVERS[0], "carId": "kestrel", "color": D.AI_COLORS[0], "up": {}, "skill": 0.9 }]
+	await main._on_start({ "mode": "quick", "trackId": "sands", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.test_gas = true; R.test_steer = 0.0
+	var P: Car = R.player; var o: Car = R.cars[1] if R.cars[0] == P else R.cars[0]
+	while R.time < 2.0: await get_tree().process_frame
+	var f := Vector2(cos(P.hd), sin(P.hd))
+	o.x = P.x - f.x * 14.0; o.y = P.y - f.y * 14.0; o.hd = P.hd; o.vx = P.vx; o.vy = P.vy
+	R.test_gas = false   # lift off: the player slows down
+	var t1 := R.time + 8.0; var passed_at := -1.0
+	while R.time < t1:
+		await get_tree().process_frame
+		var d := Vector2(o.x - P.x, o.y - P.y).dot(Vector2(cos(P.hd), sin(P.hd)))
+		if passed_at < 0 and d > 5.0: passed_at = R.time
+	print("SLOWPASS player %.0f km/h, rival %.0f km/h, passed after %s, contacts %d" % [P.speed * 3.6, o.speed * 3.6, ("%.1f s" % (passed_at - 2.0)) if passed_at > 0 else "NEVER", P.hits])
+	get_tree().quit()
 
 ## side-by-side assist: player and a rival run alongside (about half a metre apart); the player steers gently
 ## toward the rival (an unintended drift), then firmly (a deliberate move), with the assist on and off

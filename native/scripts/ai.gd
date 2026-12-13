@@ -121,8 +121,10 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 	# whatever's left of their grid lane
 	var gone := (c.prog - start_prog) * T.ds
 	var lane_w := 1.0 - smoothstep(0.0, settle, gone)
+	var vt_here: float = profile[(i + 2) % N] * spd
 	var mine := base + wander_a * sin(race_time * wander_f * TAU + wander_ph) + lane * lane_w
-	if blocker != null and (sp > blocker.o.speed - bold or blocker.o.wrecked):
+	# go round it when it's no quicker than us (a car that has slowed right down: always)
+	if blocker != null and (sp > blocker.o.speed - bold or blocker.o.wrecked or blocker.o.speed < vt_here * 0.8):
 		var lim := D.HW - 1.3; var ol: float = blocker.lat
 		var side := -1.0 if ol > _tgt(i) else 1.0
 		var gapw := 3.6 - 0.4 * bold
@@ -160,7 +162,10 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		if wv.punct:
 			vt *= 0.85; break
 	vt *= 0.9 + 0.1 * c.steer_mul
-	if blocker != null and blocker.dd < 22: vt = minf(vt, blocker.o.speed + maxf(0.0, blocker.dd - 8) * 0.6)
+	# don't run into the car ahead - but only while it is actually in the way: once this driver has moved out
+	# beside it (about a car width across) it is free to go by, instead of sitting behind a slow car forever
+	if blocker != null and blocker.dd < 22 and absf(my_lat - float(blocker.lat)) < 2.1:
+		vt = minf(vt, blocker.o.speed + maxf(0.0, blocker.dd - 6) * 0.8)
 	if yield_to: vt *= 0.97
 	var kn := T.lineK[i]; var err_out := -(my_lat - (_tgt(i) + offset)) * signf(kn if kn != 0 else 1.0)
 	if absf(kn) > 1.0 / 200 and err_out > 0.6: vt *= 1.0 - minf(0.25, (err_out - 0.6) * 0.12)

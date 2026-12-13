@@ -1345,27 +1345,25 @@ func _side_assist(P: Car, dt: float) -> void:
 		var al := rel.dot(f); var lat := rel.dot(n)
 		if absf(al) > P.L2 + float(o.L2) + 0.5: continue          # not alongside
 		var gap: float = absf(lat) - (P.W2 + o.W2)
-		if gap < -0.4 or gap > 1.6: continue
+		if gap < -0.4 or gap > 0.9: continue
 		if gap < bgap: bgap = gap; best = o; bside = signf(lat)
 	if best == null: _toward_t = 0.0; return
 	var o: Car = best
 	var toward := P.steer_in * bside                        # > 0: steering toward the other car
-	_toward_t = _toward_t + dt if toward > 0.6 else maxf(0.0, _toward_t - dt * 2.0)
-	if _toward_t > 0.3: return                              # a deliberate move: your call
+	_toward_t = _toward_t + dt if toward > 0.45 else maxf(0.0, _toward_t - dt * 2.0)
+	if _toward_t > 0.2: return                              # a deliberate move: your call
 	var rv := Vector2(o.vx - P.vx, o.vy - P.vy); var closing := -rv.dot(n) * bside   # > 0: the gap is shrinking
-	if closing > 4.5: return                                # coming together too fast to hold apart
-	var k := 1.0 - smoothstep(0.05, 1.5, bgap)
+	if closing > 3.0: return                                # coming together too fast to hold apart
+	var k := 1.0 - smoothstep(0.0, 0.9, bgap)
 	if k <= 0.0: return
 	assist_on = k
 	# ease the steering toward them (the closer, the more), so you hold your line
-	if toward > 0.0: P.steer_in -= bside * toward * minf(1.0, k * 1.3)
-	# and cushion the sideways drift that's closing the gap - shared between the two cars - with a touch of
-	# counter-steer so the car straightens up alongside instead of leaning in
+	# a light touch: it only takes the edge off a small steer toward them and softens a slow drift - it never
+	# shoves either car (that felt like an invisible wall)
+	if toward > 0.0: P.steer_in -= bside * toward * k * 0.6
 	if closing > 0.0:
-		P.steer_in -= bside * clampf(closing * 0.35, 0.0, 0.35) * k
-		var cut := closing * minf(1.0, dt * 14.0) * k * 0.8
+		var cut := closing * minf(1.0, dt * 6.0) * k * 0.3
 		P.vx -= n.x * bside * cut; P.vy -= n.y * bside * cut
-		o.vx += n.x * bside * cut; o.vy += n.y * bside * cut
 		assist_events += 1
 
 ## the rivals' half of the assist: a rival alongside you (or about to be) doesn't swing across into you - it eases
@@ -1379,14 +1377,14 @@ func _ai_give_room(dt: float) -> void:
 		var rel := Vector2(P.x - o.x, P.y - o.y)
 		if absf(rel.dot(f)) > o.L2 + P.L2 + 1.5: continue
 		var side := signf(rel.dot(n)); var gap: float = absf(rel.dot(n)) - (o.W2 + P.W2)
-		if gap < -0.4 or gap > 3.5: continue
+		if gap < -0.4 or gap > 2.0: continue
 		var toward: float = o.steer_in * side
-		var k := 1.0 - smoothstep(0.2, 3.5, gap)
-		if toward > 0.0: o.steer_in -= side * toward * minf(1.0, k * 1.4)
+		var k := 1.0 - smoothstep(0.2, 2.0, gap)
+		if toward > 0.0: o.steer_in -= side * toward * k * 0.8
 		var closing := Vector2(P.vx - o.vx, P.vy - o.vy).dot(n) * -side   # > 0: this rival closing on you
-		var allow := 0.4 + gap * 0.5                                       # a gentle squeeze at most
+		var allow := 0.8 + gap * 0.8                                       # a gentle squeeze at most
 		if closing > allow:
-			var cut := (closing - allow) * minf(1.0, dt * 12.0) * (0.5 + 0.5 * k)
+			var cut := (closing - allow) * minf(1.0, dt * 8.0) * k * 0.6
 			o.vx -= n.x * side * cut; o.vy -= n.y * side * cut
 
 func _update(dt: float) -> void:
