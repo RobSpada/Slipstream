@@ -422,7 +422,8 @@ func settings() -> void:
 	var o: Dictionary = Save.S.opt
 	h4("Controls")
 	_opt_row("Steering sensitivity", ["Low", "Normal", "High", "Max"], [0.8, 1.0, 1.2, 1.4], o.get("steer", 1.0), func(v): o.steer = v)
-	_opt_row("Layout", ["Wheel left", "Wheel right"], [false, true], o.get("swap", false), func(v): o.swap = v)
+	_opt_row("Layout", ["Stick left", "Stick right"], [false, true], o.get("swap", false), func(v): o.swap = v)
+	_opt_row("Side-by-side assist", ["On", "Off"], [true, false], o.get("sideassist", true), func(v): o.sideassist = v)
 	_opt_row("Haptics", ["On", "Off"], [true, false], Save.S.get("haptics", true), func(v): Save.S.haptics = v)
 	h4("Sound")
 	_opt_row("Music", ["Off", "Low", "Medium", "High"], [0.0, 0.35, 0.7, 1.0], o.get("music", 0.7), func(v): o.music = v)

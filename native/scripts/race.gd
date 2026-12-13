@@ -1325,11 +1325,77 @@ func _set_quality(l: int) -> void:
 # (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,
 # and the picture pumps between sharp and soft. The 3D resolution is fixed for the whole race.)
 
+## Side-by-side assist: with thumb steering it's hard to hold a precise line next to another car, so a small
+## unintended drift into a car alongside is held off - the steering toward it is eased and the sideways drift
+## cushioned - and you keep your line through the corner. It never stops a deliberate move: steering firmly
+## toward the other car for a moment, or closing on it fast, and contact happens as normal.
+var test_gas := false
+var test_steer := 99.0          # tester: a fixed steering input instead of the touch controls (99 = off)
+var assist_on := 0.0            # how hard the assist is working right now (0..1), for the HUD and tests
+var _toward_t := 0.0            # how long you've been steering firmly toward the car alongside
+var assist_events := 0
+func _side_assist(P: Car, dt: float) -> void:
+	assist_on = 0.0
+	if not Save.S.opt.get("sideassist", true) or P.wrecked or P.reverse or time < 0: _toward_t = 0.0; return
+	var f := Vector2(cos(P.hd), sin(P.hd)); var n := Vector2(-f.y, f.x)
+	var best = null; var bgap := 9.0; var bside := 0.0
+	for o in cars:
+		if o == P or o.wrecked or o.retired: continue
+		var rel := Vector2(o.x - P.x, o.y - P.y)
+		var al := rel.dot(f); var lat := rel.dot(n)
+		if absf(al) > P.L2 + float(o.L2) + 0.5: continue          # not alongside
+		var gap: float = absf(lat) - (P.W2 + o.W2)
+		if gap < -0.4 or gap > 1.6: continue
+		if gap < bgap: bgap = gap; best = o; bside = signf(lat)
+	if best == null: _toward_t = 0.0; return
+	var o: Car = best
+	var toward := P.steer_in * bside                        # > 0: steering toward the other car
+	_toward_t = _toward_t + dt if toward > 0.6 else maxf(0.0, _toward_t - dt * 2.0)
+	if _toward_t > 0.3: return                              # a deliberate move: your call
+	var rv := Vector2(o.vx - P.vx, o.vy - P.vy); var closing := -rv.dot(n) * bside   # > 0: the gap is shrinking
+	if closing > 4.5: return                                # coming together too fast to hold apart
+	var k := 1.0 - smoothstep(0.05, 1.5, bgap)
+	if k <= 0.0: return
+	assist_on = k
+	# ease the steering toward them (the closer, the more), so you hold your line
+	if toward > 0.0: P.steer_in -= bside * toward * minf(1.0, k * 1.3)
+	# and cushion the sideways drift that's closing the gap - shared between the two cars - with a touch of
+	# counter-steer so the car straightens up alongside instead of leaning in
+	if closing > 0.0:
+		P.steer_in -= bside * clampf(closing * 0.35, 0.0, 0.35) * k
+		var cut := closing * minf(1.0, dt * 14.0) * k * 0.8
+		P.vx -= n.x * bside * cut; P.vy -= n.y * bside * cut
+		o.vx += n.x * bside * cut; o.vy += n.y * bside * cut
+		assist_events += 1
+
+## the rivals' half of the assist: a rival alongside you (or about to be) doesn't swing across into you - it eases
+## its steering toward you and won't close the gap faster than a gentle squeeze
+func _ai_give_room(dt: float) -> void:
+	var P := player
+	if P == null or not Save.S.opt.get("sideassist", true) or P.wrecked: return
+	for o in cars:
+		if o == P or o.wrecked or o.retired or o.is_player: continue
+		var f := Vector2(cos(o.hd), sin(o.hd)); var n := Vector2(-f.y, f.x)
+		var rel := Vector2(P.x - o.x, P.y - o.y)
+		if absf(rel.dot(f)) > o.L2 + P.L2 + 1.5: continue
+		var side := signf(rel.dot(n)); var gap: float = absf(rel.dot(n)) - (o.W2 + P.W2)
+		if gap < -0.4 or gap > 3.5: continue
+		var toward: float = o.steer_in * side
+		var k := 1.0 - smoothstep(0.2, 3.5, gap)
+		if toward > 0.0: o.steer_in -= side * toward * minf(1.0, k * 1.4)
+		var closing := Vector2(P.vx - o.vx, P.vy - o.vy).dot(n) * -side   # > 0: this rival closing on you
+		var allow := 0.4 + gap * 0.5                                       # a gentle squeeze at most
+		if closing > allow:
+			var cut := (closing - allow) * minf(1.0, dt * 12.0) * (0.5 + 0.5 * k)
+			o.vx -= n.x * side * cut; o.vy -= n.y * side * cut
+
 func _update(dt: float) -> void:
 	var h := 1.0 / 120.0
 	var inp: Dictionary = hud.read_input(dt)
+	if test_gas: inp.gas = true
 	var P := player
-	P.steer_in = inp.steer
+	P.steer_in = inp.steer if test_steer > 9.0 else test_steer
+	_side_assist(P, dt)
 	var fwd := P.fwd_speed
 	if P.finished or P.retired:
 		P.throttle = 0; P.brake = 0.4
@@ -1352,6 +1418,7 @@ func _update(dt: float) -> void:
 			# browser build: AI drivers think at 60 Hz (physics still runs at 120 Hz)
 			var ah := h * (2.0 if Q.low else 1.0)
 			for ai in ais: ai.update(ah, cars, time)
+			if go: _ai_give_room(ah)
 		Q.add("ai", _t); _t = Q.t()
 		if go: _tow(h)
 		for c in cars:

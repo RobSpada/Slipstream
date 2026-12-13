@@ -91,6 +91,7 @@ func _ready() -> void:
 			await _towtest()
 	elif args.has("pacecal"): await _pacecal(args.pacecal)
 	elif args.has("adapt"): await _adapt(args.adapt)
+	elif args.has("sbs"): await _sbs()
 	elif args.has("pileup"): await _pileup(args["pileup"])
 	elif args.has("crash"): await _crash()
 	elif args.has("store"): await _store(args.store)
@@ -621,6 +622,37 @@ func _gantry(trk: String) -> void:
 		var d3 := Vector3(d.x, 0.0, d.y)
 		R.camera.position = d3 + Vector3(0, 70, 38); R.camera.look_at(d3, Vector3.UP)
 		await _frames(3); await _snap("boards_" + trk)
+
+## side-by-side assist: player and a rival run alongside (about half a metre apart); the player steers gently
+## toward the rival (an unintended drift), then firmly (a deliberate move), with the assist on and off
+func _sbs() -> void:
+	for case in [[0.3, true], [0.3, false], [0.95, true], [-0.3, true]]:
+		Save.S.opt.sideassist = case[1]
+		var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null },
+			{ "name": D.DRIVERS[0], "carId": "kestrel", "color": D.AI_COLORS[0], "up": {}, "skill": 0.9 }]
+		await main._on_start({ "mode": "quick", "trackId": "sands", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+		var R: Race = main.race; R.test_gas = true; R.test_steer = 0.0
+		while R.time < 3.0: await get_tree().process_frame
+		var P: Car = R.player; var o: Car = R.cars[1] if R.cars[0] == P else R.cars[0]
+		var f := Vector2(cos(P.hd), sin(P.hd)); var n := Vector2(-f.y, f.x)
+		# the rival right alongside, on the side the player will steer toward (positive steer turns toward +n)
+		o.x = P.x + n.x * 2.25; o.y = P.y + n.y * 2.25; o.hd = P.hd; o.vx = P.vx; o.vy = P.vy
+		var h0: int = P.hits; R.assist_events = 0
+		R.test_steer = case[0]
+		var t1 := R.time + 2.4; var t0: float = R.time
+		while R.time < t1:
+			await get_tree().process_frame
+			# thumb slips: short nudges toward the rival (a firm 0.95 stays held - that one is deliberate)
+			if absf(case[0]) < 0.9: R.test_steer = case[0] if fmod(R.time - t0, 0.8) < 0.4 else 0.0
+			if OS.get_cmdline_user_args().has("--trace"):
+				var rv := Vector2(o.vx - P.vx, o.vy - P.vy)
+				print("  t=%.2f gap=%.2f closing=%.2f steer=%.2f assist=%.2f hits=%d ohd=%.3f phd=%.3f" % [R.time, absf(Vector2(o.x - P.x, o.y - P.y).dot(n)) - P.W2 - o.W2, -rv.dot(n), P.steer_in, R.assist_on, P.hits, o.hd, P.hd])
+		print("SBS steer=%.2f assist=%s -> contacts=%d assist_frames=%d gap_now=%.2f" % [case[0], case[1], P.hits - h0, R.assist_events,
+			absf(Vector2(o.x - P.x, o.y - P.y).dot(n)) - P.W2 - o.W2])
+		main.race.queue_free(); main.race = null
+		await get_tree().process_frame
+	Save.S.opt.sideassist = true
+	get_tree().quit()
 
 ## a pile-up: after the start every car is thrown at the same spot and they keep grinding into each other;
 ## prints where the frame time goes (the phone profile when run with --low)
