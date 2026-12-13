@@ -335,10 +335,7 @@ func title() -> void:
 	var col := VBoxContainer.new(); col.custom_minimum_size = Vector2(560, 0); col.alignment = BoxContainer.ALIGNMENT_CENTER; col.add_theme_constant_override("separation", 10); row.add_child(col)
 	title_col = col
 	# logo
-	var logo := hbox(0)
-	logo.add_child(lbl("SLIP", 74, MAG, fi)); logo.add_child(lbl("STREAM", 74, Color.WHITE, fi)); col.add_child(logo)
-	var tagr := hbox(10); col.add_child(tagr)
-	tagr.add_child(_slash(90)); tagr.add_child(lbl("TOURING CAR RACING", 13, MUTED, fcap))
+	col.add_child(_wordmark("res://tex/wordmark.png", 560))
 	# you: level, XP, streak, money
 	var me := hbox(12); col.add_child(me)
 	var lv := Progress.level()
@@ -383,13 +380,21 @@ func title() -> void:
 		welcomed = true; _welcome.call_deferred()
 
 var welcomed := false
+## the game's name logo (tools/icon/wordmark.py), sized to a width
+func _wordmark(path: String, w: float) -> TextureRect:
+	var tr := TextureRect.new(); tr.texture = load(path)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var ts: Vector2 = tr.texture.get_size(); tr.custom_minimum_size = Vector2(w, w * ts.y / ts.x)
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return tr
+
 ## first launch: a short welcome that leads straight into a coached first race
 func _welcome() -> void:
 	var dim := ColorRect.new(); dim.color = Color(0, 0, 0, 0.6); _fill_parent(dim); add_child(dim)
 	var cc := CenterContainer.new(); _fill_parent(cc); dim.add_child(cc)
 	var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color("1d2236"), 16, 30)); cc.add_child(pc)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size = Vector2(540, 0); pc.add_child(v)
-	var hl := hbox(0); hl.add_child(lbl("WELCOME TO ", 30, Color.WHITE, fi)); hl.add_child(lbl("SLIP", 30, MAG, fi)); hl.add_child(lbl("STREAM", 30, Color.WHITE, fi)); v.add_child(hl)
+	v.add_child(lbl("WELCOME TO", 22, MUTED, fi)); v.add_child(_wordmark("res://tex/wordmark_plain.png", 420))
 	v.add_child(_slash(140))
 	v.add_child(lbl("Race touring cars, earn money and XP, upgrade and style your car, and climb four championships. Your first race comes with a few quick tips.", 17, MUTED, null, true))
 	var h := hbox(10); v.add_child(h)
