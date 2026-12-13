@@ -8,7 +8,7 @@ static var _cache := {}
 const TRIM := Color(0.094, 0.098, 0.11)
 const CHROME := Color(0.78, 0.8, 0.82)
 const GLASS := Color(0.106, 0.149, 0.192)
-const RUBBER := Color(0.086, 0.09, 0.098)
+const RUBBER := Color(0.15, 0.15, 0.17)   # soft charcoal: dark enough for rubber, light enough that its curves show
 const WHITE := Color(1, 1, 1)
 
 static func c(hex: String) -> Color:
@@ -561,11 +561,12 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,
 	# mirrored by scaling for the left
 	var prof := []
-	# tyre section: sidewall, then a well-rounded shoulder (a quarter-round of ~6.5 cm) into the tread
-	var tp := [[0.67, -0.12], [0.76, -0.134]]
-	for k in 5:
-		var th := PI / 2.0 * k / 4.0
-		tp.append([0.81 + 0.19 * sin(th), -(0.135 - 0.068 * (1.0 - cos(th)))])
+	# tyre section (soft look): a slightly bulging sidewall rolling round a big shoulder - about 10 cm across and
+	# 7 cm deep - into a narrow flat tread, so the tyre reads as a rounded balloon, not a cylinder
+	var tp := [[0.67, -0.118], [0.72, -0.132], [0.77, -0.14]]
+	for k in 7:
+		var th := PI / 2.0 * k / 6.0
+		tp.append([0.79 + 0.21 * sin(th), -(0.04 + 0.1 * cos(th))])
 	var half_n := tp.size()
 	for k in range(half_n - 1, -1, -1): tp.append([tp[k][0], -tp[k][1]])
 	for p in tp: prof.append(Vector2(r * p[0], p[1]))
@@ -590,9 +591,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# white sidewall lettering: a textured disc on each sidewall (the inner one has mirrored UVs, so on the left-hand
 	# wheels, which are mirrored, it reads the right way round from outside)
 	var tP := []; var tU := []
-	var NS := 28; var rr := r * 0.985
+	# (the lettering sits on the flat of the sidewall, inside the rounded shoulder)
+	var NS := 28; var rr := r * 0.87
 	for face: float in [1.0, -1.0]:
-		var zf := face * 0.1385
+		var zf := face * 0.1425
 		for k in NS:
 			var a0 := k * TAU / NS; var a1 := (k + 1) * TAU / NS
 			for q in [[0.0, 0.0], [rr, a0], [rr, a1]]:
