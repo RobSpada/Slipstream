@@ -14,6 +14,9 @@ uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
 uniform float paint_sat = 1.0;
+// panel lines (Blender cars): drawn on the paint, never floating. doors: x of the three shut lines + belt height;
+// bonnet / boot: rear-or-front edge x, far end x, edge |z|; bumpers: seam x front, rear, seam height, sill height
+uniform vec4 pl_doors = vec4(0.0); uniform vec4 pl_bon = vec4(0.0); uniform vec4 pl_boot = vec4(0.0); uniform vec4 pl_bump = vec4(0.0);
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
 uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
 uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
@@ -72,6 +75,30 @@ void fragment() {
 	float rough = UV.x;
 	float metal = UV.y;
 	if (kind > 0.5 && kind < 1.5) albedo *= mix(paint, paint2, liv_mask(v_op, normalize(v_on)));
+	if (pl_doors.w > 0.0 && kind > 0.5 && kind < 1.5) {
+		vec3 p = v_op; vec3 nn = normalize(v_on);
+		float l = 0.0; float hw = 0.0035;
+		float fx = fwidth(p.x) * 1.2 + 1e-4, fy = fwidth(p.y) * 1.2 + 1e-4, fz = fwidth(p.z) * 1.2 + 1e-4;
+		if (abs(nn.z) > 0.4 && p.y > pl_bump.w && p.y < pl_doors.w) {
+			for (int i = 0; i < 3; i++) l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_doors[i])));
+		}
+		if (nn.y > 0.35) {
+			if (p.x > pl_bon.x - 0.02 && p.x < pl_bon.y) {
+				l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_bon.x)));
+				if (p.x > pl_bon.x) l = max(l, 1.0 - smoothstep(hw, hw + fz, abs(abs(p.z) - pl_bon.z)));
+			}
+			if (p.x < pl_boot.x + 0.02 && p.x > pl_boot.y) {
+				l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_boot.x)));
+				if (p.x < pl_boot.x) l = max(l, 1.0 - smoothstep(hw, hw + fz, abs(abs(p.z) - pl_boot.z)));
+			}
+		}
+		if (p.y < pl_bump.z + 0.005) {
+			l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_bump.x)));
+			l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_bump.y)));
+		}
+		if (p.x > pl_bump.x || p.x < pl_bump.y) l = max(l, 1.0 - smoothstep(hw, hw + fy, abs(p.y - pl_bump.z)));
+		albedo = mix(albedo, albedo * 0.3, l * 0.8);
+	}
 	if (kind < 0.5 && metal > 0.8) albedo *= chrome_tint;
 	vec3 bw = pow(abs(normalize(v_on)), vec3(4.0));
 	bw /= (bw.x + bw.y + bw.z + 1e-4);

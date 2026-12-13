@@ -596,6 +596,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 	px.add(Geo.box(L2 * 2.0 - 0.45, 0.4, W2 * 2.0 - 0.22), WHITE, "t", Geo.M(0, 0.48, 0))
 	px.add(Geo.box(L2 * 2.0 * 0.36, 0.42, W2 * 1.36), WHITE, "t", Geo.M(-0.15, 0.98, 0))
 	out.proxy = px.build()
+	# the Blender-modelled car (tools/blender/build_cars.py), when there is one: its shell, cut-out parts, lamps
+	# and shrink-wrapped decals replace the code-built ones (wheels, brakes, mechanicals and shadow stay)
+	var bc := Models.car(sp.id)
+	if not bc.is_empty() and bc.body != null:
+		out.body = bc.body; out.outline = Geo.outline_mesh(out.body, true)
+		out.parts = bc.parts; out.home = bc.home; out.lamps = bc.lamps
+		if bc.decal: out.decal = bc.decal
+		if bc.banner: out.banner = bc.banner
+		out["lines"] = bc.meta.lines
 	return out
 
 static func _uv_mesh(P: PackedVector3Array, U: PackedVector2Array) -> ArrayMesh:

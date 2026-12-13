@@ -448,6 +448,12 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
 		m.set_shader_parameter("livery", int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
 		m.set_shader_parameter("half_l", L2); m.set_shader_parameter("top_y", top_y)
+		if model.has("lines"):   # panel lines for the Blender-modelled cars (drawn by the shader, on the paint)
+			var ln: Dictionary = model.lines
+			m.set_shader_parameter("pl_doors", Vector4(ln.doors[0], ln.doors[1], ln.doors[2], ln.doors[3]))
+			m.set_shader_parameter("pl_bon", Vector4(ln.bonnet[0], ln.bonnet[1], ln.bonnet[2], 0.0))
+			m.set_shader_parameter("pl_boot", Vector4(ln.boot[0], ln.boot[1], ln.boot[2], 0.0))
+			m.set_shader_parameter("pl_bump", Vector4(ln.bumpers[0], ln.bumpers[1], ln.bumpers[2], ln.sill))
 		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
