@@ -290,8 +290,10 @@ func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Str
 ## is wrecked and scorched, with a fireball, smoke and a bang.
 const BLOW_SPEED := 23.5   # m/s of closing speed
 var exploded := false
+var _blast := Vector3.INF
 func explode(lx := 0.0, ly := 0.0) -> void:
 	exploded = true
+	_blast = Vector3(x + cos(hd) * lx * 0.3 - sin(hd) * ly * 0.3, 0.2, y + sin(hd) * lx * 0.3 + cos(hd) * ly * 0.3)
 	var d := dmg; var P: Dictionary = d.parts
 	for k in P:
 		if k == "glass" or P[k] <= 0: continue
@@ -306,9 +308,39 @@ func explode(lx := 0.0, ly := 0.0) -> void:
 		add_dent(lx * 0.5 + randf_range(-0.8, 0.8), ly * 0.5 + randf_range(-0.5, 0.5), 0.18, 0.7, randf_range(-1, 1), randf_range(-1, 1), 1.0)
 	# scorched paint
 	for m: ShaderMaterial in mats:
-		m.set_shader_parameter("paint", Color(0.16, 0.15, 0.17)); m.set_shader_parameter("paint2", Color(0.12, 0.11, 0.13))
+		m.set_shader_parameter("paint", Color.html(color).darkened(0.5).lerp(Color(0.2, 0.17, 0.16), 0.25))
+		m.set_shader_parameter("paint2", Color.html(style.p2).darkened(0.5) if style.p2 != "" else Color(0.15, 0.14, 0.15))
+	_shatter(lx, ly)
 	if Fx.i: Fx.i.explode(self)
 	events.append({ "msg": "Car destroyed!", "lvl": 3 })
+
+## the shell itself breaks up: the roof and the four corners fly off, the burnt floor pan and sills stay
+## where the car died, with whatever wheels are left on it
+func _shatter(lx: float, ly: float) -> void:
+	if body_mi == null: return
+	if not model.has("chunks"):
+		var l3 := L2 / 3.0; var roof_y := top_y * 0.6
+		model["chunks"] = Geo.split_cells(model.body, func(c: Vector3) -> String:
+			if c.y > roof_y: return "roof"
+			var ix := 0 if c.x < -l3 else (2 if c.x > l3 else 1)
+			return "%d%s" % [ix, "L" if c.z < 0 else "R"])
+	var C: Dictionary = model.chunks
+	var keep := ArrayMesh.new()
+	for k in C:
+		if k == "1L" or k == "1R":
+			var a: Array = (C[k] as ArrayMesh).surface_get_arrays(0); keep.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			continue
+		var mi := MeshInstance3D.new(); mi.mesh = C[k]; mi.material_override = mat_body; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(mi)
+		if Fx.i: Fx.i.debris(mi, self, 2.6 if k == "roof" else 2.0, false, _blast)
+		mi.queue_free()
+	body_mi.mesh = keep
+	for n in body.get_children():
+		if n == body_mi or n == mech or n is Node3D and not (n is MeshInstance3D): continue
+		if n is MeshInstance3D and not part_nodes.values().has(n): (n as MeshInstance3D).visible = false
+	if mech: mech.visible = true
+	if lamps_mi: lamps_mi.visible = false
+	_blast = Vector3.INF
 
 func scuff(wx: float, wy: float, amount: float) -> void:
 	var lp := to_local(wx, wy)
@@ -452,14 +484,14 @@ func detach_part(k: String, power := 0.6) -> void:
 	_split(k)
 	var n: Node3D = part_nodes.get(k)
 	if n == null or not n.visible: return
-	if Fx.i: Fx.i.debris(n, self, power, false)
+	if Fx.i: Fx.i.debris(n, self, power, false, _blast)
 	n.visible = false
 
 func detach_wheel(i: int, power := 1.0) -> void:
 	if wheel_nodes.size() <= i: return
 	var g: Node3D = wheel_nodes[i].steer
 	if not g.visible: return
-	if Fx.i: Fx.i.debris(g, self, power, true)
+	if Fx.i: Fx.i.debris(g, self, power, true, _blast)
 	g.visible = false
 
 # ---------- 3D rig ----------

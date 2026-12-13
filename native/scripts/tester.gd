@@ -639,10 +639,15 @@ func _boom() -> void:
 	var tg := Vector2(R.T.x[(i + 1) % R.T.N] - R.T.x[i], R.T.y[(i + 1) % R.T.N] - R.T.y[i]).normalized()
 	var side := Vector2(-tg.y, tg.x)
 	P.hd = atan2(side.y, side.x); P.vx = side.x * 31.0; P.vy = side.y * 31.0
-	var t1 := R.time + 0.9
+	R.zoom = 0
+	var t1 := R.time + 0.62
+	while R.time < t1: await get_tree().process_frame
+	R.test_gas = false
+	await _snap("boom")
+	t1 = R.time + 2.2
 	while R.time < t1: await get_tree().process_frame
 	print("BOOM exploded=%s wrecked=%s parts_left=%d" % [P.exploded, P.wrecked, P.dmg.parts.values().filter(func(v): return v > 0).size()])
-	await _snap("boom")
+	await _snap("boom2")
 	get_tree().quit()
 
 ## a rival behind a player who lifts off: it should go round, not sit behind

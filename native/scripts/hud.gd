@@ -494,7 +494,7 @@ func _draw_hud() -> void:
 		_text(Vector2(lr2.position.x, lr2.position.y + 36 * u), lap_txt, int(30 * u), Color(Color("16141d") if fin else Color.WHITE, 1.0 - out), font_i, HORIZONTAL_ALIGNMENT_CENTER, lw)
 	if banner_txt != "":
 		var bw2: float = font_i.get_string_size(banner_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(26 * u)).x + 70 * u
-		var brr := Rect2(s.x / 2 - bw2 / 2, s.y * 0.34, bw2, 52 * u)
+		var brr := Rect2(s.x / 2 - bw2 / 2, s.y * (0.68 if race and race.player and race.player.wrecked else 0.34), bw2, 52 * u)   # a wreck: keep the blast in view
 		_slant(brr, GLASS_HI, 0.3)
 		_slant(Rect2(brr.position.x + 10 * u, brr.end.y - 6 * u, brr.size.x - 20 * u, 4 * u), MAG, 1.0)
 		_text(Vector2(brr.position.x, brr.position.y + 35 * u), banner_txt.to_upper(), int(26 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bw2)

@@ -210,6 +210,10 @@ func explode(car: Car) -> void:
 	for k in (16 if Q.low else 28):
 		smoke.emit(p + Vector3(randf_range(-0.8, 0.8), randf_range(0, 0.6), randf_range(-0.8, 0.8)), Vector3(randf_range(-1.5, 1.5) + car.vx * 0.2, 1.5 + randf() * 2.5, randf_range(-1.5, 1.5) + car.vy * 0.2),
 			1.8 + randf() * 1.6, Color(0.14, 0.13, 0.14) if randf() < 0.7 else Color(0.35, 0.33, 0.33), 2.2 + randf() * 1.2, now)
+	# a ring of dust thrown out along the ground by the blast
+	for k in (12 if Q.low else 20):
+		var a := TAU * k / (12.0 if Q.low else 20.0) + randf() * 0.2; var sp := randf_range(7.0, 10.0)
+		smoke.emit(Vector3(car.x + cos(a) * 0.8, 0.3, car.y + sin(a) * 0.8), Vector3(cos(a) * sp, 0.4 + randf() * 0.6, sin(a) * sp), 0.7 + randf() * 0.4, dust_col * 1.05, 1.6 + randf() * 0.6, now)
 	var sb := budget; budget = 999
 	spark(car.x, car.y, 0.7, 70, car.vx, car.vy); shards(car, 0.0, 0.0, 36)
 	budget = sb
@@ -218,8 +222,35 @@ func explode(car: Car) -> void:
 	add_child(L)
 	var tw := L.create_tween(); tw.tween_property(L, "light_energy", 0.0, 0.6); tw.tween_callback(L.queue_free)
 	Sound.explosion(car)
+	burning.append([car, 0.0])
+	_scorch(p)
 	if car.is_player:
 		shake = minf(2.0, shake + 1.4); Haptics.pulse(8, 60)
+
+## the wreck keeps burning for a while after the blast, then smoulders
+var burning: Array = []
+func _burn(dt: float) -> void:
+	for i in range(burning.size() - 1, -1, -1):
+		var b: Array = burning[i]; b[1] += dt
+		var car: Car = b[0]; var t: float = b[1]
+		if t > 9.0 or not is_instance_valid(car):
+			burning.remove_at(i); continue
+		var heat := clampf(1.0 - t / 7.0, 0.0, 1.0)
+		var p := Vector3(car.x, 0.45, car.y)
+		if randf() < heat * (0.5 if Q.low else 0.9):
+			flames.emit(p + Vector3(randf_range(-0.7, 0.7), randf() * 0.3, randf_range(-0.5, 0.5)), Vector3(randf_range(-0.4, 0.4), 1.4 + randf() * 1.6, randf_range(-0.4, 0.4)),
+				0.3 + randf() * 0.35, Color(5, 1.7 + randf() * 0.8, 0.3), 1.6 + randf() * 1.4 * heat, now)
+		if randf() < (0.25 if Q.low else 0.45):
+			smoke.emit(p + Vector3(randf_range(-0.5, 0.5), 0.5, randf_range(-0.5, 0.5)), Vector3(randf_range(-0.3, 0.3) + 0.6, 1.6 + randf(), randf_range(-0.3, 0.3)),
+				2.2 + randf() * 1.5, Color(0.13, 0.12, 0.13).lerp(Color(0.42, 0.4, 0.4), 1.0 - heat), 1.8 + randf(), now)
+
+## a burnt patch on the tarmac where a car blew up
+func _scorch(p: Vector3) -> void:
+	var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(6.5, 6.5); q.mesh = qm
+	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://tex/glow.png"); m.albedo_color = Color(0.03, 0.025, 0.03, 0.85)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material_override = m; q.rotation = Vector3(-PI / 2, randf() * TAU, 0); q.position = Vector3(p.x, 0.035, p.z); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(q)
 
 func rumble(k: float) -> void:
 	rumble_k = maxf(rumble_k, k)
@@ -259,7 +290,7 @@ func crash(sev: float, car: Car) -> void:
 
 ## lost parts become rigid bodies: they tumble, bounce on their corners, slide, roll (wheels), hit the barriers and
 ## get punted by cars before settling where they land
-func debris(node: Node3D, car: Car, power: float, is_wheel: bool) -> void:
+func debris(node: Node3D, car: Car, power: float, is_wheel: bool, blast := Vector3.INF) -> void:
 	var gx := node.global_transform
 	var dup: Node3D = node.duplicate()
 	if dup is MeshInstance3D and (dup as MeshInstance3D).material_override:
@@ -280,12 +311,16 @@ func debris(node: Node3D, car: Car, power: float, is_wheel: bool) -> void:
 	rb.global_transform = Transform3D(gx.basis.orthonormalized(), gx.origin)
 	var side := (randf() - 0.5) * 2
 	var v := Vector3(car.vx * (0.65 + randf() * 0.3) + side * 2.5 * power, 1.5 + randf() * 3.5 * power, car.vy * (0.65 + randf() * 0.3) - side * 2.5 * power)
+	if blast != Vector3.INF:   # thrown outward from the blast, not just along with the car
+		var ctr := rb.global_transform * _aabb(dup).get_center()
+		var out := ctr - blast; out.y = 0.0
+		v = Vector3(car.vx * 0.5, 0, car.vy * 0.5) + out.normalized() * randf_range(3.0, 6.0) * power * 0.6 + Vector3(0, randf_range(4.0, 8.0) * power * 0.55, 0)
 	rb.linear_velocity = v
 	var av := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 9.0 * power
 	if is_wheel: av += Vector3.UP.cross(Vector3(v.x, 0, v.z)) / car.r
 	rb.angular_velocity = av
 	debris_list.append(rb)
-	if debris_list.size() > (12 if Q.low else 40):
+	if debris_list.size() > (22 if Q.low else 48):
 		var old: RigidBody3D = debris_list.pop_front(); old.queue_free()
 
 func _aabb(n: Node3D) -> AABB:
@@ -305,6 +340,7 @@ func update(dt: float, focus: Vector2) -> void:
 		var live: bool = now < s.until
 		if s.node.visible != live: s.node.visible = live
 		if live: s.mat.set_shader_parameter("now", now)
+	if not burning.is_empty(): _burn(dt)
 	shake *= pow(0.04, dt)
 	rumble_k *= pow(0.0005, dt)
 	if amb_mat: amb_mat.set_shader_parameter("focus", focus + Vector2(0, 8))

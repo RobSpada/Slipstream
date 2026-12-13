@@ -1494,7 +1494,7 @@ func _update(dt: float) -> void:
 	Sound.update(self, dt)
 	Q.add("snd", _te)
 	if not done and (P.finished or P.wrecked):
-		done = true; end_timer = 3.0 if P.wrecked else 2.5
+		done = true; end_timer = (4.2 if P.exploded else 3.0) if P.wrecked else 2.5
 		if trial: hud.banner("Wrecked" if P.wrecked else "Run complete · best " + D.fmt_time(run_best if run_best > 0 else null))
 		else: hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
 	if done:

@@ -339,3 +339,26 @@ static func outline_mesh(src: ArrayMesh, panels_only := false) -> ArrayMesh:
 	arr[Mesh.ARRAY_VERTEX] = P; arr[Mesh.ARRAY_NORMAL] = N2
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
+
+## cuts a mesh into pieces: every triangle goes to the piece cell_of(centroid) names. Returns { key: ArrayMesh }.
+static func split_cells(mesh: Mesh, cell_of: Callable) -> Dictionary:
+	var parts := {}
+	for si in mesh.get_surface_count():
+		var a := unweld(mesh.surface_get_arrays(si))
+		var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var keys := [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]
+		for t in range(0, V.size() - 2, 3):
+			var c: Variant = cell_of.call((V[t] + V[t + 1] + V[t + 2]) / 3.0)
+			if not parts.has(c):
+				var arr := []; arr.resize(Mesh.ARRAY_MAX)
+				for k in keys:
+					if a[k] != null: arr[k] = a[k].duplicate(); arr[k].resize(0)
+				parts[c] = arr
+			var dst: Array = parts[c]
+			for k in keys:
+				if a[k] == null: continue
+				for j in 3: dst[k].append(a[k][t + j])
+	var out := {}
+	for c in parts:
+		var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, parts[c]); out[c] = m
+	return out
