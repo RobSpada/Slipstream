@@ -331,6 +331,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
 	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
+	m.set_shader_parameter("mow", TH.get("mow", 0.07 if TH.tex == "grass" else 0.0))
 	m.set_shader_parameter("water_t", water_t)
 	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var deep := Color.html(TH.get("water_col", "5aa6c8")) * wk; var shallow := Color.html("9ad8d6") * wk; var beach := Color.html(TH.get("shore", "ecd3a3")) * wk * (0.8 if W.wet else 1.0)
@@ -418,7 +419,12 @@ func _build_track() -> void:
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
-	var verge_mat: StandardMaterial3D = vc_mat(gtex, 0.95)
+	var verge_mat: Material = vc_mat(gtex, 0.95)
+	var mow: float = TH.get("mow", 0.07 if TH.tex == "grass" else 0.0)
+	if mow > 0.0:
+		var vs := Shader.new(); vs.code = (load("res://shaders/verge.gdshader") as Shader).code
+		if Q.low and not Q.flag("pixlit"): vs.code = vs.code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
+		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); verge_mat = vm
 	strip(func(i):
 		var a := T.P(i, -T.wn[i]); var bb := T.P(i, T.wp[i])
 		var ca := ground_at(a.x, a.y, gc) * 1.08; var cb := ground_at(bb.x, bb.y, gc) * 1.08; ca.a = 1.0; cb.a = 1.0

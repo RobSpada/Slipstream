@@ -11,7 +11,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("genlods"): await _genlods()
+	if args.has("startseq"): await _startseq(args.startseq)
+	elif args.has("genlods"): await _genlods()
 	elif args.has("iconcar"): await _iconcar(args.iconcar)
 	elif args.has("shot"): await _shot_menu(args.shot)
 	elif args.has("race"): await _race(args.race)
@@ -1142,4 +1143,26 @@ func _genlods() -> void:
 		print("LOD ", Lod.generate(car._merge_mesh(), spec.id + "_merged"))
 		print("LOD ", Lod.generate(car._wheels4_mesh(), spec.id + "_wheels4"))
 		print("LOD ", Lod.generate(m.wheel, spec.id + "_wheel"))
+	get_tree().quit()
+
+## the first seconds after the lights: snapshots of the whole pack
+func _startseq(trk: String) -> void:
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.75 + 0.03 * k })
+	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.zoom = 2
+	R.ais.append(AIDriver.new(R.player, R.T, 0.85))
+	var marks := [0.6, 1.6, 2.8, 4.5]; var mi := 0
+	var hits0 := 0
+	while mi < marks.size():
+		R._update(1.0 / 60.0)
+		if R.time >= marks[mi]:
+			R.cx = R.player.x; R.cy = R.player.y
+			for i in 6:
+				R._draw(1.0 / 60.0); await get_tree().process_frame
+			var h := 0
+			for c in R.cars: h += c.hits
+			print("START t=%.1f hits=%d" % [R.time, h])
+			await _snap("start_%d" % mi); mi += 1
 	get_tree().quit()

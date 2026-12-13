@@ -11,6 +11,8 @@ uniform vec4 patch_col : source_color = vec4(1.0);
 uniform float patch_t = 2.0;
 uniform float patch_k = 0.0;
 uniform float rim = 0.12;
+// mown grass: broad light/dark stripes (0 = none)
+uniform float mow = 0.0;
 // water (UV2.x = how watery, cut at water_t): a sandy shore, a foam line, shallows, deep water and drifting glints
 uniform float water_t = 2.0;
 uniform vec4 w_deep : source_color = vec4(0.18, 0.52, 0.78, 1.0);
@@ -27,6 +29,12 @@ void fragment() {
 	// a slightly darker band just outside each patch reads as its edge (wet sand, trodden snow, a grass lip)
 	float edge = smoothstep(patch_t - 0.03, patch_t, a) * (1.0 - k);
 	vec3 base = COLOR.rgb * (1.0 - edge * rim * patch_k) * texture(tex, UV).rgb;
+	if (mow > 0.0) {
+		float st = dot(UV, vec2(0.8, 0.6)) * 1.7;
+		float w = fwidth(st) * 1.2;
+		float band = smoothstep(0.5 - w, 0.5 + w, abs(fract(st) - 0.5) * 2.0);
+		base *= 1.0 + mow * (band * 2.0 - 1.0);
+	}
 	if (k > 0.0) base = mix(base, patch_col.rgb * texture(patch_tex, UV * 1.7).rgb, k);
 	float wv = UV2.x;
 	if (wv > water_t - 0.07) {
