@@ -153,7 +153,7 @@ void light() {
 	float b = smoothstep(-0.35, 0.75, ndl);
 	// shadow maps alias badly on panels lit at a grazing angle (the car's flat sides under a high sun turned into a
 	// saw-toothed dark band), so shadows fade out there; the toon band already darkens those faces
-	float att = mix(1.0, ATTENUATION, smoothstep(0.22, 0.45, ndl));
+	float att = mix(1.0, ATTENUATION, smoothstep(0.22, 0.45, ndl) * (ROUGHNESS < 0.1 ? 0.3 : 1.0));   // glass: only a hint of shadow (the roof's shadow on the screen aliased into a saw-tooth)
 	vec3 lc = LIGHT_COLOR * att / PI;
 	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.42, vec3(0.9), b);
 	// crisp cartoon highlight
