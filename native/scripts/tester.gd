@@ -11,7 +11,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("shot"): await _shot_menu(args.shot)
+	if args.has("iconcar"): await _iconcar(args.iconcar)
+	elif args.has("shot"): await _shot_menu(args.shot)
 	elif args.has("race"): await _race(args.race)
 	elif args.has("live"): await _live(args.live)
 	elif args.has("overview"): await _overview(args.overview)
@@ -1076,3 +1077,49 @@ func _trialstart() -> void:
 	await _frames(40)
 	print("CAM ", main.race.camera.global_position, " cur=", main.race.camera.current, " vpcam=", get_viewport().get_camera_3d())
 	await _snap("trial_start")
+
+## app-icon renders: the real car alone on a transparent background, at a few angles.
+## --iconcar=yaw,elev,dist,paint,liv[,fov]   -> /tmp/ic_<yaw>_<elev>_<liv>.png (2048², alpha)
+func _iconcar(spec: String) -> void:
+	main.ui.visible = false; main.showroom.visible = false
+	var p := spec.split(",")
+	var yaw := float(p[0]); var elev := float(p[1]); var dist := float(p[2]); var paint := p[3]; var liv := int(p[4])
+	var fov := float(p[5]) if p.size() > 5 else 24.0
+	var vp := SubViewport.new(); vp.size = Vector2i(2048, 2048); vp.transparent_bg = true; vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(vp)
+	var w := Node3D.new(); vp.add_child(w)
+	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; w.add_child(we)
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.7, 0.72, 0.92); env.ambient_light_energy = float(OS.get_environment("ICAMB")) if OS.get_environment("ICAMB") != "" else 0.3
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.9
+	var key := DirectionalLight3D.new(); key.light_energy = float(OS.get_environment("ICKEY")) if OS.get_environment("ICKEY") != "" else 2.0; key.light_color = Color(1.0, 0.95, 0.88); key.shadow_enabled = false
+	key.look_at_from_position(Vector3(float(p[6]) if p.size() > 6 else -4.0, 9, float(p[7]) if p.size() > 7 else 3.0), Vector3.ZERO, Vector3.UP); w.add_child(key)
+	var rim := DirectionalLight3D.new(); rim.light_energy = 0.8; rim.light_color = Color(0.85, 0.8, 1.0)
+	rim.look_at_from_position(Vector3(5, 3, -6), Vector3.ZERO, Vector3.UP); w.add_child(rim)
+	var st := { "liv": liv, "p2": "f6f0e4", "rim": "f6f0e4", "txt": "f6f0e4", "glow": "c25bd6" } if liv > 0 else {}
+	var car := Car.new(D.car_by_id("kestrel"), { "name": "You", "color": paint, "up": {}, "dmg": null, "style": st })
+	car.build_visual(w, load("res://tex/scratch.png"), load("res://tex/crack.png"), load("res://tex/num_1.png"), load("res://tex/banner.png"))
+	if OS.get_environment("ICGROUND") != "":
+		key.shadow_enabled = true; key.directional_shadow_max_distance = 40.0
+		var mk := func(sz: Vector3, at: Vector3, col: String) -> void:
+			var m := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = sz; m.mesh = bm
+			var sm := StandardMaterial3D.new(); sm.albedo_color = Color.html(col) * float(OS.get_environment("ICGK") if OS.get_environment("ICGK") != "" else "0.4"); sm.roughness = 0.95; sm.metallic_specular = 0.0; m.material_override = sm
+			m.position = at; w.add_child(m)
+		mk.call(Vector3(200, 0.1, 9.0), Vector3(0, -0.05, 0), "6f6b7a")
+		mk.call(Vector3(200, 0.1, 200), Vector3(0, -0.07, 0), "7d9a66")
+		for i in range(-60, 60):
+			for sd in [-1, 1]:
+				mk.call(Vector3(1.2, 0.08, 0.7), Vector3(i * 1.2 + 0.6, -0.01, sd * 4.85), "e0786c" if i % 2 == 0 else "f6f0e4")
+		for i in range(-20, 20):
+			mk.call(Vector3(2.0, 0.02, 0.14), Vector3(i * 5.0, 0.0, 0), "f6f0e4")
+	car.lights_on = OS.get_environment("ICLIGHTS") != ""; car.night = car.lights_on
+	car.render(1.0)
+	var cam := Camera3D.new(); cam.fov = fov; w.add_child(cam)
+	var a := deg_to_rad(yaw); var e := deg_to_rad(elev)
+	cam.position = Vector3(cos(a) * cos(e), sin(e), sin(a) * cos(e)) * dist + Vector3(0, 0.45, 0)
+	cam.look_at(Vector3(0, 0.45, 0), Vector3.UP); cam.make_current()
+	await _frames(12); await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	var out := "/tmp/ic_%s_%s_%s_%d.png" % [p[0], p[1], paint, liv]
+	img.save_png(out); print("SHOT ", out)
+	get_tree().quit()
