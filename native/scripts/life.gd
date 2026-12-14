@@ -14,12 +14,11 @@ static func crowd_mat() -> ShaderMaterial:
 ## a person: body and head (the shader paints the head skin-coloured, the body takes the instance colour)
 static func person_mesh() -> ArrayMesh:
 	var b := Geo.Builder.new()
-	# clay blob people: an egg of a body, a ball of a head, two little sausage arms
-	b.add(Geo.sphere(1.0, 12, 8), Color(1, 1, 1), "t", Geo.M(0, -0.1, 0, 0, 0, 0, 0.25, 0.3, 0.2))
-	b.add(Geo.sphere(1.0, 8, 5), Color(1, 1, 1), "t", Geo.M(-0.27, 0.02, 0, 0, 0, 0.35, 0.07, 0.2, 0.07))
-	b.add(Geo.sphere(1.0, 8, 5), Color(1, 1, 1), "t", Geo.M(0.27, 0.02, 0, 0, 0, -0.35, 0.07, 0.2, 0.07))
-	b.add(Geo.sphere(0.15, 12, 8), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
-	return b.build(Vector3.ZERO, 89.0)
+	b.add(Geo.rbox(0.46, 0.5, 0.34), Color(1, 1, 1), "t", Geo.M(0, -0.1, 0))
+	b.add(Geo.rbox(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(-0.29, 0.02, 0, 0, 0, 0.35))
+	b.add(Geo.rbox(0.12, 0.42, 0.12), Color(1, 1, 1), "t", Geo.M(0.29, 0.02, 0, 0, 0, -0.35))
+	b.add(Geo.rbox(0.28, 0.28, 0.26), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
+	return b.build()
 
 var race: Node
 var flags: MultiMesh; var flag_base: Array = []; var flag_pos: Array = []; var flag_state: PackedFloat32Array

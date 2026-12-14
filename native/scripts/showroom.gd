@@ -84,8 +84,8 @@ func _garage() -> void:
 	var lower := Color.html("7d93ab"); var upper := Color.html("ddd2bf"); var trim := Color.html("f2cf75"); var steel := Color.html("9a97a6")   # soft toy-studio palette
 	# ---- floor: dark epoxy, yellow bay lines round the car, hazard stripes by the door
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(W * 2, Dp * 2); fl.mesh = pm
-	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("a69c90")
-	fm.roughness = 0.85; Race.toon(fm); Race.clay(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("8f877d"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
+	fm.roughness = 0.85; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
 	for q in [[0.0, -2.9, 6.6, 0.12], [0.0, 2.9, 6.6, 0.12], [-3.3, 0.0, 0.12, 5.9], [3.3, 0.0, 0.12, 5.9]]:
 		b.add(Geo.rbox(q[2], 0.01, q[3]), trim, "t", Geo.M(q[0], 0.0, q[1]))
 	# ---- walls: dark metal panelling below, light block wall above, a yellow rail between
@@ -150,7 +150,7 @@ func _garage() -> void:
 		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("f0915f"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
 		b.add(Geo.rbox(0.46, 0.04, 0.46), Color.html("4a4658"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
 	var room := MeshInstance3D.new(); room.mesh = b.build(); var rm := StandardMaterial3D.new(); rm.vertex_color_use_as_albedo = true; rm.roughness = 0.85
-	Race.toon(rm); Race.clay(rm); room.material_override = rm; add_child(room)
+	Race.toon(rm); room.material_override = rm; add_child(room)
 	# ---- the neon sign over the roller door, and strip lights along the top of the side walls
 	var nm := StandardMaterial3D.new(); nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; nm.albedo_texture = load("res://tex/grass_logos.png")
 	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; nm.albedo_color = Color(1.45, 0.62, 1.6); nm.uv1_scale = Vector3(1, 0.25, 1)
@@ -164,7 +164,7 @@ func _garage() -> void:
 	var lmi := MeshInstance3D.new(); lmi.mesh = lb.build(); lmi.material_override = lmat; add_child(lmi)
 	# ---- the turntable: a dark steel disc with a ring of chasing lights
 	var tt := MeshInstance3D.new(); var tc := CylinderMesh.new(); tc.top_radius = 3.2; tc.bottom_radius = 3.25; tc.height = 0.06; tc.radial_segments = 48; tt.mesh = tc
-	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("5c5677"); tm.roughness = 0.8; Race.toon(tm); Race.clay(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
+	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("5c5677"); tm.roughness = 0.8; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
 	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 3.08; tq.outer_radius = 3.2; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.08; tl.position.y = 0.05
 	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
 	var fill := OmniLight3D.new(); fill.light_color = Color.html("b9a0e0"); fill.light_energy = 0.45; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
@@ -172,7 +172,7 @@ func _garage() -> void:
 	# ---- the podium (hidden until a top-three finish)
 	podium_n = Node3D.new(); podium_n.visible = false; add_child(podium_n)
 	var pd := MeshInstance3D.new(); var pc := CylinderMesh.new(); pc.top_radius = 2.9; pc.bottom_radius = 3.0; pc.height = 0.5; pc.radial_segments = 40; pd.mesh = pc
-	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("f0cf72"); pmat.roughness = 0.8; Race.toon(pmat); Race.clay(pmat); pd.material_override = pmat; pd.position.y = 0.25
+	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color.html("f0cf72"); pmat.roughness = 0.4; Race.toon(pmat); pd.material_override = pmat; pd.position.y = 0.25
 	pd.name = "Step"; podium_n.add_child(pd)
 	confetti = CPUParticles3D.new(); confetti.amount = 160 if Q.low else 320; confetti.lifetime = 4.0; confetti.emitting = false
 	confetti.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; confetti.emission_box_extents = Vector3(5, 0.2, 5); confetti.position = Vector3(0, 6, 0)
