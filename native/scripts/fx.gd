@@ -120,7 +120,7 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 	var kind := ""
 	if biome == "alpine": kind = "snow"
 	elif biome == "desert" and not C.night: kind = "sand"
-	elif biome in ["forest", "italy"] and not C.night and not Race.CLEAN: kind = "leaves"
+	elif biome in ["forest", "italy"] and not C.night: kind = "leaves"
 	elif biome in ["tropic", "isle", "park", "coast", "hills"] and (C.night or C.tod == "dusk"): kind = "fireflies"
 	if kind == "": return
 	var n: int = { "snow": 900, "sand": 500, "leaves": 160, "fireflies": 140 }[kind]
@@ -277,12 +277,9 @@ func skid(Wd: Dictionary, x: float, y: float, gouge: bool) -> void:
 	if l > 3:
 		Wd.last_skid = Vector2(x, y); return
 	var k := skid_k; skid_k = (skid_k + 1) % 1600; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
-	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else (0.3 if Race.CLEAN else 0.24)))
+	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.24))
 	skids.set_instance_transform(k, Transform3D(b, Vector3((x + p.x) / 2, 0.025, (y + p.y) / 2)))
-	if Race.CLEAN:   # clay: tyre smears pressed into the surface, soft plum-grey rather than black rubber
-		skids.set_instance_color(k, Color(0.85, 0.8, 0.72, 0.8) if gouge else Color(0.16, 0.13, 0.2, 0.55))
-	else:
-		skids.set_instance_color(k, Color(0.6, 0.6, 0.6) if gouge else (Color(0.02, 0.022, 0.025) if W.wet else Color(0.006, 0.006, 0.006)))
+	skids.set_instance_color(k, Color(0.6, 0.6, 0.6) if gouge else (Color(0.02, 0.022, 0.025) if W.wet else Color(0.006, 0.006, 0.006)))
 	Wd.last_skid = Vector2(x, y)
 
 func crash(sev: float, car: Car) -> void:

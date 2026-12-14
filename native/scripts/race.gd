@@ -29,8 +29,6 @@ var zoom := 1
 var camera: Camera3D; var env: Environment; var sun: DirectionalLight3D; var sky_mat: ShaderMaterial
 var fx: Fx; var hud
 var tilt_mat: ShaderMaterial
-## clay diorama: a clean model - no road wear, tufts, painted logos, falling leaves or ink lines
-const CLEAN := true
 var flood_lights: Array = []; var towers: Array = []; var flood_refl: Array = []; var mist: Array = []
 var tex := {}
 var add_mat_bb: StandardMaterial3D; var add_mat_flat: StandardMaterial3D
@@ -76,7 +74,6 @@ func start(c: Dictionary, hud_node) -> void:
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	# what the tyres kick up: pale sand in the desert, grey grit at the docks, brown earth elsewhere
 	var dc: Color = { "desert": Color(0.86, 0.7, 0.48), "city": Color(0.6, 0.58, 0.54), "alpine": Color(0.62, 0.6, 0.55) }.get(TH.biome, Color(0.52, 0.42, 0.3))
-	if CLEAN: dc = Color(0.9, 0.82, 0.68)   # clay crumbs: soft sand-cream puffs
 	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = TH.biome == "desert" and not W.wet
 	fx.make_ambient(TH.biome, W)
 	trial = cfg.get("mode", "") in ["trial", "daily"]
@@ -168,7 +165,7 @@ func _build_environment() -> void:
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
 
-	if not CLEAN: Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
+	Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
 	# clay diorama: the miniature-lens blur (skipped when the phone is struggling)
 	if not Q.perf and not Q.flag("notilt"):
 		tilt_mat = ShaderMaterial.new(); tilt_mat.shader = preload("res://shaders/tiltshift.gdshader"); tilt_mat.render_priority = 99
@@ -266,8 +263,8 @@ func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
 
 func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0, parent: Node3D = null, shadow := true) -> MeshInstance3D:
 	# soft look: rounded edges on every block (pit building, stands, walls)
-	var mi := MeshInstance3D.new(); mi.mesh = Geo.rounded_box_mesh(Vector3(w, h, d), minf(0.6, minf(w, minf(h, d)) * 0.45), 4)   # clay: well-rounded
-	var m := StandardMaterial3D.new(); m.albedo_color = color; m.roughness = 0.85; toon(m); clay(m); mi.material_override = m
+	var mi := MeshInstance3D.new(); mi.mesh = Geo.rounded_box_mesh(Vector3(w, h, d), minf(0.35, minf(w, minf(h, d)) * 0.3), 3)
+	var m := StandardMaterial3D.new(); m.albedo_color = color; m.roughness = 0.85; toon(m); mi.material_override = m
 	mi.position = pos; mi.rotation.y = rot_y
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	(parent if parent else self).add_child(mi); return mi
@@ -275,31 +272,6 @@ func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0,
 ## instanced scenery, split into ~90 m cells so the renderer can skip every cell that's off screen (the race
 ## camera only ever sees a small part of the circuit)
 const CELL := 90.0
-## a rolled bead of clay along the track at a lateral offset (the edge lines): half-round, width w, height h
-func _bead(off: float, w: float, h: float, col: Color, mat: Material) -> void:
-	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var C := PackedColorArray()
-	var prof := []
-	for k in 7:
-		var th := PI * k / 6.0
-		prof.append([-cos(th) * w, sin(th) * h + 0.02, -cos(th) / w, sin(th) / h])
-	for i in T.N:
-		var j := (i + 1) % T.N
-		var a := T.P(i, off); var b := T.P(j, off)
-		var na := T.P(i, off + 1.0) - a; var nb := T.P(j, off + 1.0) - b
-		for k in 6:
-			var q0: Array = prof[k]; var q1: Array = prof[k + 1]
-			var A0 := Vector3(a.x + na.x * q0[0], q0[1], a.y + na.y * q0[0]); var A1 := Vector3(a.x + na.x * q1[0], q1[1], a.y + na.y * q1[0])
-			var B0 := Vector3(b.x + nb.x * q0[0], q0[1], b.y + nb.y * q0[0]); var B1 := Vector3(b.x + nb.x * q1[0], q1[1], b.y + nb.y * q1[0])
-			var n0 := Vector3(na.x * q0[2], q0[3], na.y * q0[2]).normalized(); var n1 := Vector3(na.x * q1[2], q1[3], na.y * q1[2]).normalized()
-			if (B0 - A0).cross(A1 - A0).dot(n0 + n1) > 0.0:
-				V.append_array([A0, A1, B0, B0, A1, B1]); Nn.append_array([n0, n1, n0, n0, n1, n1])
-			else:
-				V.append_array([A0, B0, A1, B0, B1, A1]); Nn.append_array([n0, n0, n1, n0, n1, n1])
-			for q in 6: C.append(col)
-	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C
-	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
-
 ## a squashed clay pill for the kerbs: 1.9 m long, 1.15 m wide, 0.16 m tall, with correct normals
 static var _pill: ArrayMesh
 static func _pill_mesh() -> ArrayMesh:
@@ -393,7 +365,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("patch_tex", tx_("noise_" + TH.get("patch_tex", "grass")))
 	m.set_shader_parameter("patch_col", _patch_c)
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
-	m.set_shader_parameter("patch_k", 0.0 if CLEAN else (1.0 if float(pa[1]) > 0.0 else 0.0))
+	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
 	m.set_shader_parameter("mow", TH.get("mow", 0.0))
 	m.set_shader_parameter("water_t", water_t)
@@ -453,7 +425,6 @@ func _build_track() -> void:
 	var b := T.bounds
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
 	var gbase := Color.html(TH.get("ground", T.def.ground))
-	if CLEAN and TH.tex == "grass": gbase = gbase.lerp(Color.html("86b86a"), 0.6)   # one clay green across the grass circuits
 	# the palette colour as designed (no saturation boost)
 	var gc := _lit_ground(Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.15), gbase.v * 0.64))
 	var gtex := tx_("clay_a")   # clay diorama: smooth pressed clay with soft thumb dents, not grass/sand texture
@@ -509,19 +480,19 @@ func _build_track() -> void:
 		if rub[i] > 0.35:
 			for d in range(1, rback):
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
-	if not CLEAN: strip(func(i):
+	strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
 		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r * k, 0.305 * at.g * k, 0.355 * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
-	var kerb_a: Color = tcol.call("e0786c", 0.97); var kerb_b: Color = tcol.call("f6f0e4", 0.97)
+	var kerb_a: Color = tcol.call(TH.kerb[0], 0.94); var kerb_b: Color = tcol.call(TH.kerb[1], 0.97)
 	var paint: Array = TH.get("paint", ["ffffff", "ffffff"])
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
 	var gravel := vc_mat(null, 0.95); clay(gravel)
 	var gravel_col := Color(0.88, 0.77, 0.58) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
-		_bead(sg * (D.HW - 0.42), 0.14, 0.07, L.call(0.97, 0.95, 0.9), road)
+		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		# clay kerbs: a row of squashed pills, alternating colours (see _pill_mesh)
 		var pills := []
 		for i in T.N:
@@ -649,10 +620,6 @@ func _build_track() -> void:
 		if absf(T.curv[i]) > 1.0 / 220: continue
 		var sg := 1.0 if n % 2 else -1.0; n += 1
 		var p := T.P(i, sg * (T.wall(i, sg) + 0.4))
-		if CLEAN:   # clay: a plain rounded slab of coloured clay, no lettering
-			var bc := Color.html(["b866c9", "f2cf75", "8fbede", "e0786c"][n % 4]) * (0.55 if W.night else 1.0); bc.a = 1.0
-			box(7, 1.0, 0.3, bc, Vector3(p.x, 1.2, p.y), T.yaw(i))
-			continue
 		var bq := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(7, 1.05); bq.mesh = qm
 		var bmat := StandardMaterial3D.new(); bmat.albedo_texture = tx_(ads[n % 4]); bmat.cull_mode = BaseMaterial3D.CULL_DISABLED; bq.material_override = bmat
 		bq.position = Vector3(p.x, 1.35, p.y); bq.rotation.y = T.yaw(i) + (PI if sg > 0 else 0.0); add_child(bq)
@@ -850,7 +817,7 @@ func _build_track() -> void:
 		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.6, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.3, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
 	await _step(0.42, "Trackside")
 	_dress(R, far_ok)
-	if not CLEAN: _grass_logos(R)
+	_grass_logos(R)
 	await _step(0.56, "Scenery")
 	_props(R, blds, xtra, blob_at)
 	if Q.low and not W.night and not blob_at.is_empty():
@@ -955,7 +922,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			for q in range(V0, V.size()):
 				var pl := Vector2(V[q].x, V[q].z)
 				if absf(T.lateral_at(i, pl.x, pl.y) - outer) < 0.05: C[q].a = 0.0
-	if V.size() > 0 and not CLEAN:
+	if V.size() > 0:
 		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_COLOR] = C
 		var nrm := PackedVector3Array(); nrm.resize(V.size()); nrm.fill(Vector3.UP); arr[Mesh.ARRAY_NORMAL] = nrm
 		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -1022,7 +989,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			if T.clearance(p.x, p.y) < 0.5 and absf(T.lateral_at(T.nearest_idx(p.x, p.y, i, 6), p.x, p.y)) < D.HW + 1.8: continue
 			flowers.append([p, hue, R.randf()])
 	var gbase: Color = Color.html(T.def.get("ground", "6cc24a"))
-	if tufts.size() > 0 and not CLEAN:
+	if tufts.size() > 0:
 		var tb2 := Geo.Builder.new()
 		for b in 3:
 			var a0 := b * PI / 3.0
@@ -1035,14 +1002,14 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			var c2 := Color.from_hsv(gbase.h + (it[2] - 0.5) * 0.06, minf(1.0, gbase.s * 1.4), gbase.v * (0.55 + it[2] * 0.25)) * (0.5 if W.night else 1.0)
 			return [Transform3D(Basis(Vector3.UP, it[1] * 6.0).scaled(Vector3(s, s, s)), Vector3(p2.x, 0, p2.y)), c2], vc_mat(null, 1.0), false)
 	if flowers.size() > 0:
-		# clay: a few little balls of coloured clay dotted in the grass
-		var few := []
-		for k in range(0, flowers.size(), 3): few.append(flowers[k])
-		var dot := SphereMesh.new(); dot.radius = 0.22; dot.height = 0.32; dot.radial_segments = 10; dot.rings = 5
-		var dots := ["e0786c", "f2cf75", "f6f0e4", "e8a3a8", "b866c9", "8fbede"]
-		multimesh(dot, few, func(it):
+		var fb := Geo.Builder.new(); var tip := Vector3(0, 0.07, 0)
+		var rim := [Vector3(0.12, 0, 0), Vector3(0, 0, 0.12), Vector3(-0.12, 0, 0), Vector3(0, 0, -0.12)]
+		for k in 4: fb.add(PackedVector3Array([rim[k], rim[(k + 1) % 4], tip]), Color.WHITE)
+		var fm := fb.build()
+		multimesh(fm, flowers, func(it):
 			var p2: Vector2 = it[0]
-			return [Transform3D(Basis(), Vector3(p2.x, 0.1, p2.y)), Color.html(dots[int(it[1] * 97.0) % dots.size()]) * (0.5 if W.night else 1.0)], _clay_inst_mat(), false)
+			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
+			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if W.night else 1.0)], vc_mat(null, 1.0), false)
 
 ## the circuit's trackside props (Props): dense in the band just behind the barriers, which is what the race camera
 ## actually sees, thinning out further back; plus the far trees the landscape asked for (xtra). One MultiMesh per

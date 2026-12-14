@@ -135,9 +135,6 @@ void fragment() {
 	// soft occlusion: the body darkens gently toward the sills and underneath (light from the sky can't reach
 	// there), so the rounded shape reads even from the race camera
 	albedo *= mix(0.68, 1.0, smoothstep(0.22, 0.8, v_op.y)) * mix(0.85, 1.0, smoothstep(-0.2, 0.4, v_on.y));
-	// clay: windows are a soft plum clay rather than black glass, chrome a pale cream clay
-	if (kind > 1.5) albedo = mix(albedo, vec3(0.13, 0.115, 0.2), 0.75);
-	else if (metal > 0.8 && kind < 0.5) albedo = mix(albedo, vec3(0.85, 0.8, 0.7), 0.6);
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine
