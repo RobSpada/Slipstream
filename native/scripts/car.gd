@@ -520,7 +520,8 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	var mk := func(off: Vector3, buckle: float) -> ShaderMaterial:
 		var m := ShaderMaterial.new(); m.shader = shader
 		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
-		m.set_shader_parameter("livery", int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
+		# clay: rivals are plain clay colours; your own livery stays
+		m.set_shader_parameter("livery", 0 if (Race.CLEAN and in_race and not is_player) else int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
 		m.set_shader_parameter("half_l", L2); m.set_shader_parameter("top_y", top_y)
 		if not Q.low: m.set_shader_parameter("clay_bump", true); m.set_shader_parameter("clay_n", preload("res://tex/clay_n.png"))
 		if model.has("lines"):   # panel lines for the Blender-modelled cars (drawn by the shader, on the paint)
@@ -557,6 +558,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	var dm := ShaderMaterial.new(); dm.shader = dsh; dm.set_shader_parameter("tex", num_tex); dm.set_shader_parameter("tex2", banner_tex); dm.set_shader_parameter("half_w", W2); mats.append(dm)
 	var dmi := MeshInstance3D.new(); dmi.mesh = model.decals; dmi.material_override = dm; dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(dmi)
 	mat_decal = dm; mat_banner = dm
+	if Race.CLEAN and in_race and not is_player: dmi.visible = false
 	var lsh: Shader = preload("res://shaders/lamp.gdshader")
 	for k in model.parts:
 		var home: Vector3 = model.home[k]

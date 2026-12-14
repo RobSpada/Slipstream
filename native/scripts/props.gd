@@ -65,24 +65,20 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 				b.add(Geo.sphere(0.2, 7, 4), cd, "t", Geo.M(sx * 0.75, y0, 0))
 			b.add(Geo.sphere(0.12, 5, 3), Color.html("ff5c8a"), "t", Geo.M(0.08, 3.28, 0.05))
 		"palm":
-			var tc := Color.html("a07a52"); var lc := Color.html({ "desert": "6f9a3c" }.get(biome, "3fa34a"))
+			# clay palm: a curved trunk of stacked clay rings, a crown of plump leaf-shaped blobs
+			var tc := Color.html("c9a27a"); var lc := Color.html({ "desert": "8fae5a" }.get(biome, "5fae6b"))
 			var pts := [Vector3(0, 0, 0), Vector3(0.25, 1.8, 0), Vector3(0.7, 3.6, 0), Vector3(1.35, 5.3, 0), Vector3(2.0, 6.6, 0)]
 			for k in 4:
-				b.add(Geo.cyl_between(pts[k], pts[k + 1], 0.3 - k * 0.04, 0.27 - k * 0.04, 7), tc * (1.0 - k * 0.04))
+				for q in 3:
+					var t := (q + 0.5) / 3.0; var c: Vector3 = pts[k].lerp(pts[k + 1], t)
+					b.add(Geo.sphere(0.34 - k * 0.04, 10, 6), tc * (0.94 + 0.06 * (q % 2)), "t", Geo.M(c.x, c.y, c.z, 0, 0, 0, 1.0, 0.75, 1.0))
 			var top: Vector3 = pts[4]
-			for k in 7:
-				var a := k * TAU / 7 + 0.3
+			for k in 6:
+				var a := k * TAU / 6 + 0.3
 				var d := Vector3(cos(a), 0, sin(a))
-				var p1 := top + d * 1.4 + Vector3(0, 0.55, 0); var p2 := top + d * 2.9 + Vector3(0, -0.35, 0)
-				for seg in [[top, p1, 0.32], [p1, p2, 0.26]]:
-					var q0: Vector3 = seg[0]; var q1: Vector3 = seg[1]; var w: float = seg[2]
-					var side := d.cross(Vector3.UP).normalized() * w
-					var tip := (q1 - q0) * 0.04
-					var leaf := PackedVector3Array([q0 - side, q1 - side * 0.6 + tip, q1 + side * 0.6 + tip, q0 - side, q1 + side * 0.6 + tip, q0 + side])
-					b.add(leaf, lc * (0.92 + (k % 3) * 0.06))
-					b.add(PackedVector3Array([leaf[0], leaf[2], leaf[1], leaf[3], leaf[5], leaf[4]]), lc * 0.8)
-			for k in 3:
-				b.add(Geo.sphere(0.2, 5, 3), Color.html("6a4a2a"), "t", Geo.M(top.x + cos(k * 2.1) * 0.25, top.y - 0.25, sin(k * 2.1) * 0.25))
+				var mid := top + d * 1.5 + Vector3(0, -0.15, 0)
+				b.add(Geo.sphere(1.0, 12, 6), lc * (0.92 + (k % 3) * 0.06), "t", Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3(0, 0, 1), -0.35) * Basis.from_scale(Vector3(1.6, 0.22, 0.5)), mid))
+			b.add(Geo.sphere(0.45, 10, 6), lc * 0.85, "t", Geo.M(top.x, top.y + 0.1, top.z))
 		# clay trees: gumdrop firs, a long capsule of a cypress, a squashed ball of an umbrella pine - all on sticks
 		"pine":
 			var pc := Color.html({ "alpine": "5fae6b", "forest": "4e9a63" }.get(biome, "5fae6b"))
@@ -134,8 +130,8 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 			var hc := Color.html("dcb862")
 			b.add(Geo.cylinder(0.75, 0.75, 1.2, 12, false), hc, "t", Geo.M(0, 0.75, 0, 0, 0, PI / 2))
 
-const SOFT := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine", "hay", "cactus"]
-const CLAY := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine"]
+const SOFT := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine", "hay", "cactus", "palm"]
+const CLAY := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine", "palm"]
 
 ## how much each kind sways in the wind (per metre of height)
 const SWAY := { "palm": 0.03, "pine": 0.012, "cypress": 0.01, "stonepine": 0.012, "bush": 0.02, "scrub": 0.02, "parasol": 0.01 }
