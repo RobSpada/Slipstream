@@ -10,7 +10,7 @@ static func attach(cam: Camera3D, night := false, tint := Color(1, 1, 1, 0), vig
 	var m: ShaderMaterial = _mat.duplicate()
 	# soft look: only a gentle dusky-plum silhouette around things; no fine crease lines (they traced every facet
 	# and made rounded shapes look chiselled)
-	m.set_shader_parameter("ink", Color(0.1, 0.09, 0.16, 0.7) if night else Color(0.32, 0.28, 0.42, 0.28))   # clay: only a faint contact line
+	m.set_shader_parameter("ink", Color(0.1, 0.09, 0.16, 0.7) if night else Color(0.32, 0.28, 0.42, 0.55))
 	m.set_shader_parameter("creases", false)
 	m.set_shader_parameter("tint", tint); m.set_shader_parameter("vig", vig)
 	m.set_shader_parameter("fast", Q.low)

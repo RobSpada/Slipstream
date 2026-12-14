@@ -33,26 +33,28 @@ static func _lumpy(tris: PackedVector3Array, k: float) -> PackedVector3Array:
 ## build one kind into a Geo.Builder. biome tweaks colours (desert rocks are red, alpine ones carry snow)
 static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 	match kind:
-		# clay diorama: smooth pebbles and pressed-clay bushes (no faceted lumps)
 		"rock", "boulder":
-			var rc := Color.html({ "desert": "d9a877", "alpine": "c9c6d6", "forest": "b3b0c2", "coast": "c7bfd0", "isle": "c7bfd0" }.get(biome, "b9b4c9"))
-			b.add(Geo.sphere(1.0, 18, 10), rc, "t", Geo.M(0, 0.4, 0, 0, 0, 0, 1.35, 0.72, 1.0))
-			b.add(Geo.sphere(0.6, 14, 8), rc * 0.92, "t", Geo.M(1.0, 0.22, 0.5, 0, 0.6, 0, 1.2, 0.7, 1.0))
+			var rc := Color.html({ "desert": "b9774c", "alpine": "8e939c", "forest": "7d806f", "coast": "a59c8c", "isle": "a59c8c" }.get(biome, "9a958a"))
+			var r := _lumpy(Geo.sphere(1.0, 10, 7), 0.2)
+			b.add(r, rc, "t", Geo.M(0, 0.4, 0, 0, 0, 0, 1.35, 0.8, 1.0))
+			b.add(_lumpy(Geo.sphere(0.62, 8, 6), 0.16), rc * 0.88, "t", Geo.M(0.95, 0.25, 0.45, 0, 0.6, 0, 1.2, 0.75, 1.0))
 			if biome == "alpine":
-				b.add(Geo.sphere(1.04, 18, 5, 0.0, TAU, 0.0, 0.75), Color.html("f6f0e4"), "t", Geo.M(0, 0.45, 0, 0, 0, 0, 1.35, 0.74, 1.0))
+				b.add(Geo.sphere(1.04, 10, 3, 0.0, TAU, 0.0, 0.75), Color.html("f4f8ff"), "t", Geo.M(0, 0.47, 0, 0, 0, 0, 1.35, 0.8, 1.0))
+			if biome == "desert":
+				b.add(_lumpy(Geo.sphere(0.5, 6, 4), 0.18), rc * 1.08, "t", Geo.M(-1.0, 0.15, -0.5, 0, 0, 0, 1.1, 0.6, 1.0))
 		"bush":
-			var g1 := Color.html({ "desert": "b5c27a", "tropic": "5fae6b", "isle": "7cc28a" }.get(biome, "6fb873")); var g2 := Color.html("8fd1a8")
-			b.add(Geo.sphere(0.95, 16, 10), g1, "t", Geo.M(0, 0.78, 0))
-			b.add(Geo.sphere(0.72, 14, 8), g2, "t", Geo.M(0.85, 0.58, 0.3))
-			b.add(Geo.sphere(0.66, 14, 8), g1 * 1.06, "t", Geo.M(-0.55, 0.52, 0.7))
+			var g1 := Color.html({ "desert": "8d9a4a", "tropic": "2f9a44", "isle": "3aa54d" }.get(biome, "4b9a3c")); var g2 := g1 * 0.82
+			b.add(_lumpy(Geo.sphere(0.95, 10, 7), 0.08), g1, "t", Geo.M(0, 0.75, 0))
+			b.add(_lumpy(Geo.sphere(0.75, 7, 5), 0.08), g2, "t", Geo.M(0.85, 0.55, 0.3))
+			b.add(_lumpy(Geo.sphere(0.7, 7, 5), 0.08), g1 * 1.08, "t", Geo.M(-0.55, 0.5, 0.7))
 			if biome in ["park", "italy", "tropic"]:
 				for k in 5:
 					var a := k * 1.3
-					b.add(Geo.sphere(0.14, 8, 5), Color.html(["e0786c", "f2cf75", "f6f0e4", "e8a3a8", "b866c9"][k]), "t", Geo.M(cos(a) * 0.7, 1.38 + sin(k) * 0.15, sin(a) * 0.6))
+					b.add(Geo.sphere(0.13, 4, 3), Color.html(["ff5c8a", "ffd23a", "ffffff", "ff7a3a", "c070ff"][k]), "t", Geo.M(cos(a) * 0.7, 1.35 + sin(k) * 0.15, sin(a) * 0.6))
 		"scrub":
-			var sc := Color.html("c2c27a")
-			b.add(Geo.sphere(0.6, 14, 8), sc, "t", Geo.M(0, 0.32, 0, 0, 0, 0, 1.0, 0.65, 1.0))
-			b.add(Geo.sphere(0.45, 12, 7), sc * 0.9, "t", Geo.M(0.6, 0.22, 0.3, 0, 0, 0, 1.0, 0.65, 1.0))
+			var sc := Color.html("9a9152")
+			b.add(_lumpy(Geo.sphere(0.6, 7, 4), 0.2), sc, "t", Geo.M(0, 0.32, 0, 0, 0, 0, 1.0, 0.6, 1.0))
+			b.add(_lumpy(Geo.sphere(0.45, 6, 4), 0.2), sc * 0.85, "t", Geo.M(0.6, 0.22, 0.3, 0, 0, 0, 1.0, 0.6, 1.0))
 		"cactus":
 			var cg := Color.html("4f9a52"); var cd := cg * 0.85
 			b.add(Geo.cylinder(0.32, 0.36, 3.0, 8, true), cg, "t", Geo.M(0, 1.5, 0))
@@ -83,23 +85,23 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 					b.add(PackedVector3Array([leaf[0], leaf[2], leaf[1], leaf[3], leaf[5], leaf[4]]), lc * 0.8)
 			for k in 3:
 				b.add(Geo.sphere(0.2, 5, 3), Color.html("6a4a2a"), "t", Geo.M(top.x + cos(k * 2.1) * 0.25, top.y - 0.25, sin(k * 2.1) * 0.25))
-		# clay trees: gumdrop firs, a long capsule of a cypress, a squashed ball of an umbrella pine - all on sticks
 		"pine":
-			var pc := Color.html({ "alpine": "5fae6b", "forest": "4e9a63" }.get(biome, "5fae6b"))
-			b.add(Geo.cylinder(0.2, 0.24, 1.6, 10, true), Color.html("b98a5e"), "t", Geo.M(0, 0.8, 0))
+			var pc := Color.html({ "alpine": "2c6646", "forest": "2a5c3a" }.get(biome, "357048"))
+			b.add(Geo.cylinder(0.2, 0.28, 1.4, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.7, 0))
 			for k in 3:
-				var rr := 1.8 - k * 0.45; var hh := 1.9 - k * 0.25
-				var prof := [Vector2(0.0, 0.0), Vector2(rr * 0.92, 0.0), Vector2(rr, hh * 0.12), Vector2(rr * 0.7, hh * 0.5), Vector2(rr * 0.3, hh * 0.88), Vector2(0.0, hh)]
-				b.add(Geo.lathe(prof, 16), pc * (0.92 + k * 0.08), "t", Geo.M(0, 1.5 + k * 1.05, 0))
+				var rr := 1.9 - k * 0.5; var hh := 2.2 - k * 0.3
+				b.add(Geo.cylinder(0.0, rr, hh, 12), pc * (0.9 + k * 0.07), "t", Geo.M(0, 1.6 + k * 1.15 + hh / 2, 0))
 			if biome == "alpine":
-				b.add(Geo.sphere(0.4, 12, 6), Color.html("f6f0e4"), "t", Geo.M(0, 1.5 + 2 * 1.05 + 1.35, 0))
+				b.add(Geo.cylinder(0.0, 0.62, 0.75, 12), Color.html("f4f8ff"), "t", Geo.M(0, 1.6 + 2 * 1.15 + 1.6 - 0.3, 0))
 		"cypress":
-			b.add(Geo.cylinder(0.14, 0.18, 1.2, 8, true), Color.html("b98a5e"), "t", Geo.M(0, 0.6, 0))
-			b.add(Geo.sphere(1.0, 14, 12), Color.html("4e9a63"), "t", Geo.M(0, 4.2, 0, 0, 0, 0, 0.95, 3.4, 0.95))
+			b.add(Geo.cylinder(0.14, 0.2, 1.0, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.5, 0))
+			b.add(_lumpy(Geo.sphere(1.0, 8, 7), 0.1), Color.html("2f5a36"), "t", Geo.M(0, 4.3, 0, 0, 0, 0, 0.95, 3.6, 0.95))
 		"stonepine":
-			var tc2 := Color.html("b98a5e")
-			b.add(Geo.cyl_between(Vector3(0, 0, 0), Vector3(0.5, 6.2, 0), 0.28, 0.2, 10), tc2)
-			b.add(Geo.sphere(1.0, 20, 10), Color.html("6fb873"), "t", Geo.M(0.3, 7.0, 0, 0, 0, 0, 3.3, 1.2, 3.0))
+			var tc2 := Color.html("8a5e3c")
+			b.add(Geo.cyl_between(Vector3(0, 0, 0), Vector3(0.6, 6.4, 0), 0.32, 0.22, 7), tc2)
+			b.add(Geo.cyl_between(Vector3(0.45, 4.8, 0), Vector3(-0.9, 6.5, 0.3), 0.16, 0.12, 6), tc2)
+			b.add(_lumpy(Geo.sphere(1.0, 10, 5), 0.12), Color.html("3d6e3a"), "t", Geo.M(0.2, 7.0, 0, 0, 0, 0, 3.4, 1.05, 3.1))
+			b.add(_lumpy(Geo.sphere(1.0, 8, 4), 0.12), Color.html("477a40"), "t", Geo.M(0.6, 7.6, 0.3, 0, 0, 0, 2.3, 0.8, 2.1))
 		"container":
 			# white body: the instance colour paints it (red, blue, green...), ridges and doors a shade darker
 			var w := Color(0.95, 0.95, 0.95)
@@ -135,7 +137,6 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 			b.add(Geo.cylinder(0.75, 0.75, 1.2, 12, false), hc, "t", Geo.M(0, 0.75, 0, 0, 0, PI / 2))
 
 const SOFT := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine", "hay", "cactus"]
-const CLAY := ["rock", "boulder", "bush", "scrub", "pine", "cypress", "stonepine"]
 
 ## how much each kind sways in the wind (per metre of height)
 const SWAY := { "palm": 0.03, "pine": 0.012, "cypress": 0.01, "stonepine": 0.012, "bush": 0.02, "scrub": 0.02, "parasol": 0.01 }
@@ -147,8 +148,7 @@ static func library(kinds: Array, biome: String) -> ArrayMesh:
 		# the Blender-built model when there is one (soft shapes, baked occlusion), else the code-built fallback
 		var k: String = kinds[id]
 		var bio: String = { "park": "default", "hills": "default", "city": "default", "italy": "default" }.get(biome, biome)
-		# clay kinds are always built here (smooth clay shapes, not the faceted Blender models)
-		var a: Array = [] if k in CLAY else Models.pick([k + "_" + bio, k + "_default", k])
+		var a: Array = Models.pick([k + "_" + bio, k + "_default", k])
 		if a.is_empty():
 			var b := Geo.Builder.new(); _kind(b, k, biome)
 			if b.pos.is_empty(): continue

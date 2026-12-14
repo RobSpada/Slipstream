@@ -522,7 +522,6 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
 		m.set_shader_parameter("livery", int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
 		m.set_shader_parameter("half_l", L2); m.set_shader_parameter("top_y", top_y)
-		if not Q.low: m.set_shader_parameter("clay_bump", true); m.set_shader_parameter("clay_n", preload("res://tex/clay_n.png"))
 		if model.has("lines"):   # panel lines for the Blender-modelled cars (drawn by the shader, on the paint)
 			var ln: Dictionary = model.lines
 			m.set_shader_parameter("pl_doors", Vector4(ln.doors[0], ln.doors[1], ln.doors[2], ln.doors[3]))
