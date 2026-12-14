@@ -137,9 +137,11 @@ void fragment() {
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine
 	bool chrome = metal > 0.8 && kind < 0.5;
 	bool glassy = kind > 1.5;
-	ROUGHNESS = chrome ? max(rough, 0.45) : (glassy ? rough : 0.95);
-	METALLIC = chrome ? metal * 0.8 : 0.0;
-	SPECULAR = glassy ? 0.4 : (chrome ? 0.3 : 0.04);
+	// realistic: glossy paint that picks up the sky and the sun, matte rubber and trim
+	bool painted = kind > 0.5 && kind < 1.5;
+	ROUGHNESS = chrome ? max(rough, 0.35) : (glassy ? rough : (painted ? 0.38 : 0.9));
+	METALLIC = chrome ? metal * 0.85 : 0.0;
+	SPECULAR = glassy ? 0.5 : (chrome ? 0.4 : (painted ? 0.5 : 0.06));
 	if (v_def > 0.01) {
 		vec3 fn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 		if (dot(fn, NORMAL) < 0.0) fn = -fn;

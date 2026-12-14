@@ -120,7 +120,7 @@ func _test_flags() -> void:
 	hud.begin(self)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
-const SOFT_SAT := 0.9; const SOFT_CON := 0.92   # the palette is soft by design: only a light grade on top
+const SOFT_SAT := 0.9; const SOFT_CON := 1.0   # the palette is soft by design: only a light grade on top
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
@@ -131,10 +131,13 @@ func _build_environment() -> void:
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
 	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY; env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.75; env.ambient_light_energy = base_amb
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.62; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78 * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
+	var tm := "fil"
+	for f in ["lin", "fil", "aces", "agx"]: if Q.flag("tone_" + f): tm = f
+	env.tonemap_mode = { "lin": Environment.TONE_MAPPER_LINEAR, "fil": Environment.TONE_MAPPER_FILMIC, "aces": Environment.TONE_MAPPER_ACES, "agx": Environment.TONE_MAPPER_AGX }[tm]
+	env.tonemap_exposure = W.exp * { "lin": 0.78, "fil": 0.95, "aces": 0.85, "agx": 0.9 }[tm] * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
 	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	# each landscape's light: hot and golden in the desert and in Italy, crisp and blue in the Alps, lush in the
@@ -144,13 +147,14 @@ func _build_environment() -> void:
 		"coast": [Color(1.01, 1.0, 0.98), 1.05], "city": [Color(0.98, 0.98, 1.02), 0.94] }.get(TH.biome, [Color(1, 1, 1), 1.0])
 	# soft, calm look: colours eased well off full saturation and a gentle contrast, so nothing shouts (the
 	# per-time-of-day and per-landscape grades still shape the mood on top of it)
-	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]) * SOFT_SAT
+	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]) * SOFT_SAT * { "lin": 1.0, "fil": 1.12, "aces": 1.18, "agx": 1.22 }[tm]   # filmic curves grey colours a little: put the pastel back
 	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not Q.perf
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
-	sun.shadow_opacity = 0.4; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
+	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
+	sun.shadow_opacity = 0.92; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2; sun.shadow_blur = 1.4
 	var dir: Vector3 = W.dir
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
@@ -1040,7 +1044,7 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 			for k in rows.size():
 				mm.set_instance_transform(k, rows[k][0]); mm.set_instance_color(k, rows[k][1]); mm.set_instance_custom_data(k, Color(0, 0, 0, 0))
 			var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not Q.low else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			add_child(mi); prop_nodes.append(mi)
 	prop_count = items.size()
 	for it in items:
@@ -1337,6 +1341,8 @@ func _set_quality(l: int) -> void:
 		if l >= 1: m.set_shader_parameter("cloud_k", 0.0); m.set_shader_parameter("creases", false)
 		ink.visible = l < 3
 	fx.thin = 0.5 if l >= 2 else 1.0
+	sun.shadow_enabled = l < 2 and not Q.perf
+	if blobs: (blobs.material_override as StandardMaterial3D).albedo_color.a = 0.55 if sun.shadow_enabled else 1.0
 	# a phone that's still struggling at level 3 loses the trackside props (a draw or two and their vertices)
 	for n in prop_nodes: n.visible = l < 3
 	if fx.amb_node: fx.amb_node.visible = l < 2

@@ -545,10 +545,10 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		olm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; body.add_child(olm)
 	mech = MeshInstance3D.new(); mech.mesh = model.mech; mech.material_override = mat_body; mech.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mech.visible = false; body.add_child(mech)
 	if Q.low:
-		# browser build: no shadow maps, a soft contact shadow under the car instead (the race draws every car's
-		# shadow in one batch, see Race.blobs)
+		# browser build: a soft contact shadow under the car (the race draws every car's in one batch, see
+		# Race.blobs) - grounding it even where the sun's shadow falls to one side
 		blob_size = Vector2(L2 * 2.35, W2 * 2.5)
-	else:
+	if not Q.perf:
 		var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
 	# number roundels and screen banner: one mesh, one draw
 	var dsh: Shader = preload("res://shaders/decal.gdshader")

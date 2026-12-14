@@ -11,7 +11,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("startseq"): await _startseq(args.startseq)
+	if args.has("styleframe"): await _styleframe(args.styleframe)
+	elif args.has("startseq"): await _startseq(args.startseq)
 	elif args.has("genlods"): await _genlods()
 	elif args.has("iconcar"): await _iconcar(args.iconcar)
 	elif args.has("shot"): await _shot_menu(args.shot)
@@ -1165,4 +1166,21 @@ func _startseq(trk: String) -> void:
 			for c in R.cars: h += c.hits
 			print("START t=%.1f hits=%d" % [R.time, h])
 			await _snap("start_%d" % mi); mi += 1
+	get_tree().quit()
+
+## one race moment for look comparisons: --styleframe=trk,tod,wx,secs,zoom -> /tmp/g_sf_<trk>_<tod>_<wx>.png
+func _styleframe(spec: String) -> void:
+	var p := spec.split(",")
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.8 + 0.02 * k })
+	grid.insert(5, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": p[2], "time": p[1] })
+	var R: Race = main.race; R.zoom = int(p[4])
+	R.ais.append(AIDriver.new(R.player, R.T, 0.95))
+	while R.time < float(p[3]): R._update(1.0 / 60.0)
+	for i in 10:
+		R._update(1.0 / 60.0); R._draw(1.0 / 60.0); await get_tree().process_frame
+	R.paused = true
+	for i in 3: await get_tree().process_frame
+	await _snap("sf_%s_%s_%s" % [p[0], p[1], p[2]])
 	get_tree().quit()
