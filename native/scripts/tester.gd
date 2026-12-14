@@ -11,7 +11,9 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("startseq"): await _startseq(args.startseq)
+	if args.has("dumpcar"): await _dumpcar(args.dumpcar)
+	elif args.has("styleframe"): await _styleframe(args.styleframe)
+	elif args.has("startseq"): await _startseq(args.startseq)
 	elif args.has("genlods"): await _genlods()
 	elif args.has("iconcar"): await _iconcar(args.iconcar)
 	elif args.has("shot"): await _shot_menu(args.shot)
@@ -1165,4 +1167,58 @@ func _startseq(trk: String) -> void:
 			for c in R.cars: h += c.hits
 			print("START t=%.1f hits=%d" % [R.time, h])
 			await _snap("start_%d" % mi); mi += 1
+	get_tree().quit()
+
+## one race moment shot twice, with and without the HUD, for restyled previews
+## --styleframe=trk,tod,wx,secs,zoom -> /tmp/g_sf_<tag>_scene.png and _hud.png
+func _styleframe(spec: String) -> void:
+	var p := spec.split(",")
+	var grid := []
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.8 + 0.02 * k })
+	grid.insert(5, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": p[2], "time": p[1] })
+	var R: Race = main.race; R.zoom = int(p[4])
+	R.ais.append(AIDriver.new(R.player, R.T, 0.95))
+	while R.time < float(p[3]): R._update(1.0 / 60.0)
+	for i in 8:
+		R._update(1.0 / 60.0); R._draw(1.0 / 60.0); await get_tree().process_frame
+	R.paused = true
+	var tag := "%s_%s_%s" % [p[0], p[1], p[2]]
+	main.hud.visible = false
+	for i in 3: await get_tree().process_frame
+	await _snap("sf_%s_scene" % tag)
+	main.hud.visible = true
+	for i in 3: await get_tree().process_frame
+	await _snap("sf_%s_hud" % tag)
+	# the HUD alone, over black then white, so its exact colours and transparency can be recovered
+	get_viewport().disable_3d = true
+	for bg in [["k", Color.BLACK], ["w", Color.WHITE]]:
+		RenderingServer.set_default_clear_color(bg[1])
+		for i in 3: await get_tree().process_frame
+		await _snap("sf_hudonly_%s" % bg[0])
+	get_tree().quit()
+
+## writes a car's full mesh (body with parts, four wheels, lamps) as JSON for outside renderers
+func _dumpcar(id: String) -> void:
+	var spec: Dictionary = D.car_by_id(id)
+	var car := Car.new(spec, { "name": "x", "color": "C80ADC", "up": {}, "dmg": null, "style": {} })
+	car.model = CarModel.get_model(spec)
+	var out := {}
+	var meshes := { "body": car._merge_mesh(), "wheels": car._wheels4_mesh() }
+	pass
+	for k in meshes:
+		var m: ArrayMesh = meshes[k]; var surfs := []
+		if m == null: continue
+		for si in m.get_surface_count():
+			var a := Geo.unweld(m.surface_get_arrays(si))
+			var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var C = a[Mesh.ARRAY_COLOR]; var U2 = a[Mesh.ARRAY_TEX_UV2]
+			var v := []; var c := []; var kd := []
+			for i in V.size():
+				v.append_array([snappedf(V[i].x, 0.0001), snappedf(V[i].y, 0.0001), snappedf(V[i].z, 0.0001)])
+				if C != null: c.append_array([snappedf(C[i].r, 0.001), snappedf(C[i].g, 0.001), snappedf(C[i].b, 0.001)])
+				kd.append(snappedf(U2[i].x, 0.01) if U2 != null else 0.0)
+			surfs.append({ "v": v, "c": c, "k": kd })
+		out[k] = surfs
+	var f := FileAccess.open("/tmp/car_%s.json" % id, FileAccess.WRITE); f.store_string(JSON.stringify(out)); f.close()
+	print("DUMP ", id, " ", out.keys())
 	get_tree().quit()

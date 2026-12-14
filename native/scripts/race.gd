@@ -28,6 +28,7 @@ var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; va
 var zoom := 1
 var camera: Camera3D; var env: Environment; var sun: DirectionalLight3D; var sky_mat: ShaderMaterial
 var fx: Fx; var hud
+var tilt_mat: ShaderMaterial
 var flood_lights: Array = []; var towers: Array = []; var flood_refl: Array = []; var mist: Array = []
 var tex := {}
 var add_mat_bb: StandardMaterial3D; var add_mat_flat: StandardMaterial3D
@@ -131,7 +132,7 @@ func _build_environment() -> void:
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
 	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY; env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.75; env.ambient_light_energy = base_amb
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.75 * 1.25; env.ambient_light_energy = base_amb   # clay: generous soft fill
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = W.exp * 0.78 * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
@@ -148,10 +149,12 @@ func _build_environment() -> void:
 	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.72; sun.shadow_enabled = not Q.low
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.68; sun.shadow_enabled = not Q.low
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
-	sun.shadow_opacity = 0.4; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 1.2
+	sun.shadow_opacity = 0.5; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.0; sun.shadow_blur = 0.0 if Q.low else 2.6
 	var dir: Vector3 = W.dir
+	# clay diorama: the key light comes from the camera's side, like a lamp over the table, so the faces you see are lit
+	if not W.night: dir.z = absf(dir.z) + 0.25; dir = dir.normalized()
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
 	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
@@ -163,6 +166,11 @@ func _build_environment() -> void:
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
 
 	Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
+	# clay diorama: the miniature-lens blur (skipped when the phone is struggling)
+	if not Q.perf and not Q.flag("notilt"):
+		tilt_mat = ShaderMaterial.new(); tilt_mat.shader = preload("res://shaders/tiltshift.gdshader"); tilt_mat.render_priority = 99
+		var tq := MeshInstance3D.new(); var tqm := QuadMesh.new(); tqm.size = Vector2(2, 2); tq.mesh = tqm; tq.material_override = tilt_mat
+		tq.extra_cull_margin = 16384.0; tq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; tq.position = Vector3(0, 0, -1); camera.add_child(tq)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
@@ -236,6 +244,14 @@ static func toon(m: BaseMaterial3D) -> BaseMaterial3D:
 ## phones: the big flat surfaces (the ground, the dry track) are lit per vertex instead of per pixel. They're
 ## flat, so the sun lands on them exactly the same either way, and they fill most of the screen (~3 million
 ## pixels at full resolution) - the lighting maths then runs a handful of times instead of millions.
+## clay: very matte, a faint thumbed bump (sharp GPUs only - phones light per vertex and would ignore it)
+static func clay(m: BaseMaterial3D) -> BaseMaterial3D:
+	m.roughness = maxf(m.roughness, 0.78); m.metallic_specular = 0.25
+	if not Q.low:
+		m.normal_enabled = true; m.normal_texture = load("res://tex/clay_n.png"); m.normal_scale = 0.55
+		m.uv1_triplanar = true; m.uv1_world_triplanar = true; m.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	return m
+
 static func flat_lit(m: BaseMaterial3D) -> void:
 	if Q.low and not Q.flag("pixlit"): m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
 
@@ -256,6 +272,26 @@ func box(w: float, h: float, d: float, color: Color, pos: Vector3, rot_y := 0.0,
 ## instanced scenery, split into ~90 m cells so the renderer can skip every cell that's off screen (the race
 ## camera only ever sees a small part of the circuit)
 const CELL := 90.0
+## a squashed clay pill for the kerbs: 1.9 m long, 1.15 m wide, 0.16 m tall, with correct normals
+static var _pill: ArrayMesh
+static func _pill_mesh() -> ArrayMesh:
+	if _pill: return _pill
+	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 14; sm.rings = 6
+	var a := sm.get_mesh_arrays(); var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var sc := Vector3(0.92, 0.16, 0.56)
+	for k in V.size():
+		var v := V[k]; V[k] = Vector3(v.x * sc.x, maxf(v.y, -0.15) * sc.y + 0.03, v.z * sc.z)
+		Nn[k] = (Nn[k] / sc).normalized()
+	a[Mesh.ARRAY_VERTEX] = V; a[Mesh.ARRAY_NORMAL] = Nn
+	_pill = ArrayMesh.new(); _pill.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); return _pill
+
+## matte clay for instanced things (instance colour is the clay colour)
+var _cim: StandardMaterial3D
+func _clay_inst_mat() -> StandardMaterial3D:
+	if _cim == null:
+		_cim = StandardMaterial3D.new(); _cim.vertex_color_use_as_albedo = true; _cim.roughness = 0.8; toon(_cim); clay(_cim)
+	return _cim
+
 func multimesh(mesh: Mesh, list: Array, setup: Callable, mat: Material, shadow := true) -> MultiMeshInstance3D:
 	var cells := {}
 	for it in list:
@@ -331,7 +367,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
 	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
-	m.set_shader_parameter("mow", TH.get("mow", 0.07 if TH.tex == "grass" else 0.0))
+	m.set_shader_parameter("mow", TH.get("mow", 0.0))
 	m.set_shader_parameter("water_t", water_t)
 	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var deep := Color.html(TH.get("water_col", "5aa6c8")) * wk; var shallow := Color.html("9ad8d6") * wk; var beach := Color.html(TH.get("shore", "ecd3a3")) * wk * (0.8 if W.wet else 1.0)
@@ -391,7 +427,7 @@ func _build_track() -> void:
 	var gbase := Color.html(TH.get("ground", T.def.ground))
 	# the palette colour as designed (no saturation boost)
 	var gc := _lit_ground(Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.15), gbase.v * 0.64))
-	var gtex := tx_("noise_" + TH.tex)
+	var gtex := tx_("clay_a")   # clay diorama: smooth pressed clay with soft thumb dents, not grass/sand texture
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.material_override = _ground_mat(gtex); add_child(ground)
 	if water_t < 1.0:
@@ -409,19 +445,18 @@ func _build_track() -> void:
 	# physics: ground plane + barrier walls (debris collides with them)
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
-	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
+	var road: StandardMaterial3D = vc_mat(null, 0.88); clay(road)
 	if not W.wet: flat_lit(road)
 	if W.wet:
 		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
 		road.albedo_color = Color(0.55, 0.55, 0.57)
-	road.uv1_scale = Vector3(1, 1, 1)
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
 	var verge_mat: Material = vc_mat(gtex, 0.95)
-	var mow: float = TH.get("mow", 0.07 if TH.tex == "grass" else 0.0)
-	if mow > 0.0:
+	var mow: float = TH.get("mow", 0.0)
+	if true:   # clay: the verge always samples its texture in world space (no streaks along the track)
 		var vs := Shader.new(); vs.code = (load("res://shaders/verge.gdshader") as Shader).code
 		if Q.low and not Q.flag("pixlit"): vs.code = vs.code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
 		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); verge_mat = vm
@@ -454,13 +489,19 @@ func _build_track() -> void:
 	var kerb_a: Color = tcol.call(TH.kerb[0], 0.94); var kerb_b: Color = tcol.call(TH.kerb[1], 0.97)
 	var paint: Array = TH.get("paint", ["ffffff", "ffffff"])
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
-	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
-	var gravel_col := Color(0.78, 0.68, 0.52) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel := vc_mat(null, 0.95); clay(gravel)
+	var gravel_col := Color(0.88, 0.77, 0.58) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
-		strip(func(i):
-			if absf(T.curv[i]) < 1.0 / 75: return null
-			return [T.P(i, sg * D.HW), T.P(i, sg * (D.HW + 1.3)), kerb_a if int(i / 1.5) % 2 == 0 else kerb_b, 0.035], road)
+		# clay kerbs: a row of squashed pills, alternating colours (see _pill_mesh)
+		var pills := []
+		for i in T.N:
+			if absf(T.curv[i]) < 1.0 / 75: continue
+			pills.append([i, sg])
+		if not pills.is_empty():
+			multimesh(_pill_mesh(), pills, func(it):
+				var i: int = it[0]; var q := T.P(i, it[1] * (D.HW + 0.68))
+				return [Transform3D(Basis(Vector3.UP, T.yaw(i)), Vector3(q.x, 0.0, q.y)), kerb_a if i % 2 == 0 else kerb_b], _clay_inst_mat(), true)
 		# gravel traps in the run-off: a band of at most ~11 m behind a strip of grass, with a darker grass lip
 		var g_end := func(i: int) -> float: return T.gravel_to(i, sg)
 		strip(func(i):
@@ -478,18 +519,17 @@ func _build_track() -> void:
 		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
 		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
 	# barriers: concrete blocks alternating white / red with a dark base (mesh + collision)
-	var wall_a := Color.html(TH.wall[0]) * 0.95; var wall_b := Color.html(TH.wall[1]) * 0.9
+	var wall_a := Color.html("f6f0e4") * (0.5 if W.night else 0.95); var wall_b := Color.html("e0786c") * (0.5 if W.night else 0.92)
+	wall_a.a = 1.0; wall_b.a = 1.0
 	# soft look: chunky rounded blocks - a 0.7 m thick barrier with a fully rounded top, like big soft toy bricks
 	# (lofted along the circuit in ~120-segment pieces so off-screen ones are skipped)
 	var faces := PackedVector3Array()
 	var dark := Color(0.22, 0.23, 0.26)
+	# clay look: a rolled sausage of clay, round all the way down to where it sits on the grass
 	var prof := []   # [lateral offset outward, height, normal lateral, normal up, dark band?]
-	prof.append([0.0, 0.0, -1.0, 0.0, true]); prof.append([0.0, 0.22, -1.0, 0.0, true])
-	prof.append([0.0, 0.22, -1.0, 0.0, false])
-	for k in 7:
-		var th := PI - PI * k / 6.0
-		prof.append([0.35 + cos(th) * 0.35, 0.62 + sin(th) * 0.35, cos(th), sin(th), false])
-	prof.append([0.7, 0.22, 1.0, 0.0, false]); prof.append([0.7, 0.22, 1.0, 0.0, true]); prof.append([0.7, 0.0, 1.0, 0.0, true])
+	for k in 15:
+		var th := PI * 1.12 - PI * 1.24 * k / 14.0
+		prof.append([0.42 + cos(th) * 0.42, 0.4 + sin(th) * 0.42, cos(th), sin(th), false])
 	var wall_m := vc_mat(null, 0.8)
 	for sg: float in [-1.0, 1.0]:
 		var run := 120
@@ -500,7 +540,7 @@ func _build_track() -> void:
 				var wi := T.wall(i, sg) + 0.25; var wj := T.wall(j, sg) + 0.25
 				var a := T.P(i, sg * wi); var bq := T.P(j, sg * wj)
 				var da := (T.P(i, sg * (wi + 1.0)) - a).normalized(); var db := (T.P(j, sg * (wj + 1.0)) - bq).normalized()
-				var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
+				var col: Color = wall_a if (i / 9) % 4 != 3 else wall_b
 				for k in prof.size() - 1:
 					var p0: Array = prof[k]; var p1: Array = prof[k + 1]
 					if p0[0] == p1[0] and p0[1] == p1[1]: continue
@@ -509,7 +549,11 @@ func _build_track() -> void:
 					var B0 := Vector3(bq.x + db.x * p0[0], p0[1], bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1], bq.y + db.y * p1[0])
 					var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
 					var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
-					wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
+					# wind each quad to match its normals (the two sides of the circuit mirror each other)
+					if (B0 - A0).cross(A1 - A0).dot(nA0 + nA1) > 0.0:
+						wp.append_array([A0, A1, B0, B0, A1, B1]); wn.append_array([nA0, nA1, nB0, nB0, nA1, nB1]); wc.append_array([c0, c1, c0, c0, c1, c1])
+					else:
+						wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
 				faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
 			if wp.is_empty(): continue
 			var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_NORMAL] = wn; warr[Mesh.ARRAY_COLOR] = wc
@@ -727,7 +771,7 @@ func _build_track() -> void:
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.html(["4e9a63", "5fae6b", "3f8a58", "6fb873"][int(it[2] * 37.0) % 4]) * (0.55 if W.night else 1.0)], _clay_inst_mat())
 	ink(mm_cone, 0.14)
 	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
 	var crown_m: Mesh = null
@@ -739,14 +783,18 @@ func _build_track() -> void:
 		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca2); crown_m = am
 	else:
 		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
+	# clay lollipops: a smooth ball of clay on a stick, in a handful of pastel greens with the odd butter-yellow one
+	var lsm := SphereMesh.new(); lsm.radius = 2.3; lsm.height = 4.4; lsm.radial_segments = 20; lsm.rings = 10; crown_m = lsm
+	var lolly := ["5fae6b", "8fd1a8", "4e9a63", "7cc28a", "f2cf75", "a8d88a"]
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)
+		var lc := Color.html(lolly[int(it[2] * 61.0) % lolly.size()]) * (0.55 if W.night else 1.0)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.9 * s, it[1])), lc], _clay_inst_mat())
 	ink(mm_crown, 0.16)
-	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
+	var trunk := CylinderMesh.new(); trunk.top_radius = 0.22; trunk.bottom_radius = 0.28; trunk.height = 3.0; trunk.radial_segments = 10; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
-		var s: float = (0.6 + it[2] * 0.6)
-		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.2 * s, it[1])), Color.html("8a5a36")], tree_mat)
+		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
+		return [Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(it[0], 1.5 * s, it[1])), Color.html("b98a5e") * (0.55 if W.night else 1.0)], _clay_inst_mat())
 	ink(mm_trunk, 0.1)
 	# phones have no sun shadows: a soft blob under every tree grounds it (one quad each, culled with the rest)
 	var blob_at := []
@@ -1801,8 +1849,9 @@ func _draw(dt: float) -> void:
 	var sh := fx.shake if Save.S.opt.get("shake", true) else 0.0
 	var tt := Time.get_ticks_msec() / 1000.0
 	var jx := sin(tt * 47) * sh * 0.5; var jy := sin(tt * 39 + 1.3) * sh * 0.5   # crash shake only
-	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
+	camera.position = Vector3(cx + jx, Z * 0.84 + jy, cy + Z * 0.6)   # clay diorama: a lower, model-on-a-table angle
 	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
+	if tilt_mat: tilt_mat.set_shader_parameter("focus", camera.position.distance_to(Vector3(cx, 0, cy)))
 	if life: life.tick(dt, P, cars, time)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
 	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)

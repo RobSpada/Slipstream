@@ -23,6 +23,9 @@ uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mip
 uniform sampler2D crk_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 
 varying vec3 v_op;
+// clay: thumbed dents pressed into the surface (off on phones), and every finish matte like modelling clay
+uniform sampler2D clay_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform bool clay_bump = false;
 varying vec3 v_on;
 varying float v_dmg;
 varying float v_def;
@@ -137,9 +140,16 @@ void fragment() {
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine
 	bool chrome = metal > 0.8 && kind < 0.5;
 	bool glassy = kind > 1.5;
-	ROUGHNESS = chrome ? max(rough, 0.45) : (glassy ? rough : 0.95);
-	METALLIC = chrome ? metal * 0.8 : 0.0;
-	SPECULAR = glassy ? 0.4 : (chrome ? 0.3 : 0.04);
+	ROUGHNESS = chrome ? 0.6 : (glassy ? 0.55 : 0.95);
+	METALLIC = chrome ? 0.25 : 0.0;
+	SPECULAR = glassy ? 0.18 : (chrome ? 0.2 : 0.04);
+	if (clay_bump) {
+		vec3 on = normalize(v_on); vec3 an = abs(on);
+		vec3 t = texture(clay_n, (an.x > an.y && an.x > an.z ? v_op.yz : (an.y > an.z ? v_op.xz : v_op.xy)) * 1.7).xyz * 2.0 - 1.0;
+		vec3 bo = an.x > an.y && an.x > an.z ? vec3(0.0, t.x, t.y) : (an.y > an.z ? vec3(t.x, 0.0, t.y) : vec3(t.x, t.y, 0.0));
+		vec3 nb = normalize(on + bo * 0.35);
+		NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(nb, 0.0)).xyz), 0.6));
+	}
 	if (v_def > 0.01) {
 		vec3 fn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 		if (dot(fn, NORMAL) < 0.0) fn = -fn;

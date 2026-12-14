@@ -6,7 +6,7 @@ uniform float mow = 0.0;
 varying vec2 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / 24.0; }
 void fragment() {
-	vec3 base = COLOR.rgb * texture(tex, UV).rgb;
+	vec3 base = COLOR.rgb * texture(tex, wp).rgb;
 	if (mow > 0.0) {
 		float st = dot(wp, vec2(0.8, 0.6)) * 1.7;
 		float w = fwidth(st) * 1.2;
