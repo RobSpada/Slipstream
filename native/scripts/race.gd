@@ -220,12 +220,16 @@ func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 		var nblk := maxi(1, int(round(tot / 1.5))); var blk := tot / nblk
 		var cuts := cl.duplicate()
 		for b in range(1, nblk): cuts.append(b * blk)
+		for q in range(1, cl.size()):   # finer cuts on bends, so the kerb follows a smooth curve
+			var mm := T.subdiv(ids[q - 1])
+			for sub in range(1, mm): cuts.append(lerpf(cl[q - 1], cl[q], float(sub) / mm))
 		cuts.sort()
 		var at := func(u: float) -> Array:   # edge point and outward vector at distance u along the run
 			var q := 1
 			while q < cl.size() - 1 and cl[q] < u: q += 1
 			var t := clampf((u - cl[q - 1]) / maxf(cl[q] - cl[q - 1], 1e-4), 0.0, 1.0)
-			return [(E[q - 1] as Vector2).lerp(E[q], t), (Dv[q - 1] as Vector2).lerp(Dv[q], t)]
+			var q0 := maxi(q - 2, 0); var q3 := mini(q + 1, cl.size() - 1)
+			return [Track.cr2(E[q0], E[q - 1], E[q], E[q3], t), Track.cr2(Dv[q0], Dv[q - 1], Dv[q], Dv[q3], t)]
 		var ramp := func(u: float) -> float: return clampf(minf(u, tot - u) / 2.2, 0.0, 1.0)
 		for c in cuts.size() - 1:
 			var u0: float = cuts[c]; var u1: float = cuts[c + 1]
@@ -266,31 +270,36 @@ func strip(fn: Callable, mat: Material, uv_scale := 0.08, world_uv := 0.0) -> Me
 
 func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int, world_uv := 0.0) -> MeshInstance3D:
 	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array()
+	var nxt = fn.call(i0)
+	var prv = fn.call((i0 - 1 + T.N) % T.N)
 	for i in range(i0, i1):
-		var a = fn.call(i); var b = fn.call((i + 1) % T.N)
+		var a = nxt; var b = fn.call((i + 1) % T.N)
+		var pa = prv; prv = a; nxt = b
 		if a == null or b == null: continue
-		var h: float = a[3]
-		var p0 := Vector3(a[0].x, h, a[0].y); var p1 := Vector3(a[1].x, h, a[1].y); var q0 := Vector3(b[0].x, h, b[0].y); var q1 := Vector3(b[1].x, h, b[1].y)
-		var v0 := i * T.ds * uv_scale; var v1 := (i + 1) * T.ds * uv_scale
-		# Godot front faces are clockwise seen from above: make every road triangle face up
-		var t1 := [p0, p1, q0]; var u1 := [Vector2(0, v0), Vector2(1, v0), Vector2(0, v1)]
-		var t2 := [p1, q1, q0]; var u2 := [Vector2(1, v0), Vector2(1, v1), Vector2(0, v1)]
-		for tri in [[t1, u1], [t2, u2]]:
-			var tv: Array = tri[0]; var tu: Array = tri[1]
-			if ((tv[1] as Vector3) - tv[0]).cross((tv[2] as Vector3) - tv[0]).y > 0:
-				tv = [tv[0], tv[2], tv[1]]; tu = [tu[0], tu[2], tu[1]]
-			V.append_array(tv); U.append_array(tu)
-		if a.size() > 4:
-			# per-edge colours: the p0/q0 edge takes [2], the p1/q1 edge takes [4]
-			for k in range(V.size() - 6, V.size()):
-				var e: Vector3 = V[k]
-				if e.is_equal_approx(p0): C.append(a[2])
-				elif e.is_equal_approx(p1): C.append(a[4])
-				elif e.is_equal_approx(q0): C.append(b[2])
-				else: C.append(b[4])
-				Nn.append(Vector3.UP)
-		else:
-			for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
+		# smooth curve through the neighbouring cross-sections (where they exist), cut finer on bends
+		var c = fn.call((i + 2) % T.N)
+		if pa == null: pa = [2.0 * a[0] - b[0], 2.0 * a[1] - b[1]]
+		if c == null: c = [2.0 * b[0] - a[0], 2.0 * b[1] - a[1]]
+		var m := T.subdiv(i)
+		var two: bool = a.size() > 4
+		for sub in m:
+			var ta := float(sub) / m; var tb := float(sub + 1) / m
+			var e0a: Vector2 = Track.cr2(pa[0], a[0], b[0], c[0], ta); var e1a: Vector2 = Track.cr2(pa[1], a[1], b[1], c[1], ta)
+			var e0b: Vector2 = Track.cr2(pa[0], a[0], b[0], c[0], tb); var e1b: Vector2 = Track.cr2(pa[1], a[1], b[1], c[1], tb)
+			var ha: float = a[3]
+			var p0 := Vector3(e0a.x, ha, e0a.y); var p1 := Vector3(e1a.x, ha, e1a.y); var q0 := Vector3(e0b.x, ha, e0b.y); var q1 := Vector3(e1b.x, ha, e1b.y)
+			var v0 := (i + ta) * T.ds * uv_scale; var v1 := (i + tb) * T.ds * uv_scale
+			var ca0: Color = (a[2] as Color).lerp(b[2], ta); var cb0: Color = (a[2] as Color).lerp(b[2], tb)
+			var ca1: Color = ((a[4] if two else a[2]) as Color).lerp(b[4] if two else b[2], ta); var cb1: Color = ((a[4] if two else a[2]) as Color).lerp(b[4] if two else b[2], tb)
+			if not two: ca0 = a[2]; cb0 = a[2]; ca1 = a[2]; cb1 = a[2]
+			# Godot front faces are clockwise seen from above: make every road triangle face up
+			var t1 := [[p0, Vector2(0, v0), ca0], [p1, Vector2(1, v0), ca1], [q0, Vector2(0, v1), cb0]]
+			var t2 := [[p1, Vector2(1, v0), ca1], [q1, Vector2(1, v1), cb1], [q0, Vector2(0, v1), cb0]]
+			for tri in [t1, t2]:
+				var tv: Array = tri
+				if ((tv[1][0] as Vector3) - tv[0][0]).cross((tv[2][0] as Vector3) - tv[0][0]).y > 0: tv = [tv[0], tv[2], tv[1]]
+				for vv in tv:
+					V.append(vv[0]); U.append(vv[1]); C.append(vv[2]); Nn.append(Vector3.UP)
 	if V.size() == 0: return null      # (nothing on this stretch: create nothing, so nothing is left unfreed)
 	var mi := MeshInstance3D.new()
 	if world_uv > 0.0:
@@ -568,22 +577,30 @@ func _build_track() -> void:
 		var run := 120
 		for s0 in range(0, T.N, run):
 			var wp := PackedVector3Array(); var wn := PackedVector3Array(); var wc := PackedColorArray()
-			for i in range(s0, mini(T.N, s0 + run)):
-				var j := (i + 1) % T.N
-				var wi := T.wall(i, sg) + 0.25; var wj := T.wall(j, sg) + 0.25
-				var a := T.P(i, sg * wi); var bq := T.P(j, sg * wj)
-				var da := (T.P(i, sg * (wi + 1.0)) - a).normalized(); var db := (T.P(j, sg * (wj + 1.0)) - bq).normalized()
-				var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
-				for k in prof.size() - 1:
-					var p0: Array = prof[k]; var p1: Array = prof[k + 1]
-					if p0[0] == p1[0] and p0[1] == p1[1]: continue
-					var c0: Color = dark if p0[4] else col; var c1: Color = dark if p1[4] else col
-					var A0 := Vector3(a.x + da.x * p0[0], p0[1], a.y + da.y * p0[0]); var A1 := Vector3(a.x + da.x * p1[0], p1[1], a.y + da.y * p1[0])
-					var B0 := Vector3(bq.x + db.x * p0[0], p0[1], bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1], bq.y + db.y * p1[0])
-					var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
-					var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
-					wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
-				faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
+			for iu in range(s0, mini(T.N, s0 + run)):
+				var msub := T.subdiv(iu)
+				for sub in msub:
+					var i := iu
+					var ua := iu + float(sub) / msub; var ub := iu + float(sub + 1) / msub
+					var j := (i + 1) % T.N
+					# the wall's offset, smoothed between samples, and its line along a Catmull-Rom curve
+					var wo := func(u: float) -> float:
+						var k0 := int(floor(u)); var t := u - k0
+						return lerpf(T.wall(k0 % T.N, sg), T.wall((k0 + 1) % T.N, sg), t) + 0.25
+					var wi: float = wo.call(ua); var wj: float = wo.call(ub)
+					var a := T.Pc(ua, sg * wi); var bq := T.Pc(ub, sg * wj)
+					var da := (T.Pc(ua, sg * (wi + 1.0)) - a).normalized(); var db := (T.Pc(ub, sg * (wj + 1.0)) - bq).normalized()
+					var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
+					for k in prof.size() - 1:
+						var p0: Array = prof[k]; var p1: Array = prof[k + 1]
+						if p0[0] == p1[0] and p0[1] == p1[1]: continue
+						var c0: Color = dark if p0[4] else col; var c1: Color = dark if p1[4] else col
+						var A0 := Vector3(a.x + da.x * p0[0], p0[1], a.y + da.y * p0[0]); var A1 := Vector3(a.x + da.x * p1[0], p1[1], a.y + da.y * p1[0])
+						var B0 := Vector3(bq.x + db.x * p0[0], p0[1], bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1], bq.y + db.y * p1[0])
+						var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
+						var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
+						wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
+					faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
 			if wp.is_empty(): continue
 			var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_NORMAL] = wn; warr[Mesh.ARRAY_COLOR] = wc
 			var wmesh := ArrayMesh.new(); wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warr)

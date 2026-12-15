@@ -165,6 +165,19 @@ func P(i: int, o: float) -> Vector2:
 	i = (i % N + N) % N
 	return Vector2(x[i] + nx[i] * o, y[i] + ny[i] * o)
 
+## smooth curves for the visuals: Catmull-Rom between samples (u is a fractional sample index)
+static func cr2(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: float) -> Vector2:
+	var t2 := t * t; var t3 := t2 * t
+	return 0.5 * ((2.0 * b) + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (3.0 * b - a - 3.0 * c + d) * t3)
+func Pc(u: float, o: float) -> Vector2:
+	var i := int(floor(u)); var t := u - i
+	return cr2(P(i - 1, o), P(i, o), P(i + 1, o), P(i + 2, o), t)
+## how many pieces to cut the segment i..i+1 into so a bend reads as a curve (about one per 2.5 degrees)
+func subdiv(i: int) -> int:
+	var j := (i + 1) % N
+	var a := absf(wrapf(atan2(ty[j], tx[j]) - atan2(ty[i], tx[i]), -PI, PI))
+	return clampi(int(ceil(a / 0.045)), 1, 8)
+
 func yaw(i: int) -> float:
 	return -atan2(ty[i], tx[i])
 
