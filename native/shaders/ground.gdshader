@@ -4,8 +4,8 @@ shader_type spatial;
 // blur, for one smoothstep. (Race swaps in vertex_lighting on phones, like the other big flat surfaces.)
 render_mode diffuse_lambert_wrap, specular_disabled;
 
-uniform sampler2D tex : source_color, filter_linear, repeat_enable;
-uniform sampler2D patch_tex : source_color, filter_linear, repeat_enable;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D patch_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D blob : filter_linear, repeat_enable;
 uniform vec4 patch_col : source_color = vec4(1.0);
 uniform float patch_t = 2.0;

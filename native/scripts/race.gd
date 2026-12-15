@@ -256,14 +256,15 @@ func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 	# no shadow casting: a 20 cm kerb's own shadow map self-shadows its flat top (it all went dark)
 	var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
-func strip(fn: Callable, mat: Material, uv_scale := 0.08) -> MeshInstance3D:
+## world_uv > 0: texture laid flat in world space (1 / world_uv metres per tile), never stretched along the track
+func strip(fn: Callable, mat: Material, uv_scale := 0.08, world_uv := 0.0) -> MeshInstance3D:
 	var run := maxi(10, int(100.0 / T.ds)); var first: MeshInstance3D = null
 	for s0 in range(0, T.N, run):
-		var mi := _strip_part(fn, mat, uv_scale, s0, mini(T.N, s0 + run))
+		var mi := _strip_part(fn, mat, uv_scale, s0, mini(T.N, s0 + run), world_uv)
 		if first == null and mi != null: first = mi
 	return first
 
-func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int) -> MeshInstance3D:
+func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int, world_uv := 0.0) -> MeshInstance3D:
 	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array()
 	for i in range(i0, i1):
 		var a = fn.call(i); var b = fn.call((i + 1) % T.N)
@@ -292,6 +293,8 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int)
 			for k in 6: C.append(a[2]); Nn.append(Vector3.UP)
 	if V.size() == 0: return null      # (nothing on this stretch: create nothing, so nothing is left unfreed)
 	var mi := MeshInstance3D.new()
+	if world_uv > 0.0:
+		for k in V.size(): U[k] = Vector2(V[k].x, V[k].z) * world_uv
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
@@ -396,7 +399,8 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = _gshader
 	var pa: Array = TH.get("patch", ["000000", 0.0])
 	m.set_shader_parameter("tex", gtex); m.set_shader_parameter("blob", tx_("noise_blob"))
-	m.set_shader_parameter("patch_tex", tx_("noise_" + TH.get("patch_tex", "grass")))
+	# sand: rippled, grainy sand (tools: gen_sand.py) instead of the soft noise
+	m.set_shader_parameter("patch_tex", load("res://tex/sand_rip.jpg") if TH.get("patch_tex", "grass") == "sand" else tx_("noise_" + TH.get("patch_tex", "grass")))
 	m.set_shader_parameter("patch_col", _patch_c)
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
 	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
@@ -461,7 +465,7 @@ func _build_track() -> void:
 	var gbase := Color.html(TH.get("ground", T.def.ground))
 	# the palette colour as designed (no saturation boost)
 	var gc := _lit_ground(Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.15), gbase.v * 0.64))
-	var gtex := tx_("noise_" + TH.tex)
+	var gtex: Texture2D = load("res://tex/sand_rip.jpg") if TH.tex == "sand" else tx_("noise_" + TH.tex)
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.material_override = _ground_mat(gtex); add_child(ground)
 	if water_t < 1.0:
@@ -524,8 +528,9 @@ func _build_track() -> void:
 	var kerb_a: Color = tcol.call(TH.kerb[0], 0.94); var kerb_b: Color = tcol.call(TH.kerb[1], 0.97)
 	var paint: Array = TH.get("paint", ["ffffff", "ffffff"])
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
-	var gravel := vc_mat(tx_("noise_gravel"), 0.95)
-	var gravel_col := Color(0.78, 0.68, 0.52) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	# gravel traps: real packed pebbles (tools: gen_gravel.py), laid in world space so they're never stretched
+	var gravel := vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
+	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in [-1.0, 1.0]:
 		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		_kerbs3d(sg, kerb_a, kerb_b, road)
@@ -534,7 +539,7 @@ func _build_track() -> void:
 		strip(func(i):
 			var g0 := T.gravel_from(i, sg)
 			if g0 <= 0: return null
-			return [T.P(i, sg * g0), T.P(i, sg * g_end.call(i)), gravel_col, 0.016], gravel)
+			return [T.P(i, sg * g0), T.P(i, sg * g_end.call(i)), gravel_col, 0.016], gravel, 0.08, 1.0 / 10.0)
 		strip(func(i):
 			var g0 := T.gravel_from(i, sg)
 			if g0 <= 0: return null
