@@ -196,43 +196,64 @@ func sprite(t: Texture2D, color: Color, size: Vector2, pos: Vector3, bb: bool, p
 const KERB_PROF := [[0.0, 0.02], [0.3, 0.15], [0.55, 0.21], [1.1, 0.21], [1.3, 0.17], [1.3, 0.0]]
 func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 	var on := PackedByteArray(); on.resize(T.N)
-	for i in T.N: on[i] = 1 if absf(T.curv[i]) >= 1.0 / 75 else 0
-	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array()
+	var all_on := true
 	for i in T.N:
-		var j := (i + 1) % T.N
-		if on[i] == 0 or on[j] == 0: continue
-		# distance (in samples) to the ends of this kerb run, for the ramped ends
-		var hk := func(k: int) -> float:
-			var a := 0; var b := 0
-			while a < 3 and on[(k - a - 1 + T.N) % T.N] == 1: a += 1
-			while b < 3 and on[(k + b + 1) % T.N] == 1: b += 1
-			return clampf(minf(a, b) / 2.0, 0.0, 1.0)
-		var ki: float = hk.call(i); var kj: float = hk.call(j)
-		var col: Color = ca if int(i / 1.5) % 2 == 0 else cb
-		var ci := T.P(i, sg * D.HW); var cj := T.P(j, sg * D.HW)
-		var di := (T.P(i, sg * (D.HW + 1.0)) - ci); var dj := (T.P(j, sg * (D.HW + 1.0)) - cj)
-		var along := Vector3(cj.x - ci.x, 0, cj.y - ci.y)
-		for k in KERB_PROF.size() - 1:
-			var q0: Array = KERB_PROF[k]; var q1: Array = KERB_PROF[k + 1]
-			var A0 := Vector3(ci.x + di.x * q0[0], q0[1] * ki, ci.y + di.y * q0[0]); var A1 := Vector3(ci.x + di.x * q1[0], q1[1] * ki, ci.y + di.y * q1[0])
-			var B0 := Vector3(cj.x + dj.x * q0[0], q0[1] * kj, cj.y + dj.y * q0[0]); var B1 := Vector3(cj.x + dj.x * q1[0], q1[1] * kj, cj.y + dj.y * q1[0])
-			# the face's normal: perpendicular to the run and the profile step, pointing up / outward
-			var nrm := along.cross(A1 - A0).normalized()
-			var outv := Vector3(di.x, 0, di.y).normalized()
-			if nrm.dot(Vector3.UP + outv * 0.5) < 0.0: nrm = -nrm
-			if nrm.length_squared() < 0.5: nrm = Vector3.UP
-			var tris := [[A0, A1, B0], [A1, B1, B0]]
-			for t in tris:
-				var tv: Array = t
-				# Godot's front faces wind clockwise as seen from the side the normal points to
-				if ((tv[1] as Vector3) - tv[0]).cross((tv[2] as Vector3) - tv[0]).dot(nrm) > 0.0: tv = [tv[0], tv[2], tv[1]]
-				for v in tv:
-					V.append(v); Nn.append(nrm); C.append(col); U.append(Vector2(q0[0], i * T.ds * 0.08))
+		on[i] = 1 if absf(T.curv[i]) >= 1.0 / 75 else 0
+		if on[i] == 0: all_on = false
+	if all_on: return
+	var V := PackedVector3Array(); var Nn := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array()
+	# every run of kerb, measured along its edge and cut into equal red and white blocks (~1.5 m each, stretched a
+	# touch so a run always starts and ends on a whole block) - the same rhythm on every corner of every circuit
+	for st in T.N:
+		if on[st] == 0 or on[(st - 1 + T.N) % T.N] == 1: continue
+		var ids := []
+		var k := st
+		while on[k] == 1 and ids.size() < T.N:
+			ids.append(k); k = (k + 1) % T.N
+		ids.append(k)   # the run's last segment ends on the next sample
+		if ids.size() < 3: continue
+		var E := []; var Dv := []; var cl := [0.0]
+		for q in ids.size():
+			var e := T.P(ids[q], sg * D.HW); E.append(e); Dv.append(T.P(ids[q], sg * (D.HW + 1.0)) - e)
+			if q > 0: cl.append(cl[q - 1] + (E[q] - E[q - 1]).length())
+		var tot: float = cl[cl.size() - 1]
+		var nblk := maxi(1, int(round(tot / 1.5))); var blk := tot / nblk
+		var cuts := cl.duplicate()
+		for b in range(1, nblk): cuts.append(b * blk)
+		cuts.sort()
+		var at := func(u: float) -> Array:   # edge point and outward vector at distance u along the run
+			var q := 1
+			while q < cl.size() - 1 and cl[q] < u: q += 1
+			var t := clampf((u - cl[q - 1]) / maxf(cl[q] - cl[q - 1], 1e-4), 0.0, 1.0)
+			return [(E[q - 1] as Vector2).lerp(E[q], t), (Dv[q - 1] as Vector2).lerp(Dv[q], t)]
+		var ramp := func(u: float) -> float: return clampf(minf(u, tot - u) / 2.2, 0.0, 1.0)
+		for c in cuts.size() - 1:
+			var u0: float = cuts[c]; var u1: float = cuts[c + 1]
+			if u1 - u0 < 0.01: continue
+			var col: Color = ca if int(((u0 + u1) * 0.5) / blk) % 2 == 0 else cb
+			var a0: Array = at.call(u0); var a1: Array = at.call(u1)
+			var ci: Vector2 = a0[0]; var cj: Vector2 = a1[0]; var di: Vector2 = a0[1]; var dj: Vector2 = a1[1]
+			var ki: float = ramp.call(u0); var kj: float = ramp.call(u1)
+			var along := Vector3(cj.x - ci.x, 0, cj.y - ci.y)
+			for pk in KERB_PROF.size() - 1:
+				var q0: Array = KERB_PROF[pk]; var q1: Array = KERB_PROF[pk + 1]
+				var A0 := Vector3(ci.x + di.x * q0[0], q0[1] * ki, ci.y + di.y * q0[0]); var A1 := Vector3(ci.x + di.x * q1[0], q1[1] * ki, ci.y + di.y * q1[0])
+				var B0 := Vector3(cj.x + dj.x * q0[0], q0[1] * kj, cj.y + dj.y * q0[0]); var B1 := Vector3(cj.x + dj.x * q1[0], q1[1] * kj, cj.y + dj.y * q1[0])
+				var nrm := along.cross(A1 - A0).normalized()
+				var outv := Vector3(di.x, 0, di.y).normalized()
+				if nrm.dot(Vector3.UP + outv * 0.5) < 0.0: nrm = -nrm
+				if nrm.length_squared() < 0.5: nrm = Vector3.UP
+				for t in [[A0, A1, B0], [A1, B1, B0]]:
+					var tv: Array = t
+					# Godot's front faces wind clockwise as seen from the side the normal points to
+					if ((tv[1] as Vector3) - tv[0]).cross((tv[2] as Vector3) - tv[0]).dot(nrm) > 0.0: tv = [tv[0], tv[2], tv[1]]
+					for v in tv:
+						V.append(v); Nn.append(nrm); C.append(col); U.append(Vector2(q0[0], u0 * 0.08))
 	if V.is_empty(): return
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U
 	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	# no shadow casting: a 16 cm kerb's own shadow map self-shadows its flat top (it all went dark)
+	# no shadow casting: a 20 cm kerb's own shadow map self-shadows its flat top (it all went dark)
 	var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
 func strip(fn: Callable, mat: Material, uv_scale := 0.08) -> MeshInstance3D:
