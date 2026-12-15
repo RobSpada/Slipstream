@@ -1216,5 +1216,16 @@ func _wallcheck() -> void:
 				if Track._seg_hit(A[0], A[1], B[0], B[1]): hits += 1
 		var mn := 99.0
 		for i in T.N: mn = minf(mn, minf(T.wp[i], T.wn[i]))
-		print("WALLS %s crossings=%d min_off=%.1f" % [td.id, hits, mn])
+		# corners: tightest radius the barrier line turns through (over 3 steps, so sampling noise doesn't count)
+		var minr := 999.0; var wi := 0; var ws := 0
+		for sgi in 2:
+			var sg := 1.0 if sgi == 0 else -1.0
+			for i in T.N:
+				var a: Vector2 = T.P(i, sg * T.wall(i, sg)); var b: Vector2 = T.P(i + 3, sg * T.wall((i + 3) % T.N, sg)); var c: Vector2 = T.P(i + 6, sg * T.wall((i + 6) % T.N, sg))
+				var d1 := (b - a).length(); var d2 := (c - b).length(); var d3 := (c - a).length()
+				var cr := absf((b - a).cross(c - a))
+				var r := d1 * d2 * d3 / (2.0 * cr) if cr > 1e-6 else 999.0
+				if (b - a).dot(c - b) < 0.0: r = 0.0   # folds back on itself
+				if r < minr: minr = r; wi = i + 3; ws = int(sg)
+		print("WALLS %s crossings=%d min_off=%.1f min_radius=%.1fm @%d side %d" % [td.id, hits, mn, minr, wi, ws])
 	get_tree().quit()

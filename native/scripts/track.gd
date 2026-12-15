@@ -311,10 +311,19 @@ static func _seg_hit(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
 	return t > 0.0 and t < 1.0 and u > 0.0 and u < 1.0
 
 func _clean_walls() -> void:
-	var HW := D.HW; var floor_w := HW + 2.5
 	for it in 60:
 		wp = _slope_limit(wp); wn = _slope_limit(wn)
-		# every barrier segment, both sides, in a coarse grid
+		if not _fix_crossings(): break
+	# finally round everything off, so a barrier never has a corner, only curves (tight or wide);
+	# re-check crossings after rounding, since rounding moves the line
+	for it in 8:
+		wp = _round_wall(wp, 1.0); wn = _round_wall(wn, -1.0)
+		if not _fix_crossings(): break
+
+## Pulls barrier samples in wherever a barrier crosses itself or another barrier; false if there were none.
+func _fix_crossings() -> bool:
+	var floor_w := D.HW + 2.5
+	if true:
 		var segs := []; var grid := {}
 		for sgi in 2:
 			var w: PackedFloat32Array = wp if sgi == 0 else wn; var sg := 1.0 if sgi == 0 else -1.0
@@ -340,8 +349,46 @@ func _clean_walls() -> void:
 					if _seg_hit(A[0], A[1], B[0], B[1]):
 						for S in [A, B]:
 							for o in range(-2, 4): pull[Vector2i(S[2], (int(S[3]) + o + N) % N)] = true
-		if pull.is_empty(): break
+		if pull.is_empty(): return false
 		for key: Vector2i in pull:
 			if key.x == 0: wp[key.y] = maxf(floor_w, wp[key.y] - 0.75)
 			else: wn[key.y] = maxf(floor_w, wn[key.y] - 0.75)
-	wp = _slope_limit(wp); wn = _slope_limit(wn)
+	return true
+
+## A barrier's offset curve, made smooth without ever moving it outward: take the lowest offset within
+## ROUND_R either way, then blend it twice with a soft bell of radius ROUND_R/2. Each result sample is an
+## average of values that are all <= the original there, so the barrier only moves in (every clamp holds),
+## and the blend leaves no corners. On the inside of a bend the barrier is also kept at least
+## WALL_MIN_R from the bend's centre, so its own curve is never a pinpoint turn.
+const ROUND_R := 16.0
+const WALL_MIN_R := 7.0
+var _curv1 := PackedFloat32Array()
+func _round_wall(w: PackedFloat32Array, sg: float) -> PackedFloat32Array:
+	var floor_w := D.HW + 2.5
+	if _curv1.size() != N: _curv1 = curvature_of(x, y, 1)
+	var kw := int(round(14.0 / ds))
+	for i in N:
+		# tightest bend within 14 m either way, measured both finely and over 16 m
+		var kin := 0.0
+		for d in range(-kw, kw + 1):
+			var j := (i + d + N) % N
+			kin = maxf(kin, maxf(curv[j] * sg, _curv1[j] * sg))
+		if kin > 0.0: w[i] = maxf(minf(w[i], 1.0 / kin - WALL_MIN_R), minf(w[i], floor_w))
+	var r := int(round(ROUND_R / ds)); var h := maxi(1, r / 2)
+	var m := PackedFloat32Array(); m.resize(N)
+	for i in N:
+		var v := w[i]
+		for d in range(-r, r + 1): v = minf(v, w[(i + d + N) % N])
+		m[i] = v
+	var ker := PackedFloat32Array(); var ks := 0.0
+	for d in range(-h, h + 1):
+		var c := 0.5 + 0.5 * cos(PI * float(d) / float(h + 1)); ker.append(c); ks += c
+	for rep in 2:
+		var o := PackedFloat32Array(); o.resize(N)
+		for i in N:
+			var acc := 0.0
+			for d in range(-h, h + 1): acc += ker[d + h] * m[(i + d + N) % N]
+			o[i] = acc / ks
+		m = o
+	for i in N: m[i] = minf(m[i], w[i])   # float safety only: m <= w already
+	return m
