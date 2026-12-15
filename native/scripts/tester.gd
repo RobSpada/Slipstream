@@ -1178,8 +1178,18 @@ func _styleframe(spec: String) -> void:
 	var R: Race = main.race; R.zoom = int(p[4])
 	R.ais.append(AIDriver.new(R.player, R.T, 0.95))
 	while R.time < float(p[3]): R._update(1.0 / 60.0)
+	if p.size() > 5 and p[5] == "kerb":   # park the player on the tightest corner's apex, to look at the kerbs
+		var bi := 0
+		for i in R.T.N: if absf(R.T.curv[i]) > absf(R.T.curv[bi]): bi = i
+		var q := R.T.P(bi, 0.0)
+		R.player.x = q.x; R.player.y = q.y; R.player.ix = q.x; R.player.iy = q.y; R.player.vx = 0; R.player.vy = 0
+		R.player.hd = R.T.yaw(bi)
+		R.paused = true
+		for i in 10:
+			R._draw(1.0 / 60.0); await get_tree().process_frame
 	for i in 10:
-		R._update(1.0 / 60.0); R._draw(1.0 / 60.0); await get_tree().process_frame
+		if not R.paused: R._update(1.0 / 60.0)
+		R._draw(1.0 / 60.0); await get_tree().process_frame
 	R.paused = true
 	for i in 3: await get_tree().process_frame
 	await _snap("sf_%s_%s_%s" % [p[0], p[1], p[2]])
