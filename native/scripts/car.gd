@@ -6,6 +6,10 @@ extends RefCounted
 const G := 9.81
 const RHO := 1.2
 const MAX_DENTS := 32
+## every car a little slower in a straight line (less power, a touch more drag): about 9% off the top speed,
+## so there's time to place the car
+const SPEED_K := 0.85
+const DRAG_K := 1.15
 
 var spec: Dictionary; var name: String; var is_player := false; var color: String; var up: Dictionary; var num := 1
 var mass: float; var L2: float; var W2: float; var a: float; var b: float; var t: float; var r := 0.34; var I: float
@@ -57,7 +61,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	mass = sp.mass; L2 = sp.len / 2.0; W2 = sp.wid / 2.0
 	a = sp.wb * 0.53; b = sp.wb * 0.47; t = W2 + 0.012
 	I = mass * (sp.len * sp.len + sp.wid * sp.wid) / 12.0 * 1.1
-	power = sp.power * 1000.0 * (1.0 + 0.12 * up.get("engine", 0))
+	power = sp.power * 1000.0 * SPEED_K * (1.0 + 0.12 * up.get("engine", 0))
 	grip = sp.grip * (1.0 + 0.05 * up.get("tyres", 0))
 	brake_max = mass * G * 1.05 * (1.0 + 0.12 * up.get("brakes", 0))
 	dfF0 = sp.dfF * (1.0 + 0.3 * up.get("aero", 0)); dfR0 = sp.dfR * (1.0 + 0.3 * up.get("aero", 0))
@@ -77,7 +81,7 @@ func recompute() -> void:
 	var d := dmg; var p: Dictionary = d.parts; var s := summary(d)
 	power_mul = pow(clampf(d.engine, 0, 1), 0.7)
 	var bonnet_up: bool = p.bonnet > 0 and p.bonnet < 0.5
-	cdA = spec.cdA * (1.0 + 0.45 * s.body) + (0.2 if bonnet_up else 0.0) + (0.05 if p.bumperF <= 0 else 0.0) + (0.03 if p.bumperR <= 0 else 0.0) + (0.04 if p.glass < 0.3 else 0.0)
+	cdA = spec.cdA * DRAG_K * (1.0 + 0.45 * s.body) + (0.2 if bonnet_up else 0.0) + (0.05 if p.bumperF <= 0 else 0.0) + (0.03 if p.bumperR <= 0 else 0.0) + (0.04 if p.glass < 0.3 else 0.0)
 	dfF = dfF0 * ((0.6 if p.bumperF < 0.5 else 1.0) if p.bumperF > 0 else 0.3) * (0.5 if bonnet_up else 1.0) * (1.0 - 0.4 * d.zone.f)
 	dfR = dfR0 * ((0.5 if p.spoiler < 0.5 else 1.0) if p.spoiler > 0 else 0.2) * (1.0 - 0.4 * d.zone.r) if spec.spoiler else dfR0
 	steer_mul = 0.55 + 0.45 * clampf(d.steer, 0, 1)
@@ -100,7 +104,7 @@ func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
 	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
 	# rivals keep their old, looser limit (their pace tables were calibrated on it)
-	var over := 1.6 if is_player else 1.75
+	var over := 1.65 if is_player else 1.75
 	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
@@ -167,23 +171,26 @@ func step(dt: float, T: Track) -> void:
 	var drifting: bool
 	if is_player: drifting = absf(steer_in) > 0.96 and spd > 16 and thr > 0.5 and not reverse
 	else: drifting = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
-	if drifting: wT *= 1.08 if is_player else 1.3
+	if drifting: wT *= 1.03 if is_player else 1.3
+	# the player rotates the car with the pedals: braking into a corner tucks the nose in, a little
+	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
 	if locked: wT *= 0.35
 	spin_t -= dt
 	var spinning := spin_t > 0
 	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
 	# car is what makes steering feel heavy and laggy on a touch screen
 	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if is_player else 11.0)))
-	var grip_rate := 1.0 if spinning else ((3.5 if is_player else 1.7) if drifting else (2.2 if locked else (8.5 if is_player else 6.0)))
+	var grip_rate := 1.0 if spinning else ((6.5 if is_player else 1.7) if drifting else (2.2 if locked else (12.0 if is_player else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
-	var lim := mu * G * dt * (1.4 if is_player else 1.1)
+	var lim := mu * G * dt * (1.8 if is_player else 1.1)
 	dvy = clampf(dvy, -lim, lim)
 	lvy += dvy
 	var scr := 0.0
 	if offW > 0:
 		scr = spd; lvx *= 1.0 - 0.4 * dt * offW
-	if spd > 5: lvx *= 1.0 - 0.12 * minf(1.0, absf(lvy) / spd) * dt * 3.0
+	# a slide scrubs speed - much less for the player, so a twitch doesn't kill the run
+	if spd > 5: lvx *= 1.0 - (0.04 if is_player else 0.12) * minf(1.0, absf(lvy) / spd) * dt * 3.0
 	if punW > 0 and spd > 8: scr = maxf(scr, spd * 0.3)
 	vx = lvx * c - lvy * s; vy = lvx * s + lvy * c
 	x += vx * dt; y += vy * dt; hd += w * dt
