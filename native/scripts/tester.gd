@@ -645,11 +645,22 @@ func _boom() -> void:
 	P.hd = atan2(side.y, side.x); P.vx = side.x * 31.0; P.vy = side.y * 31.0
 	R.zoom = 0
 	var t1 := R.time + 0.62
-	while R.time < t1: await get_tree().process_frame
+	var worst := 0; var wt := 0.0; var lt := Time.get_ticks_usec(); var ex_at := -1.0
+	while R.time < t1:
+		await get_tree().process_frame
+		var nt := Time.get_ticks_usec(); if nt - lt > worst: worst = nt - lt; wt = R.time
+		if P.exploded and ex_at < 0: ex_at = R.time; print("BOOM explosion frame %.0f ms" % ((nt - lt) / 1000.0))
+		lt = nt
 	R.test_gas = false
 	await _snap("boom")
+	lt = Time.get_ticks_usec()
 	t1 = R.time + 2.2
-	while R.time < t1: await get_tree().process_frame
+	while R.time < t1:
+		await get_tree().process_frame
+		var nt := Time.get_ticks_usec(); if nt - lt > worst: worst = nt - lt; wt = R.time
+		if P.exploded and ex_at < 0: ex_at = R.time
+		lt = nt
+	print("BOOM worst frame %.0f ms at t=%.2f (exploded at %.2f)" % [worst / 1000.0, wt, ex_at])
 	print("BOOM exploded=%s wrecked=%s parts_left=%d" % [P.exploded, P.wrecked, P.dmg.parts.values().filter(func(v): return v > 0).size()])
 	await _snap("boom2")
 	get_tree().quit()

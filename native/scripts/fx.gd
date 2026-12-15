@@ -217,10 +217,10 @@ func explode(car: Car) -> void:
 	var sb := budget; budget = 999
 	spark(car.x, car.y, 0.7, 70, car.vx, car.vy); shards(car, 0.0, 0.0, 36)
 	budget = sb
-	# a flash that lights the surroundings for a moment
-	var L := OmniLight3D.new(); L.light_color = Color(1.0, 0.6, 0.25); L.light_energy = 9.0; L.omni_range = 16.0; L.position = p + Vector3(0, 1.2, 0)
-	add_child(L)
-	var tw := L.create_tween(); tw.tween_property(L, "light_energy", 0.0, 0.6); tw.tween_callback(L.queue_free)
+	# the flash: a burst of big, short-lived glows (not a real light: a new light makes the GPU recompile the
+	# shaders of everything it touches - in the browser that froze the game for seconds)
+	for k in 3:
+		flames.emit(p + Vector3(0, 0.6 + k * 0.3, 0), Vector3(car.vx * 0.2, 0.5, car.vy * 0.2), 0.22 + k * 0.08, Color(5, 3.2, 1.4), 16.0 - k * 4.0, now)
 	Sound.explosion(car)
 	burning.append([car, 0.0])
 	_scorch(p)
@@ -245,11 +245,17 @@ func _burn(dt: float) -> void:
 				2.2 + randf() * 1.5, Color(0.13, 0.12, 0.13).lerp(Color(0.42, 0.4, 0.4), 1.0 - heat), 1.8 + randf(), now)
 
 ## a burnt patch on the tarmac where a car blew up
+## made once with the race (and drawn invisibly on the grid, see Race._prewarm), so the blast compiles nothing
+var scorch_mat: StandardMaterial3D
+func get_scorch_mat() -> StandardMaterial3D:
+	if scorch_mat == null:
+		var m := StandardMaterial3D.new(); m.albedo_texture = load("res://tex/glow.png"); m.albedo_color = Color(0.03, 0.025, 0.03, 0.85)
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		scorch_mat = m
+	return scorch_mat
 func _scorch(p: Vector3) -> void:
 	var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(6.5, 6.5); q.mesh = qm
-	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://tex/glow.png"); m.albedo_color = Color(0.03, 0.025, 0.03, 0.85)
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	q.material_override = m; q.rotation = Vector3(-PI / 2, randf() * TAU, 0); q.position = Vector3(p.x, 0.035, p.z); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	q.material_override = get_scorch_mat(); q.rotation = Vector3(-PI / 2, randf() * TAU, 0); q.position = Vector3(p.x, 0.035, p.z); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(q)
 
 func rumble(k: float) -> void:

@@ -1871,6 +1871,7 @@ func _prewarm() -> void:
 		for m: MeshInstance3D in streaks: m.visible = on
 	if _warm_nodes.is_empty() and on:
 		var mats: Array = player.lamp_mats.values().slice(0, 1)
+		mats.append(fx.get_scorch_mat())   # the burnt patch a blown-up car leaves
 		for m in mats:
 			var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(0.001, 0.001); q.mesh = qm
 			q.material_override = m; q.position = Vector3(0, 0, -2); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
