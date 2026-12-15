@@ -277,5 +277,71 @@ func _runoff() -> void:
 	for i in N:
 		# smoothing must never push a barrier back out past a clamp
 		wp[i] = minf(wp[i], rawp[i] + 0.6); wn[i] = minf(wn[i], rawn[i] + 0.6)
+	if not Q.flag("nowallclean"): _clean_walls()
+	for i in N:
 		gp[i] = HW + 3.0 if (gvp[i] > 0.5 and wp[i] > HW + 7.0) else 0.0
 		gn[i] = HW + 3.0 if (gvn[i] > 0.5 and wn[i] > HW + 7.0) else 0.0
+
+## Barrier lines must be clean curves: no sudden spikes toward the track, no loops where a barrier on the
+## inside of a tight bend folds over itself, and no barrier crossing another barrier where two parts of the
+## circuit run close. Only ever pulls barriers in (toward the track), never out, so every clamp still holds.
+## (The cars' walls are these same offsets, so what you see is exactly what you hit.)
+const WALL_SLOPE := 0.3        # a barrier may move at most 0.3 m sideways per metre along the track
+func _slope_limit(w: PackedFloat32Array) -> PackedFloat32Array:
+	# first round every pinch: a barrier pulled in at one spot eases in along a parabola (no V-shaped points)
+	var src := w.duplicate(); var win := int(40.0 / ds); var a := 0.012
+	for i in N:
+		var m := src[i]
+		for d in range(-win, win + 1):
+			var dm := d * ds
+			m = minf(m, src[(i + d + N) % N] + a * dm * dm)
+		w[i] = m
+	var k := WALL_SLOPE * ds
+	for rep in 2:   # twice round, so the limit also carries across the start/finish wrap
+		for i in N: w[i] = minf(w[i], w[(i - 1 + N) % N] + k)
+		for ii in N:
+			var i := N - 1 - ii
+			w[i] = minf(w[i], w[(i + 1) % N] + k)
+	return w
+
+static func _seg_hit(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
+	var r := b - a; var s := d - c; var den := r.cross(s)
+	if absf(den) < 1e-9: return false
+	var t := (c - a).cross(s) / den; var u := (c - a).cross(r) / den
+	return t > 0.0 and t < 1.0 and u > 0.0 and u < 1.0
+
+func _clean_walls() -> void:
+	var HW := D.HW; var floor_w := HW + 2.5
+	for it in 60:
+		wp = _slope_limit(wp); wn = _slope_limit(wn)
+		# every barrier segment, both sides, in a coarse grid
+		var segs := []; var grid := {}
+		for sgi in 2:
+			var w: PackedFloat32Array = wp if sgi == 0 else wn; var sg := 1.0 if sgi == 0 else -1.0
+			for i in N:
+				var j := (i + 1) % N
+				var a := Vector2(x[i] + nx[i] * sg * w[i], y[i] + ny[i] * sg * w[i]); var b := Vector2(x[j] + nx[j] * sg * w[j], y[j] + ny[j] * sg * w[j])
+				var id := segs.size(); segs.append([a, b, sgi, i])
+				var c0 := Vector2i(floori(minf(a.x, b.x) / 8.0), floori(minf(a.y, b.y) / 8.0)); var c1 := Vector2i(floori(maxf(a.x, b.x) / 8.0), floori(maxf(a.y, b.y) / 8.0))
+				for gx in range(c0.x, c1.x + 1):
+					for gy in range(c0.y, c1.y + 1):
+						var key := Vector2i(gx, gy)
+						if not grid.has(key): grid[key] = []
+						grid[key].append(id)
+		var pull := {}   # Vector2i(side, sample) -> true
+		for key in grid:
+			var ids: Array = grid[key]
+			for p in ids.size():
+				for q in range(p + 1, ids.size()):
+					var A: Array = segs[ids[p]]; var B: Array = segs[ids[q]]
+					if A[2] == B[2]:
+						var di: int = absi(int(A[3]) - int(B[3])); di = mini(di, N - di)
+						if di <= 1: continue
+					if _seg_hit(A[0], A[1], B[0], B[1]):
+						for S in [A, B]:
+							for o in range(-2, 4): pull[Vector2i(S[2], (int(S[3]) + o + N) % N)] = true
+		if pull.is_empty(): break
+		for key: Vector2i in pull:
+			if key.x == 0: wp[key.y] = maxf(floor_w, wp[key.y] - 0.75)
+			else: wn[key.y] = maxf(floor_w, wn[key.y] - 0.75)
+	wp = _slope_limit(wp); wn = _slope_limit(wn)

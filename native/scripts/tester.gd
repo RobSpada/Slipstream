@@ -11,7 +11,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	await get_tree().create_timer(0.5).timeout
-	if args.has("styleframe"): await _styleframe(args.styleframe)
+	if args.has("wallcheck"): await _wallcheck()
+	elif args.has("styleframe"): await _styleframe(args.styleframe)
 	elif args.has("startseq"): await _startseq(args.startseq)
 	elif args.has("genlods"): await _genlods()
 	elif args.has("iconcar"): await _iconcar(args.iconcar)
@@ -1193,4 +1194,27 @@ func _styleframe(spec: String) -> void:
 	R.paused = true
 	for i in 3: await get_tree().process_frame
 	await _snap("sf_%s_%s_%s" % [p[0], p[1], p[2]])
+	get_tree().quit()
+
+## every circuit: count barrier self-crossings / crossings between barriers (should be 0)
+func _wallcheck() -> void:
+	for td in D.TRACKS:
+		var T := Track.new(td)
+		var segs := []
+		for sgi in 2:
+			var sg := 1.0 if sgi == 0 else -1.0
+			for i in T.N:
+				segs.append([T.P(i, sg * T.wall(i, sg)), T.P(i + 1, sg * T.wall((i + 1) % T.N, sg)), sgi, i])
+		var hits := 0
+		for p in segs.size():
+			for q in range(p + 1, segs.size()):
+				var A: Array = segs[p]; var B: Array = segs[q]
+				if A[2] == B[2]:
+					var di: int = absi(int(A[3]) - int(B[3])); di = mini(di, T.N - di)
+					if di <= 1: continue
+				if ((A[0] as Vector2) - B[0]).length() > 20.0: continue
+				if Track._seg_hit(A[0], A[1], B[0], B[1]): hits += 1
+		var mn := 99.0
+		for i in T.N: mn = minf(mn, minf(T.wp[i], T.wn[i]))
+		print("WALLS %s crossings=%d min_off=%.1f" % [td.id, hits, mn])
 	get_tree().quit()
