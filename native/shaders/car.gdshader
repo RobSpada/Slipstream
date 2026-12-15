@@ -118,7 +118,7 @@ void fragment() {
 		// real reflected view ray, so it slides across the screen as the car turns, brighter at grazing angles.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-		float fres = mix(0.22, 0.8, pow(1.0 - ndv, 2.5));
+		float fres = mix(0.16, 0.5, pow(1.0 - ndv, 2.5));
 		vec3 sky = mix(glass_hor, glass_top, smoothstep(0.0, 0.75, rw.y));
 		sky = mix(glass_gnd, sky * vec3(0.85, 0.92, 1.05), smoothstep(-0.7, 0.05, rw.y));
 		// two soft bands, like a cloud bank / building edge passing over the glass
@@ -189,7 +189,9 @@ void light() {
 	// crisp cartoon highlight
 	vec3 H = normalize(VIEW + LIGHT);
 	// highlight only on glass and chrome (paint and tyres are matte)
-	float sp = smoothstep(0.88, 0.99, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * smoothstep(0.0, 0.2, ndl);
+	// windows (roughness 0.15) get a small, tight glint: a flat screen catching the sun must not turn white all over
+	bool win = ROUGHNESS < 0.2;
+	float sp = smoothstep(win ? 0.985 : 0.88, win ? 0.998 : 0.99, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * (win ? 0.6 : 1.0) * smoothstep(0.0, 0.2, ndl);
 	SPECULAR_LIGHT += lc * sp * 1.1;
 	// rim light on the lit side of the silhouette
 	float rim = smoothstep(0.45, 0.85, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(-0.1, 0.4, ndl);

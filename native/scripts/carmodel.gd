@@ -54,13 +54,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var flare := func(x: float) -> float:
 		var f := 0.0
 		for ac: float in axles:
-			var d: float = absf(x - ac); var z := rA + 0.14
-			f = maxf(f, 1.0 if d < z - 0.07 else ((z - d) / 0.07 if d < z else 0.0))
+			var d: float = absf(x - ac); var z := rA + 0.2
+			var tf := clampf((z - d) / 0.18, 0.0, 1.0)
+			f = maxf(f, tf * tf * (3.0 - 2.0 * tf))
 		return f * FL
 	var wOf := func(x: float) -> float:
-		var e := 0.0; var k := 0.075
-		if x > L2 - 0.28: e = (x - (L2 - 0.28)) / 0.28
-		elif x < -L2 + 0.4: e = (-L2 + 0.4 - x) / 0.4; k = 0.11   # the tail tucks in a little more than the nose
+		var e := 0.0; var k := 0.16
+		if x > L2 - 0.5: e = (x - (L2 - 0.5)) / 0.5
+		elif x < -L2 + 0.6: e = (-L2 + 0.6 - x) / 0.6; k = 0.19   # the tail tucks in a little more than the nose
 		return W2 - k * e * e
 	var yb := func(x: float) -> float: return maxf(0.3 if absf(x) > L2 - 0.22 else 0.27, archY.call(x))
 	var lean := func(x: float, y: float) -> float:
@@ -80,7 +81,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var yIn: float = yB if arch else 0.24; var lo := yB + 0.02; var hi := yS - 0.012
 		var ind := 0.006 if lo < 0.46 else 0.0
 		var half := [[w - 0.26, 0.24], [w - 0.25, yIn], [wL - 0.012, yB], [wL, lo], [wL, clampf(0.47, lo, hi)], [wL - ind, clampf(0.5, lo, hi)], [wL, clampf(0.53, lo, hi)], [wL, hi],
-			[w + 0.003, yS], [w - 0.006, yS + 0.006], [w - 0.022, yT - 0.04], [w - 0.06, yT - 0.006], [w - 0.1, yBay + 0.03] if bay else [w * 0.55, yT + cr * 0.8]]
+			[w - 0.006, yS], [w - 0.03, yS + 0.045], [w - 0.07, yT - 0.03], [w - 0.11, yT - 0.004], [w - 0.1, yBay + 0.03] if bay else [w * 0.55, yT + cr * 0.8]]
 		var ring := [Vector3(x, 0.24, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, yBay if bay else yT + cr, 0))
@@ -100,7 +101,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	x = xrw - 0.02
 	while x <= xws + 0.03:
 		var w: float = wOf.call(x); var g0: float = yt.call(x) - 0.02; var gT: float = maxf(yTopG.call(x), g0 + 0.01); var w0 := w - 0.07; var wT := w - 0.16
-		var half := [[w0, g0], [wT, gT - 0.04], [wT - 0.05, gT - 0.005], [wT * 0.62, gT + 0.022], [wT * 0.3, gT + 0.032]]
+		var half := [[w0, g0], [wT + 0.005, gT - 0.06], [wT - 0.02, gT - 0.022], [wT - 0.07, gT + 0.002], [wT * 0.62, gT + 0.024], [wT * 0.3, gT + 0.033]]
 		var ring := [Vector3(x, g0, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, gT + 0.036, 0))
@@ -198,8 +199,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var sideZ := func(px: float, py: float) -> float:
 		var w: float = wOf.call(px); var wL: float = w + flare.call(px); var yS: float = ys.call(px); var yT: float = yt.call(px)
 		if py <= yS - 0.012: return wL
-		if py <= yS: return lerpf(wL, w + 0.003, (py - (yS - 0.012)) / 0.012)
-		return lerpf(w - 0.006, w - 0.022, clampf((py - yS - 0.006) / maxf(yT - 0.04 - yS - 0.006, 0.01), 0, 1))
+		if py <= yS: return lerpf(wL, w - 0.006, (py - (yS - 0.012)) / 0.012)
+		if py <= yS + 0.045: return lerpf(w - 0.006, w - 0.03, (py - yS) / 0.045)
+		if py <= yT - 0.03: return lerpf(w - 0.03, w - 0.07, (py - yS - 0.045) / maxf(yT - 0.075 - yS, 0.01))
+		return lerpf(w - 0.07, w - 0.11, clampf((py - (yT - 0.03)) / 0.026, 0, 1))
 	var gap := func(pts: Array, sd: float, col: Color, wd := 0.011) -> void:
 		for i in pts.size() - 1:
 			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]; var m := (p0 + p1) / 2.0; var d := p1 - p0
@@ -255,7 +258,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 				if sd < 0: q = [A[jj], Bq[jj], Bq[jj + 1], A[jj], Bq[jj + 1], A[jj + 1]]
 				for v in q: o.append(v)
 		B.add(o, paint, "p")
-	out.body = B.build()
+	out.body = B.build(Vector3.ZERO, 62.0)   # soft: shading flows round the panels instead of breaking at every facet
 	out["lines"] = { "doors": [xFd, xBd, xR, 1.2], "bonnet": [99.0, 99.0, 0.0], "boot": [xrw - 0.06, -L2 + 0.025, wOf.call(-L2 + 0.4) - 0.085],
 		"bumpers": [99.0, -99.0, -1.0], "sill": ySk }
 	out.outline = Geo.outline_mesh(out.body, true)
@@ -293,7 +296,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var part := func(key: String, pivot: Vector3, fill: Callable) -> void:
 		var gb := Geo.Builder.new(); fill.call(gb)
 		out.parts[key] = gb.build(pivot); out.home[key] = pivot
-	var Wc := W2 + 0.004; var Rc := 0.26; var zc := Wc - Rc; var xF := L2 - 0.006
+	var Wc := W2 + 0.004; var Rc := 0.36; var zc := Wc - Rc; var xF := L2 - 0.006
 	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
 		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
@@ -344,9 +347,9 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var bx0 := xws + 0.03; var bon := []
 	x = bx0
 	while x <= L2 - 0.07:
-		var w: float = wOf.call(x) - 0.075; var y: float = yt.call(x); var cr: float = crown.call(x)
+		var w: float = wOf.call(x) - 0.112; var y: float = yt.call(x); var cr: float = crown.call(x)
 		if cr == 0: cr = 0.022
-		var half := [[w, y - 0.004], [w + 0.004, y + 0.012], [w * 0.55, y + cr * 0.8 + 0.014]]
+		var half := [[w, y - 0.014], [w + 0.004, y + 0.006], [w - 0.03, y + 0.012], [w * 0.55, y + cr * 0.8 + 0.014]]
 		var ring := [Vector3(x, y + 0.006, 0)]
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, y + cr + 0.016, 0))
@@ -562,8 +565,25 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# low-poly shadow proxy
 	var px := Geo.Builder.new()
 	# kept just inside the bodywork so it never shadows the car's own panels
-	px.add(Geo.box(L2 * 2.0 - 0.45, 0.4, W2 * 2.0 - 0.22), WHITE, "t", Geo.M(0, 0.48, 0))
-	px.add(Geo.box(L2 * 2.0 * 0.36, 0.42, W2 * 1.36), WHITE, "t", Geo.M(-0.15, 0.98, 0))
+	# rounded, like the car: a soft pebble for the body and a smaller one for the cabin (no box corners in the shadow)
+	var pebble := func(cx: float, hl: float, hw: float, y0: float, y1: float, rc: float) -> PackedVector3Array:
+		var prs := []; var pb_NY := 6; var pb_NA := 28
+		for pb_j in pb_NY + 1:
+			var tj := float(pb_j) / pb_NY
+			var pb_sh := sqrt(maxf(0.0, 1.0 - pow(maxf(0.0, tj - 0.45) / 0.55, 2.0)))   # the top rounds over
+			var pb_yy := lerpf(y0, y1, tj); var prg := []
+			var pb_ex := maxf(0.02, hl * (0.7 + 0.3 * pb_sh)); var pb_ez := maxf(0.02, hw * (0.7 + 0.3 * pb_sh)); var rq := minf(rc, minf(pb_ex, pb_ez))
+			if pb_j == pb_NY: pb_ex = 0.02; pb_ez = 0.02; rq = 0.01
+			for pb_k in pb_NA:
+				var pb_ang := TAU * float(pb_k) / pb_NA
+				var pb_dx := cos(pb_ang); var pb_dz := sin(pb_ang)
+				# rounded rectangle: corner circles of radius rq inside the box
+				var pb_qx := clampf(pb_dx * 10.0, -1.0, 1.0) * (pb_ex - rq) + pb_dx * rq; var pb_qz := clampf(pb_dz * 10.0, -1.0, 1.0) * (pb_ez - rq) + pb_dz * rq
+				prg.append(Vector3(cx + pb_qx, pb_yy, -pb_qz))
+			prs.append(prg)
+		return Geo.loft(prs)
+	px.add(pebble.call(0.0, L2 - 0.12, W2 - 0.06, 0.26, 0.8, 0.6), WHITE, "t")
+	px.add(pebble.call(-0.15, L2 * 0.4, W2 * 0.74, 0.74, 1.3, 0.45), WHITE, "t")
 	out.proxy = px.build()
 	return out
 

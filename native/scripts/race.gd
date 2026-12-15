@@ -159,10 +159,12 @@ func _build_environment() -> void:
 	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not Q.perf
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not W.night   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
-	sun.shadow_opacity = 0.92; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2; sun.shadow_blur = 1.4
+	sun.shadow_opacity = 0.92 if W.wx == "clear" else 0.85; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
+	# soft, rounded edges (softer still under cloud), never a hard jagged outline
+	sun.shadow_blur = 2.6 if W.wx == "clear" else 3.6
 	var dir: Vector3 = W.dir
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
@@ -1435,7 +1437,8 @@ func _set_quality(l: int) -> void:
 		if l >= 1: m.set_shader_parameter("cloud_k", 0.0); m.set_shader_parameter("creases", false)
 		ink.visible = l < 3
 	fx.thin = 0.5 if l >= 2 else 1.0
-	sun.shadow_enabled = l < 2 and not Q.perf
+	# shadows stay on at every quality level: they are what sits the world on the ground
+	sun.shadow_enabled = not W.night
 	if blobs: (blobs.material_override as StandardMaterial3D).albedo_color.a = 0.55 if sun.shadow_enabled else 1.0
 	# a phone that's still struggling at level 3 loses the trackside props (a draw or two and their vertices)
 	for n in prop_nodes: n.visible = l < 3
