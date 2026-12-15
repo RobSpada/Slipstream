@@ -26,6 +26,7 @@ var kerb_on := 0   # player wheels on a kerb this frame (sound)
 var zoom_k := 1.0; var roll := 0.0; var kerb_t := 0.0   # camera: speed pull-back, corner lean
 var cx := 0.0; var cy := 0.0; var cvx := 0.0; var cvy := 0.0; var svx := 0.0; var svy := 0.0
 var zoom := 1
+var cam_mul := 1.0   # tester close-ups only
 var camera: Camera3D; var env: Environment; var sun: DirectionalLight3D; var sky_mat: ShaderMaterial
 var fx: Fx; var hud
 var flood_lights: Array = []; var towers: Array = []; var flood_refl: Array = []; var mist: Array = []
@@ -126,6 +127,13 @@ func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
 	var sky := Sky.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = preload("res://shaders/sky.gdshader")
 	sky_mat.set_shader_parameter("top", W.sky_top); sky_mat.set_shader_parameter("hor", W.sky_hor)
+	# what the car windows reflect: this sky, dimmer at night and under cloud
+	var gk := 0.3 if W.night else (0.75 if W.wx != "clear" else 1.0)
+	var gc := Color.html(TH.get("ground", T.def.ground))
+	RenderingServer.global_shader_parameter_set("glass_top", Vector3(W.sky_top.r, W.sky_top.g, W.sky_top.b))
+	RenderingServer.global_shader_parameter_set("glass_hor", Vector3(W.sky_hor.r, W.sky_hor.g, W.sky_hor.b))
+	RenderingServer.global_shader_parameter_set("glass_gnd", Vector3(gc.r, gc.g, gc.b) * 0.3)
+	RenderingServer.global_shader_parameter_set("glass_k", gk)
 	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if W.night else 0.75)))
 	sky_mat.set_shader_parameter("sun_col", W.sun_col); sky_mat.set_shader_parameter("sun_e", 0.0 if W.night else (0.4 if W.wx != "clear" else 1.0))
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
@@ -1886,7 +1894,7 @@ func _draw(dt: float) -> void:
 	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)
 	var spd_k := smoothstep(8.0, 62.0, maxf(0.0, P.fwd_speed))
 	zoom_k += (1.0 + 0.12 * spd_k - zoom_k) * minf(1.0, dt * 0.6)   # slow and gentle, so it never 'breathes'
-	var Z: float = [40.0, 50.0, 64.0][zoom] * zoom_k
+	var Z: float = [40.0, 50.0, 64.0][zoom] * zoom_k * cam_mul
 	# Steady camera: locked to the car, never rotating. No look-ahead swing into corners, no velocity lead, no
 	# corner lean - turning the wheel moves only the world under the car, not the view (it made people dizzy).
 	cx = P.ix; cy = P.iy; look_x = 0.0; look_y = 0.0; cvx = 0.0; cvy = 0.0

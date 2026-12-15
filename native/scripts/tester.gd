@@ -1177,6 +1177,7 @@ func _styleframe(spec: String) -> void:
 	grid.insert(5, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": p[2], "time": p[1] })
 	var R: Race = main.race; R.zoom = int(p[4])
+	if p.size() > 6: R.cam_mul = float(p[6])
 	R.ais.append(AIDriver.new(R.player, R.T, 0.95))
 	while R.time < float(p[3]): R._update(1.0 / 60.0)
 	if p.size() > 5 and p[5] == "kerb":   # park the player on the tightest corner's apex, to look at the kerbs

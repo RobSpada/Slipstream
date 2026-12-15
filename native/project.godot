@@ -48,6 +48,25 @@ pointing/emulate_mouse_from_touch=false
 3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=60
 
+[shader_globals]
+
+glass_top={
+"type": "vec3",
+"value": Vector3(0.55, 0.7, 0.9)
+}
+glass_hor={
+"type": "vec3",
+"value": Vector3(0.9, 0.88, 0.92)
+}
+glass_gnd={
+"type": "vec3",
+"value": Vector3(0.12, 0.13, 0.12)
+}
+glass_k={
+"type": "float",
+"value": 1.0
+}
+
 [rendering]
 
 driver/depth_prepass/enable=false
