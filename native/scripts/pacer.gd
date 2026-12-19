@@ -47,7 +47,7 @@ func _build_ref() -> void:
 	var N := T.N; ref.resize(N)
 	for i in N:
 		var R := T.lineR[i]; var s := 30.0
-		for it in 5: s = minf(95.0, sqrt(player.lat_mu(s) * D.G * R))
+		for it in 5: s = minf(95.0, sqrt(player.lat_mu(s) * T.gk(i) * D.G * R))
 		ref[i] = s
 	var dec := player.lat_mu(15) * D.G * 0.85
 	for p in 2:

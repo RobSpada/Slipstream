@@ -20,7 +20,7 @@ const BG := Color(0.105, 0.12, 0.2, 0.93)   # deep dusk navy
 const SK := 0.0   # slant of buttons and plates (none: the calm look is upright and rounded)
 var theme_: Theme
 var fb: FontVariation; var fi: FontVariation; var fr: FontVariation; var fcap: FontVariation
-var q := { "track": "harbour", "laps": 3, "lvl": 0, "wx": "clear", "tm": "day" }
+var q := { "track": "harbour", "laps": 3, "lvl": 0, "wx": "clear", "tm": "day", "kind": "road" }
 var screen := ""
 var panel: PanelContainer; var body: VBoxContainer
 var main_ref
@@ -324,7 +324,7 @@ func go(where: String) -> void:
 
 # ---------------- screens ----------------
 func title() -> void:
-	screen = "title"; clear_screen()
+	screen = "title"; clear_screen(); screen_kind_fresh = true
 	if main_ref: main_ref.showroom.menu_side = false; main_ref.showroom.podium(0)
 	_veil(0.36)
 	var root := MarginContainer.new(); _fill_parent(root)
@@ -356,7 +356,7 @@ func title() -> void:
 		var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]
 		sub = "%s · round %d of %d · %s" % [t.name, ch.round + 1, t.rounds.size(), D.track_by_id(t.rounds[ch.round].track).name]
 	elif Save.S.unlocked > 0: sub = "Next up: " + D.TIERS[Save.S.unlocked].name
-	var cb0 := tile("trophy", "Career", sub, career, "primary", 92, 30)
+	var cb0 := tile("trophy", "Career", sub + "  ·  Road · Rally · Oval", career, "primary", 92, 30)
 	var chev := Icon.make("next", Color.WHITE, 28); (cb0.get_meta("row") as HBoxContainer).add_child(chev)
 	col.add_child(cb0)
 	var qr := hbox(10); col.add_child(qr)
@@ -638,10 +638,32 @@ func garage() -> void:
 			if Save.S.money >= cs.price:
 				Save.S.money -= cs.price; Sound.buy(); Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": c.paint }; Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "primary", Save.S.money < cs.price, 15))
 
+## each game type has its own ladder of series: how far up it the player is (0 = only the first series open)
+func _unl(kind: String) -> int:
+	if kind == "road": return int(Save.S.unlocked)
+	return int(Save.S.get("unl", {}).get(kind, 0))
+func _set_unl(kind: String, v: int) -> void:
+	if kind == "road": Save.S.unlocked = v; return
+	var u: Dictionary = Save.S.get("unl", {}); u[kind] = v; Save.S.unl = u
+func _tier_kind(ti: int) -> String: return D.TIERS[ti].get("kind", "road")
+func _tier_rank(ti: int) -> int: return D.tiers_of(_tier_kind(ti)).find(ti)
+
+## Road · Rally · Oval
+func kind_chips(cur: String, cb: Callable) -> void:
+	var opts := []
+	for k in D.KINDS: opts.append([k.id, k.name, k.icon])
+	chips(opts, cur, cb)
+
+var ckind := "road"
 func career() -> void:
 	screen = "career"; layout("Career", "title")
-	for i in D.TIERS.size():
-		var t: Dictionary = D.TIERS[i]; var locked: bool = i > Save.S.unlocked
+	if Save.S.champ != null and screen_kind_fresh: ckind = _tier_kind(Save.S.champ.tier)
+	screen_kind_fresh = false
+	kind_chips(ckind, func(v): ckind = v; career())
+	var lst: Array = D.tiers_of(ckind)
+	for rank in lst.size():
+		var i: int = lst[rank]
+		var t: Dictionary = D.TIERS[i]; var locked: bool = rank > _unl(ckind)
 		var in_prog: bool = Save.S.champ != null and Save.S.champ.tier == i; var won = Save.S.won.get(str(i))
 		var status := "Locked · finish top 3 in the series before" if locked else ("Round %d of %d" % [Save.S.champ.round + 1, t.rounds.size()] if in_prog else ("Best finish P%d" % won if won else "Open"))
 		var names := []
@@ -655,7 +677,7 @@ func career() -> void:
 		for k in ["left", "right"]: m.add_theme_constant_override("margin_" + k, 24)
 		b.add_child(m)
 		var row := hbox(16); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(row)
-		var num := lbl(str(i + 1), 46, (MAG if not locked else Color("4a4658")), fi); num.custom_minimum_size = Vector2(40, 0); num.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(num)
+		var num := lbl(str(rank + 1), 46, (MAG if not locked else Color("4a4658")), fi); num.custom_minimum_size = Vector2(40, 0); num.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(num)
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_theme_constant_override("separation", 0); row.add_child(v)
 		v.add_child(lbl(t.name.to_upper(), 22, Color.WHITE if not locked else MUTED, fi))
@@ -668,6 +690,8 @@ func career() -> void:
 		if locked: row.add_child(Icon.make("lock", MUTED, 26))
 		else: row.add_child(Icon.make("next", Color.WHITE, 24))
 		body.add_child(b)
+
+var screen_kind_fresh := true
 
 func new_champ(ti: int) -> void:
 	var t: Dictionary = D.TIERS[ti]; var names := D.DRIVERS.duplicate(); names.shuffle(); names = names.slice(0, 8)
@@ -700,13 +724,15 @@ func champ(ti: int) -> void:
 	var ch = Save.S.champ; var in_this: bool = ch != null and ch.tier == ti; var other: bool = ch != null and ch.tier != ti
 	var id: String = Save.S.current
 	body.add_child(lbl("Points: %s. Top 3 overall unlocks the next series. Damage carries between races." % " · ".join(D.POINTS.map(func(p): return str(p))), 14, MUTED, null, true))
+	if t.get("kind", "road") != "road": body.add_child(lbl(D.kind_info(t.kind).blurb, 14, MUTED, null, true))
 	var ai_names := []
 	for a in t.ai: ai_names.append(D.car_by_id(a).name)
 	body.add_child(lbl("Rivals drive the %s. You're in the %s." % [" and ".join(ai_names), D.car_by_id(id).name], 14, MUTED, null, true))
 	for k in t.rounds.size():
 		var r: Dictionary = t.rounds[k]
 		var done: bool = in_this and k < ch.round; var nxt: bool = in_this and k == ch.round
-		body.add_child(lbl(("Done · " if done else ("Next › " if nxt else "")) + "%s · %d laps" % [D.track_by_id(r.track).name, r.laps], 17, MAG if nxt else (MUTED if done else INK), fb))
+		var unit: String = D.kind_info(t.get("kind", "road")).unit
+		body.add_child(lbl(("Done · " if done else ("Next › " if nxt else "")) + "%s · %d %s" % [D.track_by_id(r.track).name, r.laps, unit if r.laps != 1 else unit.trim_suffix("s")], 17, MAG if nxt else (MUTED if done else INK), fb))
 	if in_this:
 		h4("Standings"); standings(ch)
 	h4("Your car"); condition_block(id)
@@ -751,9 +777,10 @@ func after_champ(out: Dictionary) -> void:
 		var bonus: int = t.bonus[place - 1] if place <= 3 else 0; Save.S.money += bonus
 		var key := str(ch.tier)
 		if not Save.S.won.has(key) or place < Save.S.won[key]: Save.S.won[key] = place
-		var unlock: bool = place <= 3 and ch.tier == Save.S.unlocked and Save.S.unlocked < D.TIERS.size() - 1
-		if unlock: Save.S.unlocked += 1
-		finale = { "place": place, "bonus": bonus, "unlock": unlock, "ch": ch.duplicate(true) }
+		var kd := _tier_kind(ch.tier); var rk := _tier_rank(ch.tier); var ladder: Array = D.tiers_of(kd)
+		var unlock: bool = place <= 3 and rk == _unl(kd) and rk < ladder.size() - 1
+		if unlock: _set_unl(kd, rk + 1)
+		finale = { "place": place, "bonus": bonus, "unlock": unlock, "next": D.TIERS[ladder[mini(rk + 1, ladder.size() - 1)]].name, "ch": ch.duplicate(true) }
 		Save.S.champ = null
 	Save.save()
 	results(out, { "earned": earned, "mode": "career", "finale": finale, "tier": t })
@@ -792,7 +819,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		var f: Dictionary = info.finale
 		h4("%s · final standings: P%d" % [info.tier.name, f.place])
 		if f.bonus: body.add_child(lbl("Championship bonus +" + D.money(f.bonus), 17, YEL, fi))
-		if f.unlock: body.add_child(lbl("New series unlocked: " + D.TIERS[Save.S.unlocked].name, 17, GOOD, fi))
+		if f.unlock: body.add_child(lbl("New series unlocked: " + str(f.get("next", "")), 17, GOOD, fi))
 		elif f.place > 3: body.add_child(lbl("Finish top 3 to unlock the next series.", 15, MUTED))
 		standings(f.ch)
 	var act := hbox(10); body.add_child(pin(act))
@@ -816,15 +843,20 @@ func _you() -> Dictionary:
 func _medal_lbl(m: int, sz := 15) -> Label:
 	return lbl(Trial.MEDALS[m] if m > 0 else "No medal", sz, Color.html(Trial.MEDAL_COL[m]) if m > 0 else MUTED, fb)
 
+var tkind := "road"
 func trials() -> void:
 	screen = "trials"; layout("Time trial", "title")
 	body.add_child(lbl("Three laps alone, timed from the line. Race the ghost of your best lap for bronze, silver and gold.", 15, MUTED, null, true))
+	kind_chips(tkind, func(v):
+		if v != tkind: tkind = v; tsel = D.tracks_of(v)[0].id
+		trials())
+	if D.track_by_id(tsel).get("kind", "road") != tkind: tsel = D.tracks_of(tkind)[0].id
 	h4("Track")
 	var badges := {}
 	for t in D.TRACKS:
 		var mm := Trial.medal(t.id)
 		if mm > 0: badges[t.id] = [["", "●", "●●", "●●●"][mm], Color.html(Trial.MEDAL_COL[mm])]
-	track_grid(tsel, func(v): tsel = v; trials(), badges)
+	track_grid(tsel, func(v): tsel = v; trials(), badges, tkind)
 	var tg := Trial.targets(tsel, Save.S.current)
 	var pb := Trial.best(tsel); var m := Trial.medal(tsel)
 	h4("%s · your %s" % [D.track_by_id(tsel).name, D.car_by_id(Save.S.current).name])
@@ -916,22 +948,33 @@ func track_card(t: Dictionary, sel: bool, cb: Callable, badge := "", badge_col :
 		var bl := lbl(badge, 11, badge_col, fb); bl.position = Vector2(8, 4); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(bl)
 	return b
 
-func track_grid(cur: String, cb: Callable, badges := {}) -> void:
+func track_grid(cur: String, cb: Callable, badges := {}, kind := "road") -> void:
 	var g := GridContainer.new(); g.columns = 5; g.add_theme_constant_override("h_separation", 8); g.add_theme_constant_override("v_separation", 8); body.add_child(g)
-	for t in D.TRACKS:
+	for t in D.tracks_of(kind):
 		var bd: Array = badges.get(t.id, ["", YEL])
 		g.add_child(track_card(t, t.id == cur, func(): cb.call(t.id), bd[0], bd[1]))
 
 func quick() -> void:
 	screen = "quick"; layout("Quick race", "title")
+	if not q.has("kind"): q.kind = D.track_by_id(q.track).get("kind", "road")
+	kind_chips(q.kind, func(v):
+		if v != q.kind:
+			q.kind = v; q.track = D.tracks_of(v)[0].id; q.laps = D.kind_info(v).def
+		quick())
+	var KI: Dictionary = D.kind_info(q.kind)
+	body.add_child(lbl(KI.blurb, 14, MUTED, null, true))
+	if D.track_by_id(q.track).get("kind", "road") != q.kind: q.track = D.tracks_of(q.kind)[0].id
+	if not (KI.laps as Array).has(q.laps): q.laps = KI.def
 	h4("Track")
-	track_grid(q.track, func(v): q.track = v; quick())
+	track_grid(q.track, func(v): q.track = v; quick(), {}, q.kind)
 	var hl := hbox(10); body.add_child(hl)
 	hl.add_child(lbl(D.track_by_id(q.track).name.to_upper(), 24, Color.WHITE, fi))
-	h4("Length"); chips([[2, "2 laps"], [3, "3 laps"], [5, "5 laps"]], q.laps, func(v):
+	var lopts := []
+	for n in KI.laps: lopts.append([n, "%d %s" % [n, KI.unit if n != 1 else str(KI.unit).trim_suffix("s")]])
+	h4("Length"); chips(lopts, q.laps, func(v):
 		q.laps = v; quick())
 	var tiers := []
-	for i in D.TIERS.size(): tiers.append([i, D.TIERS[i].name])
+	for i in D.tiers_of("road"): tiers.append([i, D.TIERS[i].name])
 	h4("Rivals"); chips(tiers, q.lvl, func(v):
 		q.lvl = v; quick())
 	var ticon := { "day": "sun", "dusk": "dusk", "night": "moon" }
@@ -946,7 +989,7 @@ func quick() -> void:
 	wxs.append(["random", "Random", "dice"])
 	h4("Weather"); chips(wxs, q.wx, func(v):
 		q.wx = v; quick())
-	body.add_child(lbl("Your %s, fresh. Eight rivals. Damage doesn't carry over." % D.car_by_id(Save.S.current).name, 14, MUTED, null, true))
+	body.add_child(lbl("Your %s, fresh. Eight rivals%s. Damage doesn't carry over." % [D.car_by_id(Save.S.current).name, " (as ghosts)" if q.kind == "rally" else ""], 14, MUTED, null, true))
 	body.add_child(pin(big("Start race", func():
 		main_ref.again = _quick_go; _quick_go(), true)))
 

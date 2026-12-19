@@ -4,6 +4,8 @@ extends RefCounted
 ## racing line (K1999 curvature relaxation across the usable width).
 
 var def: Dictionary
+var kind := "road"      # road circuit, rally stage or oval (D.TRACKS "kind")
+var hw := 7.5           # half the road's width here (m): narrow rally lanes, wide ovals
 var N: int
 var ds: float
 var length: float
@@ -18,12 +20,15 @@ var bounds := Rect2()
 # run-off: per sample, distance from the centre line to the barrier on the + side (wp) and - side (wn), and where a
 # gravel trap starts on that side (0 = grass only)
 var wp := PackedFloat32Array(); var wn := PackedFloat32Array()
+var bank := PackedFloat32Array()   # oval banking angle (radians) per sample, 0 elsewhere
+var turn_sg := 1.0                 # which way the circuit turns overall (+1: left-handers, k > 0)
 var gp := PackedFloat32Array(); var gn := PackedFloat32Array()
 var _hash := {}
 const CELL := 24.0
 
 func _init(d: Dictionary) -> void:
 	def = d
+	kind = d.get("kind", "road"); hw = float(d.get("hw", hw))
 	var P: Array = d.pts
 	var n := P.size()
 	var raw: Array[Vector2] = []
@@ -121,7 +126,7 @@ func _step_interp(i0: int, i1: int, step: int) -> void:
 		k -= 1
 
 func _racing_line() -> void:
-	_lim = D.HW - 1.15
+	_lim = hw - 1.15
 	_X.resize(N); _Y.resize(N); _lane.resize(N)
 	for i in N: _X[i] = x[i]; _Y[i] = y[i]; _lane[i] = 0.5
 	var step := 128
@@ -178,6 +183,63 @@ func subdiv(i: int) -> int:
 	var a := absf(wrapf(atan2(ty[j], tx[j]) - atan2(ty[i], tx[i]), -PI, PI))
 	return clampi(int(ceil(a / 0.045)), 1, 8)
 
+## Rally pace notes, the co-driver's calls: one per corner, in order round the stage.
+## [entry index, dir (+1 right on screen, -1 left), grade (6 fast .. 1 slow, 0 hairpin), "long"/"tightens"/"opens"/""]
+var notes: Array = []
+func pace_notes() -> Array:
+	if not notes.is_empty(): return notes
+	var K := curvature_of(x, y, 6)
+	var on := PackedByteArray(); on.resize(N)
+	for i in N: on[i] = 1 if absf(K[i]) > 1.0 / 170.0 else 0
+	# start the scan on a straight so no corner is split across the start/finish
+	var s0 := 0
+	for i in N:
+		if on[i] == 0: s0 = i; break
+	var i := 0
+	var segs := []
+	while i < N:
+		var j := (s0 + i) % N
+		if on[j] == 1:
+			var a := i; var sg := signf(K[j])
+			while i < N and on[(s0 + i) % N] == 1 and signf(K[(s0 + i) % N]) == sg: i += 1
+			segs.append([a, i, sg])
+		else: i += 1
+	# merge a corner that eases for a moment and carries on the same way
+	var merged := []
+	for sgm in segs:
+		if merged.size() and merged[-1][2] == sgm[2] and (sgm[0] - merged[-1][1]) * ds < 14.0: merged[-1][1] = sgm[1]
+		else: merged.append(sgm)
+	for m in merged:
+		var a: int = m[0]; var b: int = m[1]; var len_m := (b - a) * ds
+		if len_m < 8.0: continue
+		var kmax := 0.0; var at := a; var turn := 0.0
+		for q in range(a, b):
+			var kk := absf(K[(s0 + q) % N]); turn += kk * ds
+			if kk > kmax: kmax = kk; at = q
+		if turn < deg_to_rad(16): continue
+		var R := 1.0 / maxf(kmax, 1e-5)
+		var g := 6
+		for lim in [[14.0, 0], [20.0, 1], [32.0, 2], [50.0, 3], [75.0, 4], [110.0, 5]]:
+			if R < lim[0]: g = lim[1]; break
+		if g <= 2 and turn > deg_to_rad(120): g = 0
+		var mod := ""
+		if len_m > 70.0 and g > 0: mod = "long"
+		elif float(at - a) / maxf(1.0, b - a) > 0.66 and len_m > 25.0: mod = "tightens"
+		elif float(at - a) / maxf(1.0, b - a) < 0.25 and len_m > 25.0: mod = "opens"
+		# screen left/right: the world's y axis points down the screen, so k < 0 is a left-hander on screen
+		notes.append([(s0 + a) % N, int(m[2]), g, mod])
+	notes.sort_custom(func(p, q): return p[0] < q[0])
+	return notes
+
+## cornering grip multiplier from the banking (1 on flat ground)
+func gk(i: int) -> float:
+	return 1.0 + 1.15 * bank[i] if kind == "oval" else 1.0
+
+## the loose surface of a rally stage: grip (with the right tyres) and how loose it is
+const SURF := { "gravel": [0.8, 0.6], "dirt": [0.76, 0.65], "snow": [0.62, 0.85] }
+func surf_grip() -> float: return SURF.get(def.get("surface", ""), [1.0, 0.0])[0]
+func surf_loose() -> float: return SURF.get(def.get("surface", ""), [1.0, 0.0])[1]
+
 func yaw(i: int) -> float:
 	return -atan2(ty[i], tx[i])
 
@@ -228,7 +290,10 @@ func _runoff() -> void:
 		var k := _hkey(x[i], y[i])
 		if not _hash.has(k): _hash[k] = []
 		_hash[k].append(i)
-	var HW := D.HW
+	var HW := hw
+	var ksum := 0.0
+	for i in N: ksum += curv[i]
+	turn_sg = 1.0 if ksum > 0 else -1.0
 	wp.resize(N); wn.resize(N); gp.resize(N); gn.resize(N)
 	var rawp := PackedFloat32Array(); var rawn := PackedFloat32Array(); rawp.resize(N); rawn.resize(N)
 	var gvp := PackedFloat32Array(); var gvn := PackedFloat32Array(); gvp.resize(N); gvn.resize(N)
@@ -242,10 +307,17 @@ func _runoff() -> void:
 		# outside of a left-hander (k > 0) is the - side
 		var out_n := 6.0 + clampf((kp - 0.004) * 900.0, 0.0, 18.0)
 		var out_p := 6.0 + clampf((kn - 0.004) * 900.0, 0.0, 18.0)
+		if kind == "rally":
+			# a stage: earth or snow banks and the tree line a few metres off the road, a little more room where it bends
+			out_n = 3.2 + clampf((kp - 0.006) * 420.0, 0.0, 5.5); out_p = 3.2 + clampf((kn - 0.006) * 420.0, 0.0, 5.5)
+		elif kind == "oval":
+			# the outside wall right at the edge of the racing surface, all the way round; inside, the flat apron
+			# and the infield grass
+			out_n = 1.2 if turn_sg > 0 else 17.0; out_p = 17.0 if turn_sg > 0 else 1.2
 		rawn[i] = HW + out_n; rawp[i] = HW + out_p
 		# gravel traps only on the outside of real corners (radius under ~90 m), like a real circuit
-		gvn[i] = 1.0 if kp > 1.0 / 90.0 else 0.0
-		gvp[i] = 1.0 if kn > 1.0 / 90.0 else 0.0
+		gvn[i] = 1.0 if kp > 1.0 / 90.0 and kind == "road" else 0.0
+		gvp[i] = 1.0 if kn > 1.0 / 90.0 and kind == "road" else 0.0
 	# widen then smooth so the barrier line flows
 	var smooth := func(a: PackedFloat32Array, r: int, use_max: bool) -> PackedFloat32Array:
 		var o := PackedFloat32Array(); o.resize(N)
@@ -257,7 +329,8 @@ func _runoff() -> void:
 				else: acc += v
 			o[i] = acc if use_max else acc / (2 * r + 1)
 		return o
-	rawp = smooth.call(smooth.call(rawp, 6, true), 8, false); rawn = smooth.call(smooth.call(rawn, 6, true), 8, false)
+	if kind != "oval":
+		rawp = smooth.call(smooth.call(rawp, 6, true), 8, false); rawn = smooth.call(smooth.call(rawn, 6, true), 8, false)
 	gvp = smooth.call(gvp, 4, true); gvn = smooth.call(gvn, 4, true)
 	# keep inside-of-corner barriers inside the corner radius, and every barrier clear of other parts of the track
 	for i in N:
@@ -278,6 +351,13 @@ func _runoff() -> void:
 		# smoothing must never push a barrier back out past a clamp
 		wp[i] = minf(wp[i], rawp[i] + 0.6); wn[i] = minf(wn[i], rawn[i] + 0.6)
 	if not Q.flag("nowallclean"): _clean_walls()
+	# oval banking: steepest in the middle of the turns, flat on the straights
+	bank.resize(N)
+	var kmax := 0.0
+	for i in N: kmax = maxf(kmax, absf(curv[i]))
+	for i in N:
+		var f := clampf(absf(curv[i]) / maxf(kmax, 1e-6), 0.0, 1.0)
+		bank[i] = float(def.get("bank", 0.0)) * f * f * (3.0 - 2.0 * f) if kind == "oval" else 0.0
 	for i in N:
 		gp[i] = HW + 3.0 if (gvp[i] > 0.5 and wp[i] > HW + 7.0) else 0.0
 		gn[i] = HW + 3.0 if (gvn[i] > 0.5 and wn[i] > HW + 7.0) else 0.0
@@ -322,7 +402,7 @@ func _clean_walls() -> void:
 
 ## Pulls barrier samples in wherever a barrier crosses itself or another barrier; false if there were none.
 func _fix_crossings() -> bool:
-	var floor_w := D.HW + 2.5
+	var floor_w := hw + 2.5
 	if true:
 		var segs := []; var grid := {}
 		for sgi in 2:
@@ -364,7 +444,7 @@ const ROUND_R := 16.0
 const WALL_MIN_R := 7.0
 var _curv1 := PackedFloat32Array()
 func _round_wall(w: PackedFloat32Array, sg: float) -> PackedFloat32Array:
-	var floor_w := D.HW + 2.5
+	var floor_w := hw + 2.5
 	if _curv1.size() != N: _curv1 = curvature_of(x, y, 1)
 	var kw := int(round(14.0 / ds))
 	for i in N:

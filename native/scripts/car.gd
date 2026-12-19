@@ -28,6 +28,9 @@ var px := 0.0; var py := 0.0; var phd := 0.0; var ix := 0.0; var iy := 0.0
 var steer_boost := 1.0; var steer_in := 0.0; var throttle := 0.0; var brake := 0.0; var reverse := false; var delta := 0.0
 var axL := 0.0; var ayL := 0.0; var speed := 0.0; var fwd_speed := 0.0
 var idx := -1; var laps := -1; var prog := 0; var finished := false; var finish_time := 0.0; var wrecked := false; var retired := false
+var ghost := false   # rally rival: see-through, never touches another car
+var loose := 0.0     # rally: how loose the surface is (0 tarmac .. 1 snow) - the player's car slides more and rotates freely
+var bank_gk := 1.0   # oval banking: extra cornering grip where the turn is banked (1 = flat)
 var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
 var wall_hits := 0; var lights_on := false; var night := false; var dark := 1.0
 var wheels: Array = []
@@ -104,8 +107,8 @@ func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
 	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
 	# rivals keep their old, looser limit (their pace tables were calibrated on it)
-	var over := 1.65 if is_player else 1.75
-	return minf(geo, lat_mu(spd) * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
+	var over := (1.65 + 0.4 * loose) if is_player else 1.75
+	return minf(geo, lat_mu(spd) * bank_gk * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
 	var c := cos(hd); var s := sin(hd)
@@ -118,16 +121,17 @@ func step(dt: float, T: Track) -> void:
 		W.grass = false; W.gravel = false
 		if T != null and idx >= 0:
 			var la := T.lateral_at(idx, W.wx, W.wy); var al := absf(la)
-			if al > D.HW + 0.4:
+			if al > T.hw + 0.4:
 				var g0 := T.gravel_from(idx, signf(la))
 				if g0 > 0 and al >= g0 and al <= T.gravel_to(idx, signf(la)): W.gravel = true; gravel += 1
 				else: W.grass = true; grass += 1
 	# grass costs grip; gravel costs grip and bogs the car down hard
-	surf_mu = 1.0 - 0.35 * grass / 4.0 - 0.45 * gravel / 4.0
+	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0   # (on a stage the verge is loose too, not much worse)
+	bank_gk = T.gk(idx) if T != null and idx >= 0 else 1.0
 	var thr := throttle; var brk := brake
 	if wrecked:
 		thr = 0.0; brk = maxf(brk, 0.15)
-	var mu := lat_mu(spd)
+	var mu := lat_mu(spd) * bank_gk
 	var Fmax := mass * G * 0.85
 	var Feng: float
 	if reverse: Feng = 0.0 if lvx < -9 else -thr * Fmax * 0.4 * power_mul
@@ -169,9 +173,9 @@ func step(dt: float, T: Track) -> void:
 	# power slides: rivals slide whenever they steer hard on the throttle; the player's car only steps out at full
 	# lock, and less (a stable car that does what the thumb asks)
 	var drifting: bool
-	if is_player: drifting = absf(steer_in) > 0.96 and spd > 16 and thr > 0.5 and not reverse
+	if is_player: drifting = absf(steer_in) > lerpf(0.96, 0.72, loose) and spd > 16 and thr > 0.5 and not reverse
 	else: drifting = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
-	if drifting: wT *= 1.03 if is_player else 1.3
+	if drifting: wT *= (1.03 + 0.12 * loose) if is_player else 1.3
 	# the player rotates the car with the pedals: braking into a corner tucks the nose in, a little
 	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
 	if locked: wT *= 0.35
@@ -180,10 +184,11 @@ func step(dt: float, T: Track) -> void:
 	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
 	# car is what makes steering feel heavy and laggy on a touch screen
 	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if is_player else 11.0)))
-	var grip_rate := 1.0 if spinning else ((6.5 if is_player else 1.7) if drifting else (2.2 if locked else (12.0 if is_player else 6.0)))
+	# on a loose stage the tyres take longer to bite: the car hangs in a slide you steer with the throttle
+	var grip_rate := 1.0 if spinning else ((lerpf(6.5, 3.0, loose) if is_player else 1.7) if drifting else (2.2 if locked else (lerpf(12.0, 5.5, loose) if is_player else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
-	var lim := mu * G * dt * (1.8 if is_player else 1.1)
+	var lim := mu * G * dt * (lerpf(1.8, 1.45, loose) if is_player else 1.1)
 	dvy = clampf(dvy, -lim, lim)
 	lvy += dvy
 	var scr := 0.0

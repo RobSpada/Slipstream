@@ -93,6 +93,28 @@ func _draw() -> void:
 			for k in 5:
 				var a := PI + (k + 0.5) * PI / 5
 				draw_line(P.call(0.5, 0.66) + Vector2(cos(a), sin(a)) * s * 0.34, P.call(0.5, 0.66) + Vector2(cos(a), sin(a)) * s * 0.44, col, w, true)
+		"road":   # a circuit's winding tarmac: an S of road with a dashed centre line
+			var L := PackedVector2Array(); var Rr := PackedVector2Array(); var C := PackedVector2Array()
+			for k in 13:
+				var t := float(k) / 12.0; var y := 0.92 - t * 0.84; var x := 0.5 + sin(t * PI * 1.6 - 0.4) * 0.2
+				L.append(P.call(x - 0.14, y)); Rr.append(P.call(x + 0.14, y)); C.append(P.call(x, y))
+			draw_polyline(L, col, w, true); draw_polyline(Rr, col, w, true)
+			for k in range(0, 12, 3): draw_line(C[k], C[k + 1], col, w * 0.7, true)
+		"rally":  # a gravel stage: a road through the trees, throwing up dust
+			draw_colored_polygon(PackedVector2Array([P.call(0.72, 0.1), P.call(0.9, 0.46), P.call(0.54, 0.46)]), col)
+			draw_line(P.call(0.72, 0.46), P.call(0.72, 0.56), col, w, true)
+			var R2 := PackedVector2Array()
+			for k in 11:
+				var t := float(k) / 10.0
+				R2.append(P.call(0.12 + t * 0.6, 0.9 - t * 0.3 - sin(t * PI) * 0.18))
+			draw_polyline(R2, col, w * 1.6, true)
+			for q in [Vector2(0.14, 0.62), Vector2(0.26, 0.54), Vector2(0.2, 0.42)]: draw_circle(P.call(q.x, q.y), s * 0.055, col)
+		"oval":   # an oval track: a banked ring
+			var O := PackedVector2Array(); var I := PackedVector2Array()
+			for k in 33:
+				var a := TAU * k / 32.0
+				O.append(P.call(0.5 + cos(a) * 0.42, 0.5 + sin(a) * 0.28)); I.append(P.call(0.5 + cos(a) * 0.25, 0.5 + sin(a) * 0.12))
+			draw_polyline(O, col, w * 1.2, true); draw_polyline(I, col, w * 0.8, true)
 		"dice":
 			draw_rect(Rect2(P.call(0.14, 0.14), Vector2(0.72, 0.72) * s), col, false, w)
 			for q in [Vector2(0.32, 0.32), Vector2(0.5, 0.5), Vector2(0.68, 0.68)]: draw_circle(P.call(q.x, q.y), s * 0.07, col)

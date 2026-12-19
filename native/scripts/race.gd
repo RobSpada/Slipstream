@@ -74,7 +74,10 @@ func start(c: Dictionary, hud_node) -> void:
 	fx = Fx.new(); add_child(fx); fx.setup(W, T, tx_("dot"))
 	# what the tyres kick up: pale sand in the desert, grey grit at the docks, brown earth elsewhere
 	var dc: Color = { "desert": Color(0.86, 0.7, 0.48), "city": Color(0.6, 0.58, 0.54), "alpine": Color(0.62, 0.6, 0.55) }.get(TH.biome, Color(0.52, 0.42, 0.3))
-	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = TH.biome == "desert" and not W.wet
+	if T.kind == "rally":
+		# a stage throws up its own surface: grit and gravel dust, red earth, powder snow
+		var sc := Color.html(TH.get("surf", "c4ab84")); dc = sc.lerp(Color(1, 1, 1), 0.35 if T.def.get("surface", "") == "snow" else 0.1)
+	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = (TH.biome == "desert" or T.kind == "rally") and not W.wet
 	fx.make_ambient(TH.biome, W)
 	trial = cfg.get("mode", "") in ["trial", "daily"]
 	await _step(0.76, "Rolling the cars out")
@@ -224,7 +227,7 @@ func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 		if ids.size() < 3: continue
 		var E := []; var Dv := []; var cl := [0.0]
 		for q in ids.size():
-			var e := T.P(ids[q], sg * D.HW); E.append(e); Dv.append(T.P(ids[q], sg * (D.HW + 1.0)) - e)
+			var e := T.P(ids[q], sg * T.hw); E.append(e); Dv.append(T.P(ids[q], sg * (T.hw + 1.0)) - e)
 			if q > 0: cl.append(cl[q - 1] + (E[q] - E[q - 1]).length())
 		var tot: float = cl[cl.size() - 1]
 		var nblk := maxi(1, int(round(tot / 1.5))); var blk := tot / nblk
@@ -524,8 +527,41 @@ func _build_track() -> void:
 		return [a, bb, ca, 0.012, cb], verge_mat)
 	# asphalt colour by landscape: sun-bleached and warm in the desert, fresh and dark at the docks
 	var at: Color = { "desert": Color(1.12, 1.04, 0.92), "city": Color(0.86, 0.86, 0.88), "alpine": Color(0.98, 1.0, 1.04), "italy": Color(1.05, 1.0, 0.94) }.get(TH.biome, Color(1, 1, 1))
-	# palette tarmac: a warm violet grey, the racing line a soft shade darker
-	strip(func(i): return [T.P(i, -D.HW), T.P(i, D.HW), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
+	var rally := T.kind == "rally"; var oval := T.kind == "oval"
+	var loose_c := Color.html(TH.get("surf", "c4ab84")) * dim; loose_c.a = 1.0
+	var loose_m: StandardMaterial3D = vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
+	if rally:
+		# a loose stage road: packed gravel / dirt / snow in world space, worn into two darker ruts on the line,
+		# its edges spilling onto the verge
+		if T.def.get("surface", "") == "snow":
+			# packed snow: wind-rippled and bright, no grit in it
+			loose_m = vc_mat(load("res://tex/sand_rip.jpg"), 0.9)
+		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), loose_c, 0.02], loose_m, 0.08, 1.0 / 7.0)
+		var rut := loose_c * (0.8 if T.def.get("surface", "") != "snow" else 0.86); rut.a = 1.0
+		if T.def.get("surface", "") == "snow": rut = Color(rut.r * 0.8, rut.g * 0.87, rut.b * 0.97, 1.0)   # icy, polished ruts
+		for w: float in [-0.85, 0.85]:
+			strip(func(i): return [T.P(i, clampf(T.line[i] * 0.85 + w, -T.hw + 0.5, T.hw - 0.5) - 0.32), T.P(i, clampf(T.line[i] * 0.85 + w, -T.hw + 0.5, T.hw - 0.5) + 0.32), rut, 0.022], loose_m, 0.08, 1.0 / 7.0)
+		for sg: float in [-1.0, 1.0]:
+			strip(func(i):
+				var vg := ground_at(T.P(i, sg * (T.hw + 1.6)).x, T.P(i, sg * (T.hw + 1.6)).y, gc) * 1.08; vg.a = 1.0
+				return [T.P(i, sg * (T.hw - 0.05)), T.P(i, sg * (T.hw + 1.6)), loose_c, 0.017, vg.lerp(loose_c, 0.25)], loose_m, 0.08, 1.0 / 7.0)
+	elif oval:
+		# an oval: wide dark tarmac, steeper (and a shade darker, the camera sees it tilted) up the banking; a flat
+		# light apron inside, with the yellow line that marks the racing surface
+		var base: Color = L.call(0.33 * at.r, 0.32 * at.g, 0.37 * at.b)
+		strip(func(i):
+			var bk := T.bank[i] / maxf(float(T.def.get("bank", 0.3)), 0.01)
+			var lo: Color = base; var hi: Color = base * (1.0 - 0.16 * bk); hi.a = 1.0
+			if T.turn_sg > 0: return [T.P(i, -T.hw), T.P(i, T.hw), hi, 0.02, lo]
+			return [T.P(i, -T.hw), T.P(i, T.hw), lo, 0.02, hi], road)
+		var isg := T.turn_sg   # the inside is the side the circuit turns toward
+		var apron: Color = L.call(0.6, 0.6, 0.62)
+		strip(func(i): return [T.P(i, isg * T.hw), T.P(i, isg * (T.hw + 5.5)), apron, 0.019], road)
+		var yl := Color.html(TH.get("paint", ["ffffff", "f2cf75"])[1]) * (dim * 0.9); yl.a = 1.0
+		strip(func(i): return [T.P(i, isg * (T.hw - 0.4)), T.P(i, isg * (T.hw - 0.1)), yl, 0.03], road)
+	else:
+		# palette tarmac: a warm violet grey, the racing line a soft shade darker
+		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
 	# rubbered-in racing line: darkest through the corners and in the braking zones before them
 	var rub := PackedFloat32Array(); rub.resize(T.N)
 	var rspan := maxi(2, int(6.0 / T.ds))
@@ -538,7 +574,7 @@ func _build_track() -> void:
 		if rub[i] > 0.35:
 			for d in range(1, rback):
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
-	strip(func(i):
+	if not rally: strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
 		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r * k, 0.305 * at.g * k, 0.355 * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
@@ -550,8 +586,8 @@ func _build_track() -> void:
 	# gravel traps: real packed pebbles (tools: gen_gravel.py), laid in world space so they're never stretched
 	var gravel := vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
 	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
-	for sg: float in [-1.0, 1.0]:
-		strip(func(i): return [T.P(i, sg * (D.HW - 0.55)), T.P(i, sg * (D.HW - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
+	for sg: float in ([-1.0, 1.0] if T.kind == "road" else []):
+		strip(func(i): return [T.P(i, sg * (T.hw - 0.55)), T.P(i, sg * (T.hw - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		_kerbs3d(sg, kerb_a, kerb_b, road)
 		# gravel traps in the run-off: a band of at most ~11 m behind a strip of grass, with a darker grass lip
 		var g_end := func(i: int) -> float: return T.gravel_to(i, sg)
@@ -565,7 +601,7 @@ func _build_track() -> void:
 			var lip := gc * 0.86; lip.a = 1.0
 			return [T.P(i, sg * (g0 - 0.35)), T.P(i, sg * g0), lip, 0.015], verge_mat)
 	# grid slots
-	for k in 9:
+	for k in (0 if rally else 9):
 		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
 		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
 		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
@@ -582,6 +618,27 @@ func _build_track() -> void:
 		var th := PI - PI * k / 6.0
 		prof.append([0.35 + cos(th) * 0.35, 0.62 + sin(th) * 0.35, cos(th), sin(th), false])
 	prof.append([0.7, 0.22, 1.0, 0.0, false]); prof.append([0.7, 0.22, 1.0, 0.0, true]); prof.append([0.7, 0.0, 1.0, 0.0, true])
+	if rally:
+		# a stage is lined by soft banks of earth or snow, not barriers: a low rounded mound
+		prof.clear()
+		for k in 9:
+			var u := float(k) / 8.0; var th := PI * u
+			prof.append([-0.2 + u * 3.0, 0.55 * pow(sin(th), 0.8), cos(th) * 0.55, -(sin(th) + 0.45), false])
+	elif oval:
+		# an oval's wall: tall flat concrete (a SAFER barrier) with a dark kick strip, rounded on top
+		prof.clear()
+		prof.append([0.0, 0.0, -1.0, 0.0, true]); prof.append([0.0, 0.16, -1.0, 0.0, true]); prof.append([0.0, 0.16, -1.0, 0.0, false])
+		prof.append([0.0, 1.05, -1.0, 0.0, false])
+		for k in 5:
+			var th := PI - PI * k / 4.0
+			prof.append([0.25 + cos(th) * 0.25, 1.05 + sin(th) * 0.18, cos(th), sin(th), false])
+		prof.append([0.5, 0.0, 1.0, 0.0, false])
+	if rally:
+		# banks are the landscape heaped up: the verge's colour with some of the road's grit in it
+		var gv := gc * 1.08; gv.a = 1.0
+		wall_a = gv.lerp(loose_c, 0.3) * 0.94; wall_b = gv.lerp(loose_c, 0.15) * 0.88; wall_a.a = 1.0; wall_b.a = 1.0
+	elif oval:
+		wall_a = Color.html("f2efe8") * (0.5 if W.night else 1.0); wall_b = wall_a
 	var wall_m := vc_mat(null, 0.8)
 	for sg: float in [-1.0, 1.0]:
 		var run := 120
@@ -601,6 +658,7 @@ func _build_track() -> void:
 					var a := T.Pc(ua, sg * wi); var bq := T.Pc(ub, sg * wj)
 					var da := (T.Pc(ua, sg * (wi + 1.0)) - a).normalized(); var db := (T.Pc(ub, sg * (wj + 1.0)) - bq).normalized()
 					var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
+					if rally: col = wall_a.lerp(wall_b, 0.5 + 0.5 * sin(i * 0.37))
 					for k in prof.size() - 1:
 						var p0: Array = prof[k]; var p1: Array = prof[k + 1]
 						if p0[0] == p1[0] and p0[1] == p1[1]: continue
@@ -616,15 +674,16 @@ func _build_track() -> void:
 			var wmesh := ArrayMesh.new(); wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warr)
 			var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = wall_m; add_child(wmi)
 	var wb := StaticBody3D.new(); wb.collision_layer = 1; var wcs := CollisionShape3D.new(); var cps := ConcavePolygonShape3D.new(); cps.backface_collision = true; cps.set_faces(faces); wcs.shape = cps; wb.add_child(wcs); add_child(wb)
+	if oval: _catch_fence(-T.turn_sg)
 	# start/finish: a bold three-row chequered line, and a chunky cartoon gantry - candy-striped round pillars,
 	# a fat chequered beam with rounded ends, the SLIPSTREAM sign on top and five start-light pods underneath
-	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(2.4, D.HW * 2); line.mesh = lq
+	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(2.4, T.hw * 2); line.mesh = lq
 	var lm := StandardMaterial3D.new(); lm.albedo_texture = tx_("checker3v"); lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	lm.uv1_scale = Vector3(1, 1, 1); if W.night: lm.albedo_color = Color(0.5, 0.5, 0.55)
 	toon(lm); line.material_override = lm
 	line.position = Vector3(T.x[0], 0.045, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
 	var gantry := Node3D.new(); gantry.position = Vector3(T.x[0], 0, T.y[0]); gantry.rotation.y = T.yaw(0); add_child(gantry)
-	var gw0: float = minf(T.wp[0], D.HW + 5.0); var gn0: float = minf(T.wn[0], D.HW + 5.0)
+	var gw0: float = minf(T.wp[0], T.hw + 5.0); var gn0: float = minf(T.wn[0], T.hw + 5.0)
 	var nf := 0.55 if W.night else 1.0
 	var mat := func(c: Color, unshaded := false) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new(); m.albedo_color = c * nf; m.albedo_color.a = 1.0
@@ -672,9 +731,10 @@ func _build_track() -> void:
 	var inst_mat := StandardMaterial3D.new(); inst_mat.vertex_color_use_as_albedo = true; inst_mat.vertex_color_is_srgb = true; inst_mat.roughness = 0.9; toon(inst_mat)
 	# advertising boards along the straights
 	var ads := ["ad_rebel", "ad_volta", "ad_kestrel", "ad_slip"]; var n := 0
-	for i in range(0, T.N, 9):
+	for i in range(0, 0 if rally else T.N, 9):
 		if absf(T.curv[i]) > 1.0 / 220: continue
 		var sg := 1.0 if n % 2 else -1.0; n += 1
+		if oval: sg = -T.turn_sg   # on an oval the boards hang on the outside wall
 		var p := T.P(i, sg * (T.wall(i, sg) + 0.4))
 		var bq := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(7, 1.05); bq.mesh = qm
 		var bmat := StandardMaterial3D.new(); bmat.albedo_texture = tx_(ads[n % 4]); bmat.cull_mode = BaseMaterial3D.CULL_DISABLED; bq.material_override = bmat
@@ -707,9 +767,10 @@ func _build_track() -> void:
 		var sg := -1.0 if turn > 0 else 1.0    # outside of the coming corner
 		brake_zones.append([i, sg, run])
 		for nm in [200, 100, 50]:
+			if T.kind != "road": break
 			if nm + 15 > run * T.ds: continue
 			var ii := (i - int(round(nm / T.ds)) + T.N) % T.N
-			var p := T.P(ii, sg * (D.HW + 4.0))
+			var p := T.P(ii, sg * (T.hw + 4.0))
 			var sgn := Node3D.new(); sgn.position = Vector3(p.x, 0, p.y); add_child(sgn)
 			var pole := MeshInstance3D.new(); pole.mesh = pmesh; pole.material_override = post_m; pole.position.y = 0.9; sgn.add_child(pole)
 			var bd := MeshInstance3D.new(); bd.mesh = bmesh; bd.material_override = board_mats[nm]
@@ -718,7 +779,7 @@ func _build_track() -> void:
 	# pit building along the start straight
 	var i0 := (T.N - int(round(70 / T.ds))) % T.N; var i1 := T.N - int(round(6 / T.ds)); var im2 := (i0 + i1) / 2
 	var pp := T.P(im2, -(T.wn[im2] + 16)); var plen := (i1 - i0) * T.ds
-	if far_ok.call(pp.x, pp.y, plen * 0.5 + 2):
+	if not rally and far_ok.call(pp.x, pp.y, plen * 0.5 + 2):
 		_keep.append([pp.x, pp.y, plen * 0.5 + 8.0])
 		var grp := Node3D.new(); grp.position = Vector3(pp.x, 0, pp.y); grp.rotation.y = T.yaw(im2); add_child(grp)
 		box(plen, 5, 10, Color.html("e2d8c6"), Vector3(0, 2.5, 0), 0, grp); box(plen + 2, 0.4, 13, Color.html("5c5677"), Vector3(0, 5.2, 1.5), 0, grp)
@@ -728,28 +789,30 @@ func _build_track() -> void:
 		box(plen, 1.1, 0.5, Color.html("f6f0e4"), Vector3(0, 0.55, 9.5), 0, grp)
 	# grandstands with a crowd
 	var crowd := []
-	var step := int(T.N / 4)
-	for i in range(30, T.N, step):
-		var p := T.P(i, T.wp[i] + 16.5)
+	var step := int(T.N / 4) if not oval else int(T.N / 9)
+	for i in range(30, 0 if rally else T.N, step):
+		var ssg := -T.turn_sg if oval else 1.0
+		var p := T.P(i, ssg * (T.wall(i, ssg) + (12.5 if oval else 16.5)))
 		if not far_ok.call(p.x, p.y, 13.8): continue
 		_keep.append([p.x, p.y, 17.0])
 		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
 		stands.append(p)
-		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i); add_child(grp)
+		var grp := Node3D.new(); grp.position = Vector3(p.x, 0, p.y); grp.rotation.y = T.yaw(i) + (PI if ssg < 0 else 0.0); add_child(grp)
 		for r2 in 4: box(26, 0.8 + r2 * 0.8, 1.3, Color.html("8fbede") if r2 % 2 else Color.html("f6f0e4"), Vector3(0, (0.8 + r2 * 0.8) / 2, -2.2 + r2 * 1.3), 0, grp)
 		box(27, 0.3, 6.5, Color.html("e0786c"), Vector3(0, 5.2, -0.5), 0, grp)
-		var yy := T.yaw(i)
+		var yy := T.yaw(i) + (PI if ssg < 0 else 0.0)
 		for r2 in 4:
 			for c2 in 34:
 				if R.randf() < 0.8:
 					var lx := -12 + c2 * 0.72 + (R.randf() - 0.5) * 0.2; var lz := -2.2 + r2 * 1.3
 					crowd.append([p.x + lx * cos(yy) + lz * sin(yy), p.y - lx * sin(yy) + lz * cos(yy), 1.0 + r2 * 0.8 + 0.4, R.randf()])
+	if rally: _stage_fans(R, crowd)
 	if crowd.size():
 		var pal := ["e5484d", "1f6feb", "f5a623", "f2f2f2", "16a36a", "C80ADC", "222831", "ff7a00"]
 		multimesh(Life.person_mesh(), crowd, func(it): return [Transform3D(Basis(Vector3.UP, T.yaw(0) * 0.0), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], Life.crowd_mat(), false)
 	# floodlight towers
-	var lamp_on: bool = W.flood > 0
-	for i in range(0, T.N, int(T.N / 8)):
+	var lamp_on: bool = W.flood > 0 and not rally
+	for i in range(0, 0 if rally else T.N, int(T.N / 8)):
 		var sg := 1.0 if (i / int(T.N / 8)) % 2 else -1.0
 		var p := T.P(i, sg * (T.wall(i, sg) + 6))
 		if not far_ok.call(p.x, p.y, 3.0): continue
@@ -789,15 +852,17 @@ func _build_track() -> void:
 	_landmark()
 	var con := []; var broad := []; var blds := []; var xtra := []
 	var nn := 0
-	while nn < 1100 and con.size() + broad.size() + blds.size() + xtra.size() < 480:
+	var nmax := (560 if Q.low else 900) if rally else 480
+	while nn < nmax * 2.3 and con.size() + broad.size() + blds.size() + xtra.size() < nmax:
 		nn += 1
 		var i := R.randi_range(0, T.N - 1); var sg := 1.0 if R.randf() < 0.5 else -1.0
 		var dd := T.wall(i, sg) + 7 + R.randf() * 90
+		if rally: dd = T.wall(i, sg) + 2.5 + R.randf() * (25.0 if R.randf() < 0.6 else 80.0)
 		var p := T.P(i, sg * dd)
 		var clr := T.clearance(p.x, p.y)
 		var rr := R.randf(); var r3 := R.randf()
 		if _in_keep(p.x, p.y, 6.0) or is_water(p.x, p.y, clr, 0.08): continue
-		var is_bld: bool = (T.def.get("city", false) and rr < 0.55) or rr >= 0.85
+		var is_bld: bool = (T.def.get("city", false) and rr < 0.55) or rr >= (0.985 if rally else 0.85)
 		if is_bld:
 			var half := Vector2(10 + r3 * 12, 10 + fmod(r3 * 7, 1.0) * 12).length() / 2
 			if clr < half + 4 or _in_keep(p.x, p.y, half + 2.0): continue
@@ -897,7 +962,7 @@ func _build_track() -> void:
 		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pmat.albedo_texture = tx_("puddle"); pmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		var pq := QuadMesh.new(); pq.size = Vector2(1, 1); pq.orientation = PlaneMesh.FACE_Y
 		var puds := []
-		for k in 34: puds.append([R.randi_range(0, T.N - 1), (R.randf() - 0.5) * D.HW * 1.7, R.randf() * 6.28, 2 + R.randf() * 4, 1.2 + R.randf() * 2.4])
+		for k in 34: puds.append([R.randi_range(0, T.N - 1), (R.randf() - 0.5) * T.hw * 1.7, R.randf() * 6.28, 2 + R.randf() * 4, 1.2 + R.randf() * 2.4])
 		var pmi := multimesh(pq, puds, func(it):
 			var p := T.P(it[0], it[1])
 			return [Transform3D(Basis(Vector3.UP, it[2]).scaled(Vector3(it[3], 1, it[4])), Vector3(p.x, 0.028, p.y)), Color.WHITE], pmat, false)
@@ -905,6 +970,34 @@ func _build_track() -> void:
 
 ## trackside dressing, all merged or instanced (a handful of draw calls): rubber in the braking zones and patched
 ## asphalt, stacked tyre walls behind the gravel, marshal posts with flags, grass tufts and wildflowers
+## an oval's catch fence on top of the outside wall: posts every few metres and three cables, all one mesh
+## rally fans: little groups standing behind the banks on the outside of the slow corners
+func _stage_fans(R: RandomNumberGenerator, crowd: Array) -> void:
+	var last := -1000
+	for i in T.N:
+		if absf(T.curv[i]) < 1.0 / 45.0 or i - last < int(120 / T.ds): continue
+		last = i
+		var sg := -signf(T.curv[i])
+		for k in R.randi_range(10, 22):
+			var o := T.wall(i, sg) + 3.0 + R.randf() * 4.0; var ii := (i + R.randi_range(-8, 8) + T.N) % T.N
+			var p := T.P(ii, sg * o)
+			if T.clearance(p.x, p.y) < 1.0: continue
+			crowd.append([p.x, p.y, 0.4, R.randf()])
+		_keep.append([T.P(i, sg * (T.wall(i, sg) + 5.0)).x, T.P(i, sg * (T.wall(i, sg) + 5.0)).y, 7.0])
+
+func _catch_fence(sg: float) -> void:
+	var fb := Geo.Builder.new(); var nf := 0.5 if W.night else 1.0
+	var post := Color(0.42, 0.44, 0.5) * nf; var cable := Color(0.3, 0.32, 0.38) * nf
+	var step := maxi(1, int(round(6.0 / T.ds)))
+	for i in range(0, T.N, step):
+		var o := T.wall(i, sg) + 0.25 + 0.4
+		var p := T.P(i, sg * o); var q := T.P(i + step, sg * (T.wall((i + step) % T.N, sg) + 0.65))
+		fb.add(Geo.box(0.12, 4.0, 0.12), post, "t", Geo.M(p.x, 1.1 + 2.0, p.y))
+		var d := q - p; var ln := d.length(); var yaw := -atan2(d.y, d.x)
+		for hgt: float in [2.2, 3.7, 5.0]:
+			fb.add(Geo.box(ln, 0.05, 0.05), cable, "t", Transform3D(Basis(Vector3.UP, yaw), Vector3((p.x + q.x) / 2, hgt, (p.y + q.y) / 2)))
+	var mi := MeshInstance3D.new(); mi.mesh = fb.build(); mi.material_override = vc_mat(null, 0.8); add_child(mi)
+
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 	if OS.get_cmdline_user_args().has("--nodress"): return
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
@@ -932,7 +1025,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 					quad.call(T.P(i0, l0 - 0.11), T.P(i0, l0 + 0.11), T.P(i1, l1 - 0.11), T.P(i1, l1 + 0.11), 0.024, ca, cb)
 	# cracks: thin dark zig-zags across the asphalt
 	for k in 46:
-		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-D.HW + 0.8, D.HW - 0.8)
+		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-T.hw + 0.8, T.hw - 0.8)
 		var ca := Color(0.08, 0.08, 0.1) * dim; ca.a = R.randf_range(0.2, 0.34)
 		var segs := R.randi_range(3, 6); var di := 0.0; var dl := 0.0
 		for sgi in segs:
@@ -953,14 +1046,14 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 			for k in n:
 				var u0 := float(k) / n; var u1 := float(k + 1) / n
 				var i0 := (st + k) % T.N; var i1 := (st + k + 1) % T.N
-				var o0 := D.HW + 1.3 + sin(u0 * PI) * peak + w; var o1 := D.HW + 1.3 + sin(u1 * PI) * peak + w
+				var o0 := T.hw + 1.3 + sin(u0 * PI) * peak + w; var o1 := T.hw + 1.3 + sin(u1 * PI) * peak + w
 				if o0 > T.wall(i0, sg) - 0.6 or o1 > T.wall(i1, sg) - 0.6: continue
 				var c0 := mud; c0.a = 0.32 * sin(u0 * PI); var c1 := mud; c1.a = 0.32 * sin(u1 * PI)
 				quad.call(T.P(i0, sg * (o0 - 0.12)), T.P(i0, sg * (o0 + 0.12)), T.P(i1, sg * (o1 - 0.12)), T.P(i1, sg * (o1 + 0.12)), 0.024, c0, c1)
 	# repaired asphalt patches
 	for k in 32:
 		# darker, fainter, with a soft rim so they read as resurfaced asphalt rather than tiles
-		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-D.HW + 1.2, D.HW - 1.2); var hw := R.randf_range(0.7, 1.7)
+		var i := R.randi_range(0, T.N - 1); var lat := R.randf_range(-T.hw + 1.2, T.hw - 1.2); var hw := R.randf_range(0.7, 1.7)
 		var n := R.randi_range(1, 3)
 		var col := Color(0.16, 0.17, 0.2) * dim; col.a = R.randf_range(0.12, 0.2)
 		var edge := col; edge.a = 0.0
@@ -1009,7 +1102,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		# a lateral offset on grass: the verge (not the gravel) or the field beyond the barrier
 		var w := T.wall(i, sg)
 		if R.randf() < 0.55:
-			var lo := D.HW + 2.0; var hi := w - 0.8
+			var lo := T.hw + 2.0; var hi := w - 0.8
 			if hi <= lo: return -1.0
 			var o := R.randf_range(lo, hi)
 			var g0 := T.gravel_from(i, sg)
@@ -1038,7 +1131,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		if is_water(c0.x, c0.y, T.clearance(c0.x, c0.y), 0.08): continue
 		for f in R.randi_range(6, 14):
 			var p := c0 + Vector2(R.randf_range(-1.8, 1.8), R.randf_range(-1.8, 1.8))
-			if T.clearance(p.x, p.y) < 0.5 and absf(T.lateral_at(T.nearest_idx(p.x, p.y, i, 6), p.x, p.y)) < D.HW + 1.8: continue
+			if T.clearance(p.x, p.y) < 0.5 and absf(T.lateral_at(T.nearest_idx(p.x, p.y, i, 6), p.x, p.y)) < T.hw + 1.8: continue
 			flowers.append([p, hue, R.randf()])
 	var gbase: Color = Color.html(T.def.get("ground", "6cc24a"))
 	if tufts.size() > 0:
@@ -1085,7 +1178,7 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 	var step := maxi(1, int(round(4.5 / T.ds)))
 	for i in range(0, T.N, step):
 		for sg: float in [-1.0, 1.0]:
-			if R.randf() > 0.7: continue
+			if R.randf() > (0.42 if T.kind == "rally" and Q.low else 0.7): continue   # (a stage is long and its trees are close already)
 			var r := R.randf() * wsum; var kind: String = pr.keys()[0]
 			for k in pr:
 				r -= float(pr[k])
@@ -1284,6 +1377,19 @@ func _cone_mesh(radius: float, length: float) -> ArrayMesh:
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
 
 # ======================================================================= cars
+## Rally: the rivals run the stage at the same time as you, as see-through ghosts in their own colours - you race
+## their times, never their bumpers (a stage is one car wide)
+func _ghostify(car: Car) -> void:
+	car.ghost = true
+	var gm := StandardMaterial3D.new(); gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS; gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cc := Color.html(car.color).lerp(Color.WHITE, 0.35); cc.a = 0.4; gm.albedo_color = cc
+	for n in car.root.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: g.visible = false; continue   # (its shadow proxy)
+		g.material_override = gm; g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for n in car.root.find_children("*", "Light3D", true, false): (n as Node3D).visible = false
+
 func _build_cars() -> void:
 	var scr := tx_("scratch"); var crk := tx_("crack"); var ban := tx_("banner")
 	var grid: Array = cfg.grid
@@ -1298,11 +1404,13 @@ func _build_cars() -> void:
 			if p2 == e.color: p2 = "f2f2f2" if e.color != "f2f2f2" else "222831"
 			sty = { "liv": [0, 1, 2, 3, 4, 5, 8, 10][R.randi_range(0, 7)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "" }
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
-		car.weather_grip = W.grip
+		car.weather_grip = W.grip * T.surf_grip()
+		if car.is_player: car.loose = T.surf_loose()
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
 		_add_lights(car)
 		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
-		var i := (T.N - int(round(back / T.ds)) + T.N) % T.N; var lat := 3.2 if k % 2 else -3.2
+		var i := (T.N - int(round(back / T.ds)) + T.N) % T.N; var lat := minf(3.2, T.hw - 1.7) * (1.0 if k % 2 else -1.0)
+		if T.kind == "rally" and not car.is_player: _ghostify(car)
 		car.x = T.x[i] + T.nx[i] * lat; car.y = T.y[i] + T.ny[i] * lat; car.hd = atan2(T.ty[i], T.tx[i])
 		car.px = car.x; car.py = car.y; car.phd = car.hd
 		car.idx = i; car.laps = -1; car.prog = -T.N + i
@@ -1516,7 +1624,8 @@ func _update(dt: float) -> void:
 	if test_gas: inp.gas = true
 	var P := player
 	P.steer_in = inp.steer if test_steer > 9.0 else test_steer
-	_side_assist(P, dt)
+	var stage := T.kind == "rally"
+	if not stage: _side_assist(P, dt)
 	var fwd := P.fwd_speed
 	if P.finished or P.retired:
 		P.throttle = 0; P.brake = 0.4
@@ -1538,10 +1647,10 @@ func _update(dt: float) -> void:
 		if go and (not Q.low or ai_tick % 2 == 0):
 			# browser build: AI drivers think at 60 Hz (physics still runs at 120 Hz)
 			var ah := h * (2.0 if Q.low else 1.0)
-			for ai in ais: ai.update(ah, cars, time)
-			if go: _ai_give_room(ah)
+			for ai in ais: ai.update(ah, [ai.car] if stage else cars, time)
+			if go and not stage: _ai_give_room(ah)
 		Q.add("ai", _t); _t = Q.t()
-		if go: _tow(h)
+		if go and not stage: _tow(h)
 		for c in cars:
 			c.px = c.x; c.py = c.y; c.phd = c.hd
 			if not go:
@@ -1550,8 +1659,9 @@ func _update(dt: float) -> void:
 		Q.add("phys", _t); _t = Q.t()
 		if go:
 			for c in cars: c.cache_corners()
-			for a in cars.size():
-				for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
+			if not stage:
+				for a in cars.size():
+					for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
 			for c in cars: Car.wall_collide(c, T, h)
 			if pacer != null: pacer.step(h, time, cars)
 			_stats(h)
@@ -1562,6 +1672,14 @@ func _update(dt: float) -> void:
 	var _te := Q.t()
 	# effects
 	for c in cars:
+		if c.ghost:
+			if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
+			continue
+		# a loose stage: every wheel throws a plume, more with speed and sliding
+		if stage and c.speed > 7:
+			var rate: float = dt * (6.0 + c.speed * 0.35 + c.slip * 20.0) * (0.6 if Q.low else 1.0)
+			for wi in [2, 3]:
+				if randf() < rate: fx.dust(c.wheels[wi].wx, c.wheels[wi].wy, c.vx, c.vy, c.speed > 20)
 		var e: float = c.dmg.engine
 		if e < 0.6 and randf() < (0.6 - e) * 2.2 * dt * 30: fx.puff(c.x + cos(c.hd) * c.L2 * 0.6, c.y + sin(c.hd) * c.L2 * 0.6, 1.1, e < 0.3, c.vx, c.vy)
 		if W.wet and c.speed > 6:
@@ -1581,11 +1699,11 @@ func _update(dt: float) -> void:
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
 	# riding the kerbs: a fast buzz through the camera and a tick in the hand
 	kerb_on = 0
-	if P.speed > 8 and P.idx >= 0 and absf(T.curv[P.idx]) >= 1.0 / 75:
+	if T.kind == "road" and P.speed > 8 and P.idx >= 0 and absf(T.curv[P.idx]) >= 1.0 / 75:
 		var on := 0
 		for i in 4:
 			var Wh: Dictionary = P.wheels[i]; var lat := absf(T.lateral_at(P.idx, Wh.wx, Wh.wy))
-			if lat > D.HW - 0.1 and lat < D.HW + 1.3: on += 1
+			if lat > T.hw - 0.1 and lat < T.hw + 1.3: on += 1
 		kerb_on = on
 		if on > 0:
 			fx.rumble(0.05 + 0.025 * on + P.speed * 0.0012)
@@ -1604,7 +1722,7 @@ func _update(dt: float) -> void:
 	rumble_t -= dt
 	if rumble_t <= 0 and P.speed > 6:
 		var off: float = absf(T.lateral_at(P.idx, P.x, P.y))
-		var kerb: bool = off > D.HW - 1 and off < D.HW + 1.6 and absf(T.curv[P.idx]) > 1.0 / 75
+		var kerb: bool = T.kind == "road" and off > T.hw - 1 and off < T.hw + 1.6 and absf(T.curv[P.idx]) > 1.0 / 75
 		var grass := false; var hub := false
 		for Wh in P.wheels: if Wh.grass or Wh.gravel: grass = true
 		for Dw in P.dmg.wheels: if Dw.off: hub = true
@@ -1892,7 +2010,7 @@ func _draw(dt: float) -> void:
 		for i in cars.size():
 			var c: Car = cars[i]
 			var h: float = c.phd + wrapf(c.hd - c.phd, -PI, PI) * alpha
-			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y)), Vector3(c.ix, 0.04, c.iy)))
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y) * (0.0 if c.ghost else 1.0)), Vector3(c.ix, 0.04, c.iy)))
 	Q.add("carrender", _tr)
 	var P := player
 	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)
@@ -1982,9 +2100,22 @@ func finish_race() -> void:
 	var ord := order(); var res := []
 	for k in ord.size():
 		var c: Car = ord[k]
-		res.append({ "name": c.name, "isPlayer": c.is_player, "carName": c.spec.name, "color": c.color, "dnf": c.wrecked or c.retired, "pos": k + 1, "time": c.finish_time if c.finished else null })
+		var ft = c.finish_time if c.finished else null
+		if T.kind == "rally" and not c.finished and not (c.wrecked or c.retired) and c.prog > 0 and time > 1.0:
+			# a stage is against the clock: a rival still out there is given the time its pace so far would bring it home in
+			var total := float(cfg.laps * T.N)
+			ft = time * total / maxf(1.0, float(c.prog))
+		res.append({ "name": c.name, "isPlayer": c.is_player, "carName": c.spec.name, "color": c.color, "dnf": c.wrecked or c.retired, "pos": k + 1, "time": ft })
+	if T.kind == "rally":
+		res.sort_custom(func(a, b2):
+			if a.dnf != b2.dnf: return not a.dnf
+			if a.time == null or b2.time == null: return a.time != null
+			return a.time < b2.time)
+		for k in res.size(): res[k].pos = k + 1
 	var P := player
-	var out := { "results": res, "playerPos": ord.find(P) + 1, "dnf": P.wrecked or P.retired, "best": best, "dmg": P.serialize_damage(), "report": Save.damage_report(P.dmg, P.spec) }
+	var ppos := ord.find(P) + 1
+	for r in res: if r.isPlayer: ppos = r.pos
+	var out := { "results": res, "playerPos": ppos, "dnf": P.wrecked or P.retired, "best": best, "dmg": P.serialize_damage(), "report": Save.damage_report(P.dmg, P.spec) }
 	var fastest := best != null
 	for c in field_best:
 		if c != P and best != null and field_best[c] < best: fastest = false

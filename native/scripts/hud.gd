@@ -344,6 +344,7 @@ func _draw_hud() -> void:
 		_slant(gc, GLASS)
 		_text(gc.position + Vector2(14 * u, 15 * u), "AHEAD", int(10 * u), MUTE, font_b)
 		_text(gc.position + Vector2(12 * u, 33 * u), "+%.1fs" % gap_s, int(15 * u), YEL if gap_s < 1.0 else Color.WHITE, font_i)
+	if race.T.kind == "rally": _draw_notes(u, s)
 	# --- damage glyph (only the parts that are hurt light up) ---
 	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
 	var dg := Rect2(x0, y0 + 46 * u, 30 * u, 44 * u)
@@ -438,7 +439,7 @@ func _draw_hud() -> void:
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
-	var ty := 12 * u
+	var ty := (74.0 if race.T.kind == "rally" else 12.0) * u   # (under the pace notes on a stage)
 	if lights_vis:
 		var lr := Rect2(s.x / 2 - 54 * u, 10 * u, 108 * u, 30 * u)
 		_slant(lr, GLASS_HI)
@@ -502,6 +503,55 @@ func _draw_hud() -> void:
 		_flush_text(); _draw_menu()
 
 # ---------------- pause menu ----------------
+## Rally pace notes: the co-driver's next call at the top of the screen - which way, how fast (6 flat out .. 1 slow,
+## or HAIRPIN), long / tightens / opens - with the distance to it, and the call after if it follows close behind
+var _note_on := -1
+const NOTE_SWEEP := [175.0, 125.0, 100.0, 80.0, 62.0, 46.0, 32.0]
+func _note_arrow(c: Vector2, r: float, dir: int, g: int, col: Color, w: float) -> void:
+	var sw := deg_to_rad(NOTE_SWEEP[clampi(g, 0, 6)])
+	# an arc rising from the bottom of the icon and curving off to the side the corner goes
+	var cc := c + Vector2(dir * r, r * 0.55)
+	var a0 := PI if dir > 0 else 0.0
+	var pts := PackedVector2Array()
+	for k in 17:
+		var t := float(k) / 16.0; var a := a0 - dir * sw * t
+		pts.append(cc + Vector2(cos(a), -sin(a)) * r)
+	# keep the shaft straight up into the bend
+	pts.insert(0, pts[0] + Vector2(0, r * 0.5))
+	draw_polyline(pts, col, w, true)
+	var e := pts[pts.size() - 1]; var dvec := (e - pts[pts.size() - 2]).normalized(); var nv := Vector2(-dvec.y, dvec.x)
+	draw_colored_polygon(PackedVector2Array([e + dvec * w * 1.6, e - dvec * w * 0.6 + nv * w * 1.5, e - dvec * w * 0.6 - nv * w * 1.5]), col)
+
+func _draw_notes(u: float, s: Vector2) -> void:
+	var notes: Array = race.T.pace_notes(); var P = race.player
+	if notes.is_empty() or P.idx < 0 or P.finished: return
+	var N: int = race.T.N; var ds: float = race.T.ds
+	var best := -1; var bd := 1e9
+	for k in notes.size():
+		var d: int = (int(notes[k][0]) - P.idx + N) % N
+		if d * ds < bd: bd = d * ds; best = k
+	if best < 0 or bd > 170.0: return
+	if best != _note_on:
+		_note_on = best; Sound.play("click", 0.28, 1.35)
+	var nt: Array = notes[best]
+	var nx: Array = notes[(best + 1) % notes.size()]
+	var gap: float = ((int(nx[0]) - int(nt[0]) + N) % N) * ds
+	var w := (178.0 if gap < 60.0 else 128.0) * u
+	var r := Rect2(s.x / 2 - w / 2, 10 * u, w, 58 * u)
+	_slant(r, Color(0.12, 0.11, 0.16, 0.8))
+	var dir: int = nt[1]; var g: int = nt[2]
+	var col := Color.WHITE if g >= 3 else (YEL if g >= 1 else Color("f2727a"))
+	_note_arrow(r.position + Vector2(30 * u, 30 * u), 11 * u, dir, g, col, 4.0 * u)
+	var call: String = ("HAIRPIN " if g == 0 else "") + ("L" if dir < 0 else "R") + ("" if g == 0 else str(g))
+	_text(r.position + Vector2(54 * u, 31 * u), call, int(24 * u), col, font_i)
+	var mod: String = str(nt[3]).to_upper()
+	_text(r.position + Vector2(55 * u, 48 * u), (mod + "  " if mod != "" else "") + "%d m" % int(round(bd / 10.0) * 10), int(10 * u), MUTE, font_b)
+	if gap < 60.0:
+		var c2 := Color(1, 1, 1, 0.75)
+		_text(r.position + Vector2(w - 62 * u, 22 * u), "INTO", int(9 * u), MUTE, font_b)
+		_note_arrow(r.position + Vector2(w - 48 * u, 38 * u), 7 * u, int(nx[1]), int(nx[2]), c2, 2.6 * u)
+		_text(r.position + Vector2(w - 34 * u, 44 * u), ("L" if int(nx[1]) < 0 else "R") + ("H" if int(nx[2]) == 0 else str(nx[2])), int(15 * u), c2, font_i)
+
 var menu_btns: Array = []
 func pause_menu(on: bool) -> void:
 	paused_ui = on; touches.clear(); queue_redraw()

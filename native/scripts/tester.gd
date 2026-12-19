@@ -58,8 +58,10 @@ func _ready() -> void:
 		for k in seen: print("  ORPHAN x", seen[k], " ", k)
 	elif args.has("careersoak"):
 		# a whole championship per tier, through standings and payouts
-		for ti in [0, 3]:
-			Save.reset(); Save.S.opt.tut = true; Save.S.unlocked = 3; Save.S.money = 50000
+		var tis: Array = [0, 3] if str(args.careersoak) in ["", "true"] else Array(str(args.careersoak).split(",")).map(func(v): return int(v))
+		for ti in tis:
+			Save.reset(); Save.S.opt.tut = true; Save.S.money = 50000
+			if str(args.careersoak) in ["", "true"]: Save.S.unlocked = 3
 			main.ui.new_champ(ti)
 			var guard := 0
 			while Save.S.champ != null and guard < 8:
@@ -67,6 +69,8 @@ func _ready() -> void:
 				var rnd: int = Save.S.champ.round; var trk: String = D.TIERS[ti].rounds[rnd].track
 				var m0: int = Save.S.money
 				main.ui.race_champ(); await _frames(3)
+				var wt := 0
+				while (main.race == null or not main.race.active) and wt < 3000: await get_tree().process_frame; wt += 1
 				var R: Race = main.race; R.active = false
 				var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.74, true); R.ais.append(bot)
 				var steps := 0; var ok := false
@@ -76,8 +80,9 @@ func _ready() -> void:
 						R.active = true; R.finish_race(); await _frames(3); ok = true; break
 					if steps % 600 == 0: await get_tree().process_frame
 				print("CAREER tier %d round %d (%s): %s, money %+d, xp level %d" % [ti, rnd + 1, trk, "ok" if ok else "DID NOT FINISH", Save.S.money - m0, Progress.level()])
+				if not ok: print("  player laps=%d/%d idx=%d spd=%.1f wrecked=%s finished=%s t=%.1f lat=%.1f" % [R.player.laps, R.cfg.laps, R.player.idx, R.player.speed, R.player.wrecked, R.player.finished, R.time, R.T.lateral_at(R.player.idx, R.player.x, R.player.y)])
 				if not ok: break
-			print("CAREER tier %d done: champ cleared=%s unlocked=%d won=%s" % [ti, str(Save.S.champ == null), Save.S.unlocked, JSON.stringify(Save.S.won)])
+			print("CAREER tier %d done: champ cleared=%s unlocked=%d unl=%s won=%s" % [ti, str(Save.S.champ == null), Save.S.unlocked, JSON.stringify(Save.S.get("unl", {})), JSON.stringify(Save.S.won)])
 	elif args.has("tutshot"):
 		Save.S.opt.tut = false; main.ui.welcomed = false; main.ui.title(); await _frames(20); await _snap("welcome")
 	elif args.has("settings"):
@@ -184,6 +189,10 @@ func _shot_menu(which: String) -> void:
 	match which:
 		"garage": main.ui.garage()
 		"quick": main.ui.quick()
+		"quick_rally": main.ui.q.kind = "rally"; main.ui.q.track = "rally_forest"; main.ui.q.laps = 2; main.ui.quick()
+		"quick_oval": main.ui.q.kind = "oval"; main.ui.q.track = "oval_speedway"; main.ui.q.laps = 10; main.ui.quick()
+		"career_rally": main.ui.ckind = "rally"; main.ui.screen_kind_fresh = false; main.ui.career()
+		"trials_oval": main.ui.tkind = "oval"; main.ui.tsel = "oval_bowl"; main.ui.trials()
 		"career": main.ui.career()
 		"title": main.ui.title()
 		"sideref":
@@ -985,6 +994,9 @@ func _handling() -> void:
 		for st in [0.5, 0.8, 0.95, 1.0]:
 			var c := Car.new(D.car_by_id("kestrel"), { "name": "t", "isPlayer": pl, "color": "C80ADC", "up": {}, "dmg": null, "num": 1, "style": null })
 			c.vx = 32.0; c.hd = 0.0; c.throttle = 1.0; c.steer_boost = 1.15 if pl else 1.0
+			if argv.has("--loose"):
+				c.weather_grip = 0.8; c.vx = 26.0
+				if pl: c.loose = 0.6
 			var h := 1.0 / 120.0; var max_side := 0.0; var t_turn := -1.0; var head0 := 0.0; var spd_end := 0.0; var side_end := 0.0
 			for i in 360:
 				c.steer_in = st if i < 240 else 0.0

@@ -77,7 +77,7 @@ func _build_profile() -> void:
 	var tighter := 0.9 + 0.1 * line_k          # a tidier line is a tighter line: a bit slower through the turn
 	for i in N:
 		var R := T.lineR[i] * tighter; var s := 30.0
-		for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * D.G * R))
+		for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk(i) * D.G * R))
 		profile[i] = s
 	var dec := car.lat_mu(15) * D.G * brake_k
 	for p in 2:
@@ -125,7 +125,7 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 	var mine := base + wander_a * sin(race_time * wander_f * TAU + wander_ph) + lane * lane_w
 	# go round it when it's no quicker than us (a car that has slowed right down: always)
 	if blocker != null and (sp > blocker.o.speed - bold or blocker.o.wrecked or blocker.o.speed < vt_here * 0.8):
-		var lim := D.HW - 1.3; var ol: float = blocker.lat
+		var lim := T.hw - 1.3; var ol: float = blocker.lat
 		var side := -1.0 if ol > _tgt(i) else 1.0
 		var gapw := 3.6 - 0.4 * bold
 		var tgt := ol + side * gapw
@@ -142,7 +142,7 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		if d2 < bd2:
 			bd2 = d2; best = q
 	li = i if bd2 > 400 else best
-	var lat := clampf(_tgt(li) + offset, -(D.HW - 1.1), D.HW - 1.1)
+	var lat := clampf(_tgt(li) + offset, -(T.hw - 1.1), T.hw - 1.1)
 	var tx := T.x[li] + T.nx[li] * lat; var ty := T.y[li] + T.ny[li] * lat
 	var lhd := T.lhd[(li + int(round(sp * 0.08 / T.ds))) % N]
 	var e := (tx - c.x) * -sin(lhd) + (ty - c.y) * cos(lhd)
