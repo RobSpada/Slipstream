@@ -245,6 +245,81 @@ func lane_near(lat: float) -> int:
 		if absf(L[k] - lat) < absf(L[best] - lat): best = k
 	return best
 
+## ---------- oval banking, in 3D ----------
+## The turns are tilted up the outside: the racing surface pivots on its inside edge (the flat apron stays at
+## ground level) and climbs at the banking angle to the outside wall; behind the wall a grassy embankment carries
+## that height and slopes back down to the ground. Everything here is visual (the racing itself stays on the flat
+## map); cars, walls, marks and particles all sit on this surface.
+const EMB_TOP := 4.5     # flat top of the embankment behind the outside wall (m)
+const EMB_SLOPE := 1.3   # its back slope: metres out per metre down
+func banked() -> bool: return kind == "oval" and float(def.get("bank", 0.0)) > 0.0
+
+## outer-positive lateral coordinate: -hw at the inside edge, +hw at the outside edge
+func out_lat(lat: float) -> float: return -turn_sg * lat
+
+## height of the racing surface's outside edge at sample position fi (fractional index)
+func edge_h(fi: float) -> float:
+	var i0 := int(floorf(fi)) % N; var t := fi - floorf(fi)
+	return 2.0 * hw * tan(lerpf(bank[i0], bank[(i0 + 1) % N], t))
+
+## height of the oval's surface at fractional index fi, lateral offset lat
+func surf_h(fi: float, lat: float) -> float:
+	if not banked(): return 0.0
+	var o := out_lat(lat)
+	if o <= -hw: return 0.0
+	var i0 := int(floorf(fi)) % N; var t := fi - floorf(fi)
+	var tb := tan(lerpf(bank[i0], bank[(i0 + 1) % N], t))
+	if o <= hw: return (o + hw) * tb
+	var H := 2.0 * hw * tb
+	var wo := lerpf(wall(i0, -turn_sg), wall((i0 + 1) % N, -turn_sg), t)
+	var top := wo + 0.75 + EMB_TOP
+	if o <= top: return H
+	return maxf(0.0, H - (o - top) / EMB_SLOPE)
+
+## the surface's up vector at a point on the racing surface (tilted toward the inside on the banking)
+func surf_up(fi: float, lat: float) -> Vector3:
+	if not banked(): return Vector3.UP
+	var o := out_lat(lat)
+	if o <= -hw or o >= hw: return Vector3.UP
+	var i0 := int(floorf(fi)) % N
+	var tb := tan(lerpf(bank[i0], bank[(i0 + 1) % N], fi - floorf(fi)))
+	# the surface rises toward the outside (-turn_sg * n), so its normal leans toward the inside
+	return (Vector3.UP + Vector3(nx[i0], 0, ny[i0]) * turn_sg * tb).normalized()
+
+## fast lookup for anything that only has a world position (skid marks, sparks, dust): a 2 m height grid
+var hg := PackedFloat32Array(); var hg_x0 := 0.0; var hg_y0 := 0.0; var hg_w := 0; var hg_h := 0
+const HGS := 2.0
+func _build_hgrid() -> void:
+	if not banked(): return
+	var mnx := 1e9; var mny := 1e9; var mxx := -1e9; var mxy := -1e9
+	for i in N:
+		mnx = minf(mnx, x[i]); mxx = maxf(mxx, x[i]); mny = minf(mny, y[i]); mxy = maxf(mxy, y[i])
+	var pad := 80.0
+	hg_x0 = mnx - pad; hg_y0 = mny - pad
+	hg_w = int(ceil((mxx - mnx + 2 * pad) / HGS)) + 1; hg_h = int(ceil((mxy - mny + 2 * pad) / HGS)) + 1
+	hg.resize(hg_w * hg_h); hg.fill(0.0)
+	for i in N:
+		var H := edge_h(i)
+		if H < 0.05: continue
+		var o0 := -hw; var o1 := wall(i, -turn_sg) + 0.75 + EMB_TOP + H * EMB_SLOPE
+		var o := o0
+		while o <= o1:
+			var lat := -turn_sg * o
+			var px := x[i] + nx[i] * lat; var py := y[i] + ny[i] * lat
+			var cx := int(round((px - hg_x0) / HGS)); var cy := int(round((py - hg_y0) / HGS))
+			if cx >= 0 and cy >= 0 and cx < hg_w and cy < hg_h:
+				var k := cy * hg_w + cx
+				hg[k] = maxf(hg[k], surf_h(i, lat))
+			o += 0.8
+func h_at(px: float, py: float) -> float:
+	if hg.is_empty(): return 0.0
+	var fx := (px - hg_x0) / HGS; var fy := (py - hg_y0) / HGS
+	var ix := int(floorf(fx)); var iy := int(floorf(fy))
+	if ix < 0 or iy < 0 or ix >= hg_w - 1 or iy >= hg_h - 1: return 0.0
+	var tx2 := fx - ix; var ty2 := fy - iy
+	var a := lerpf(hg[iy * hg_w + ix], hg[iy * hg_w + ix + 1], tx2); var b := lerpf(hg[(iy + 1) * hg_w + ix], hg[(iy + 1) * hg_w + ix + 1], tx2)
+	return lerpf(a, b, ty2)
+
 ## cornering grip multiplier from the banking (1 on flat ground)
 func gk(i: int) -> float:
 	return 1.0 + 1.15 * bank[i] if kind == "oval" else 1.0
@@ -367,11 +442,22 @@ func _runoff() -> void:
 	if not Q.flag("nowallclean"): _clean_walls()
 	# oval banking: steepest in the middle of the turns, flat on the straights
 	bank.resize(N)
+	# from a well-smoothed curvature: the banking must flow, a sample's noise would ripple the whole wall
+	var ks := PackedFloat32Array(); ks.resize(N)
+	for i in N: ks[i] = absf(curv[i])
+	for rep in 3:
+		var o := PackedFloat32Array(); o.resize(N); var w := 10
+		for i in N:
+			var acc := 0.0
+			for d in range(-w, w + 1): acc += ks[(i + d + N) % N]
+			o[i] = acc / (2 * w + 1)
+		ks = o
 	var kmax := 0.0
-	for i in N: kmax = maxf(kmax, absf(curv[i]))
+	for i in N: kmax = maxf(kmax, ks[i])
 	for i in N:
-		var f := clampf(absf(curv[i]) / maxf(kmax, 1e-6), 0.0, 1.0)
+		var f := clampf(ks[i] / maxf(kmax, 1e-6), 0.0, 1.0)
 		bank[i] = float(def.get("bank", 0.0)) * f * f * (3.0 - 2.0 * f) if kind == "oval" else 0.0
+	_build_hgrid()
 	for i in N:
 		gp[i] = HW + 3.0 if (gvp[i] > 0.5 and wp[i] > HW + 7.0) else 0.0
 		gn[i] = HW + 3.0 if (gvn[i] > 0.5 and wn[i] > HW + 7.0) else 0.0

@@ -275,6 +275,28 @@ func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 	# no shadow casting: a 20 cm kerb's own shadow map self-shadows its flat top (it all went dark)
 	var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
+var bank_on := false
+var cam_h := 0.0
+## the oval surface's height under a world point that lies across the track from fractional sample fi
+func _bank_y(fi: float, p: Vector2) -> float:
+	var i0 := int(floorf(fi)) % T.N; var i1 := (i0 + 1) % T.N; var t := fi - floorf(fi)
+	var c := Vector2(lerpf(T.x[i0], T.x[i1], t), lerpf(T.y[i0], T.y[i1], t))
+	var n := Vector2(lerpf(T.nx[i0], T.nx[i1], t), lerpf(T.ny[i0], T.ny[i1], t)).normalized()
+	return T.surf_h(fi, (p - c).dot(n))
+
+func _bank_n(fi: float, p: Vector2) -> Vector3:
+	var i0 := int(floorf(fi)) % T.N; var i1 := (i0 + 1) % T.N; var t := fi - floorf(fi)
+	var c := Vector2(lerpf(T.x[i0], T.x[i1], t), lerpf(T.y[i0], T.y[i1], t))
+	var n := Vector2(lerpf(T.nx[i0], T.nx[i1], t), lerpf(T.ny[i0], T.ny[i1], t)).normalized()
+	var lat := (p - c).dot(n)
+	var o := T.out_lat(lat)
+	if o > T.hw:
+		# the embankment's back slope leans away from the track
+		var top := T.wall(i0, -T.turn_sg) + 0.75 + T.EMB_TOP
+		if o > top + 0.1 and T.edge_h(fi) > 0.05: return (Vector3.UP + Vector3(n.x, 0, n.y) * (-T.turn_sg) / T.EMB_SLOPE).normalized()
+		return Vector3.UP
+	return T.surf_up(fi, lat)
+
 ## world_uv > 0: texture laid flat in world space (1 / world_uv metres per tile), never stretched along the track
 func strip(fn: Callable, mat: Material, uv_scale := 0.08, world_uv := 0.0) -> MeshInstance3D:
 	var run := maxi(10, int(100.0 / T.ds)); var first: MeshInstance3D = null
@@ -303,6 +325,9 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int,
 			var e0b: Vector2 = Track.cr2(pa[0], a[0], b[0], c[0], tb); var e1b: Vector2 = Track.cr2(pa[1], a[1], b[1], c[1], tb)
 			var ha: float = a[3]
 			var p0 := Vector3(e0a.x, ha, e0a.y); var p1 := Vector3(e1a.x, ha, e1a.y); var q0 := Vector3(e0b.x, ha, e0b.y); var q1 := Vector3(e1b.x, ha, e1b.y)
+			if bank_on:
+				# on an oval's banking every strip lies on the tilted surface
+				p0.y += _bank_y(i + ta, e0a); p1.y += _bank_y(i + ta, e1a); q0.y += _bank_y(i + tb, e0b); q1.y += _bank_y(i + tb, e1b)
 			var v0 := (i + ta) * T.ds * uv_scale; var v1 := (i + tb) * T.ds * uv_scale
 			var ca0: Color = (a[2] as Color).lerp(b[2], ta); var cb0: Color = (a[2] as Color).lerp(b[2], tb)
 			var ca1: Color = ((a[4] if two else a[2]) as Color).lerp(b[4] if two else b[2], ta); var cb1: Color = ((a[4] if two else a[2]) as Color).lerp(b[4] if two else b[2], tb)
@@ -314,7 +339,9 @@ func _strip_part(fn: Callable, mat: Material, uv_scale: float, i0: int, i1: int,
 				var tv: Array = tri
 				if ((tv[1][0] as Vector3) - tv[0][0]).cross((tv[2][0] as Vector3) - tv[0][0]).y > 0: tv = [tv[0], tv[2], tv[1]]
 				for vv in tv:
-					V.append(vv[0]); U.append(vv[1]); C.append(vv[2]); Nn.append(Vector3.UP)
+					V.append(vv[0]); U.append(vv[1]); C.append(vv[2])
+					# tilted: light it as the slope it is (the surface's own normal, smooth across the triangles)
+					Nn.append(_bank_n(i + (ta if vv[1].y == v0 else tb), Vector2(vv[0].x, vv[0].z)) if bank_on else Vector3.UP)
 	if V.size() == 0: return null      # (nothing on this stretch: create nothing, so nothing is left unfreed)
 	var mi := MeshInstance3D.new()
 	if world_uv > 0.0:
@@ -530,6 +557,8 @@ func _build_track() -> void:
 	# asphalt colour by landscape: sun-bleached and warm in the desert, fresh and dark at the docks
 	var at: Color = { "desert": Color(1.12, 1.04, 0.92), "city": Color(0.86, 0.86, 0.88), "alpine": Color(0.98, 1.0, 1.04), "italy": Color(1.05, 1.0, 0.94) }.get(TH.biome, Color(1, 1, 1))
 	var rally := T.kind == "rally"; var oval := T.kind == "oval"
+	bank_on = T.banked()
+	Fx.bank_T = T if bank_on else null
 	var loose_c := Color.html(TH.get("surf", "c4ab84")) * dim; loose_c.a = 1.0
 	var loose_m: StandardMaterial3D = vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
 	if rally:
@@ -561,6 +590,17 @@ func _build_track() -> void:
 		strip(func(i): return [T.P(i, isg * T.hw), T.P(i, isg * (T.hw + 5.5)), apron, 0.019], road)
 		var yl := Color.html(TH.get("paint", ["ffffff", "f2cf75"])[1]) * (dim * 0.9); yl.a = 1.0
 		strip(func(i): return [T.P(i, isg * (T.hw - 0.4)), T.P(i, isg * (T.hw - 0.1)), yl, 0.03], road)
+		# up at the top of the banking: a concrete strip to the foot of the wall, and behind the wall the
+		# embankment that carries the height, grass on top, sloping back down to the ground
+		var osg := -isg
+		strip(func(i): return [T.P(i, osg * (T.hw - 0.02)), T.P(i, osg * (T.wall(i, osg) + 0.3)), apron * 0.92, 0.02], road)
+		var emb := ground_at(T.x[0], T.y[0], gc) * 1.04; emb.a = 1.0
+		var emb2 := emb * 0.9; emb2.a = 1.0
+		strip(func(i): return [T.P(i, osg * (T.wall(i, osg) + 0.7)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), emb, 0.0], road)
+		strip(func(i):
+			var H := T.edge_h(i)
+			if H < 0.05: return null
+			return [T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 0.3)), emb, 0.0, emb2], road)
 	else:
 		# palette tarmac: a warm violet grey, the racing line a soft shade darker
 		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
@@ -606,7 +646,7 @@ func _build_track() -> void:
 	for k in (0 if rally else 9):
 		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
 		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
-		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03, p.y), T.yaw(i), null, false)
+		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03 + (T.surf_h(i, 3.2 if k % 2 else -3.2) if bank_on else 0.0), p.y), T.yaw(i), null, false)
 	# barriers: concrete blocks alternating white / red with a dark base (mesh + collision)
 	var wall_a := Color.html(TH.wall[0]) * 0.95; var wall_b := Color.html(TH.wall[1]) * 0.9
 	# soft look: chunky rounded blocks - a 0.7 m thick barrier with a fully rounded top, like big soft toy bricks
@@ -661,22 +701,24 @@ func _build_track() -> void:
 					var da := (T.Pc(ua, sg * (wi + 1.0)) - a).normalized(); var db := (T.Pc(ub, sg * (wj + 1.0)) - bq).normalized()
 					var col: Color = wall_a if (i / 3) % 2 == 0 else wall_b
 					if rally: col = wall_a.lerp(wall_b, 0.5 + 0.5 * sin(i * 0.37))
+					var hA := T.surf_h(ua, sg * wi) if bank_on else 0.0; var hB := T.surf_h(ub, sg * wj) if bank_on else 0.0
 					for k in prof.size() - 1:
 						var p0: Array = prof[k]; var p1: Array = prof[k + 1]
 						if p0[0] == p1[0] and p0[1] == p1[1]: continue
 						var c0: Color = dark if p0[4] else col; var c1: Color = dark if p1[4] else col
-						var A0 := Vector3(a.x + da.x * p0[0], p0[1], a.y + da.y * p0[0]); var A1 := Vector3(a.x + da.x * p1[0], p1[1], a.y + da.y * p1[0])
-						var B0 := Vector3(bq.x + db.x * p0[0], p0[1], bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1], bq.y + db.y * p1[0])
+						var A0 := Vector3(a.x + da.x * p0[0], p0[1] + hA, a.y + da.y * p0[0]); var A1 := Vector3(a.x + da.x * p1[0], p1[1] + hA, a.y + da.y * p1[0])
+						var B0 := Vector3(bq.x + db.x * p0[0], p0[1] + hB, bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1] + hB, bq.y + db.y * p1[0])
 						var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
 						var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
 						wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
-					faces.append_array([Vector3(a.x, 0, a.y), Vector3(bq.x, 0, bq.y), Vector3(a.x, 1.2, a.y), Vector3(bq.x, 0, bq.y), Vector3(bq.x, 1.2, bq.y), Vector3(a.x, 1.2, a.y)])
+					faces.append_array([Vector3(a.x, hA, a.y), Vector3(bq.x, hB, bq.y), Vector3(a.x, 1.2 + hA, a.y), Vector3(bq.x, hB, bq.y), Vector3(bq.x, 1.2 + hB, bq.y), Vector3(a.x, 1.2 + hA, a.y)])
 			if wp.is_empty(): continue
 			var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_NORMAL] = wn; warr[Mesh.ARRAY_COLOR] = wc
 			var wmesh := ArrayMesh.new(); wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warr)
 			var wmi := MeshInstance3D.new(); wmi.mesh = wmesh; wmi.material_override = wall_m; add_child(wmi)
 	var wb := StaticBody3D.new(); wb.collision_layer = 1; var wcs := CollisionShape3D.new(); var cps := ConcavePolygonShape3D.new(); cps.backface_collision = true; cps.set_faces(faces); wcs.shape = cps; wb.add_child(wcs); add_child(wb)
 	if oval: _catch_fence(-T.turn_sg)
+	if bank_on: _bank_collider()
 	# start/finish: a bold three-row chequered line, and a chunky cartoon gantry - candy-striped round pillars,
 	# a fat chequered beam with rounded ends, the SLIPSTREAM sign on top and five start-light pods underneath
 	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(2.4, T.hw * 2); line.mesh = lq
@@ -684,6 +726,9 @@ func _build_track() -> void:
 	lm.uv1_scale = Vector3(1, 1, 1); if W.night: lm.albedo_color = Color(0.5, 0.5, 0.55)
 	toon(lm); line.material_override = lm
 	line.position = Vector3(T.x[0], 0.045, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
+	if bank_on:
+		var up0 := T.surf_up(0, 0.0)
+		line.transform = Transform3D(Basis(Quaternion(Vector3.UP, up0)) * Basis(Vector3.UP, T.yaw(0)), Vector3(T.x[0], 0.06 + T.surf_h(0, 0.0), T.y[0]))
 	var gantry := Node3D.new(); gantry.position = Vector3(T.x[0], 0, T.y[0]); gantry.rotation.y = T.yaw(0); add_child(gantry)
 	var gw0: float = minf(T.wp[0], T.hw + 5.0); var gn0: float = minf(T.wn[0], T.hw + 5.0)
 	var nf := 0.55 if W.night else 1.0
@@ -972,6 +1017,23 @@ func _build_track() -> void:
 
 ## trackside dressing, all merged or instanced (a handful of draw calls): rubber in the braking zones and patched
 ## asphalt, stacked tyre walls behind the gravel, marshal posts with flags, grass tufts and wildflowers
+## the banked surface as a collider, so wreckage tumbles down the banking instead of falling through it
+func _bank_collider() -> void:
+	var f := PackedVector3Array(); var osg := -T.turn_sg
+	var lat_of := func(i: int, o: float) -> Vector3:
+		var lat := osg * o; var p := T.P(i, lat); return Vector3(p.x, T.surf_h(i, lat), p.y)
+	var step := 2
+	for i in range(0, T.N, step):
+		var j := (i + step) % T.N
+		if T.edge_h(i) < 0.05 and T.edge_h(j) < 0.05: continue
+		var os := [-T.hw, T.hw, T.wall(i, osg) + 0.75 + T.EMB_TOP, T.wall(i, osg) + 0.75 + T.EMB_TOP + T.edge_h(i) * T.EMB_SLOPE]
+		for k in os.size() - 1:
+			var a0: Vector3 = lat_of.call(i, os[k]); var a1: Vector3 = lat_of.call(i, os[k + 1])
+			var b0: Vector3 = lat_of.call(j, os[k]); var b1: Vector3 = lat_of.call(j, os[k + 1])
+			f.append_array([a0, b0, a1, b0, b1, a1])
+	var sb := StaticBody3D.new(); sb.collision_layer = 1; var cs := CollisionShape3D.new(); var cp := ConcavePolygonShape3D.new()
+	cp.backface_collision = true; cp.set_faces(f); cs.shape = cp; sb.add_child(cs); add_child(sb)
+
 ## an oval's catch fence on top of the outside wall: posts every few metres and three cables, all one mesh
 ## rally fans: little groups standing behind the banks on the outside of the slow corners
 func _stage_fans(R: RandomNumberGenerator, crowd: Array) -> void:
@@ -994,10 +1056,13 @@ func _catch_fence(sg: float) -> void:
 	for i in range(0, T.N, step):
 		var o := T.wall(i, sg) + 0.25 + 0.4
 		var p := T.P(i, sg * o); var q := T.P(i + step, sg * (T.wall((i + step) % T.N, sg) + 0.65))
-		fb.add(Geo.box(0.12, 4.0, 0.12), post, "t", Geo.M(p.x, 1.1 + 2.0, p.y))
+		var hp := T.surf_h(i, sg * o); var hq := T.surf_h(i + step, sg * o)
+		fb.add(Geo.box(0.12, 4.0, 0.12), post, "t", Geo.M(p.x, 1.1 + 2.0 + hp, p.y))
 		var d := q - p; var ln := d.length(); var yaw := -atan2(d.y, d.x)
+		var d3 := Vector3(q.x - p.x, hq - hp, q.y - p.y); var ln3 := d3.length()
+		var bas := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, -atan2(hq - hp, ln))   # (the cables follow the slope)
 		for hgt: float in [2.2, 3.7, 5.0]:
-			fb.add(Geo.box(ln, 0.05, 0.05), cable, "t", Transform3D(Basis(Vector3.UP, yaw), Vector3((p.x + q.x) / 2, hgt, (p.y + q.y) / 2)))
+			fb.add(Geo.box(ln3, 0.05, 0.05), cable, "t", Transform3D(bas, Vector3((p.x + q.x) / 2, hgt + (hp + hq) / 2, (p.y + q.y) / 2)))
 	var mi := MeshInstance3D.new(); mi.mesh = fb.build(); mi.material_override = vc_mat(null, 0.8); add_child(mi)
 
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
@@ -1408,6 +1473,7 @@ func _build_cars() -> void:
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
 		if T.kind == "oval": car.draft_k = 1.35; car.crisp = true
+		if T.banked(): car.bank_T = T
 		if car.is_player: car.loose = T.surf_loose()
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
 		_add_lights(car)
@@ -2037,7 +2103,7 @@ func _draw(dt: float) -> void:
 		for i in cars.size():
 			var c: Car = cars[i]
 			var h: float = c.phd + wrapf(c.hd - c.phd, -PI, PI) * alpha
-			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y) * (0.0 if c.ghost else 1.0)), Vector3(c.ix, 0.04, c.iy)))
+			mm.set_instance_transform(i, Transform3D(Basis(Quaternion(Vector3.UP, c.vis_up)) * Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y) * (0.0 if c.ghost else 1.0)), Vector3(c.ix, 0.04 + c.vis_y, c.iy)))
 	Q.add("carrender", _tr)
 	var P := player
 	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)
@@ -2050,8 +2116,9 @@ func _draw(dt: float) -> void:
 	var sh := fx.shake if Save.S.opt.get("shake", true) else 0.0
 	var tt := Time.get_ticks_msec() / 1000.0
 	var jx := sin(tt * 47) * sh * 0.5; var jy := sin(tt * 39 + 1.3) * sh * 0.5   # crash shake only
-	camera.position = Vector3(cx + jx, Z * 0.9 + jy, cy + Z * 0.5)
-	camera.look_at(Vector3(cx, 0, cy), Vector3.UP)
+	cam_h = lerpf(cam_h, P.vis_y, minf(1.0, dt * 4.0))   # (up on an oval's banking, the camera rises with the car)
+	camera.position = Vector3(cx + jx, Z * 0.9 + jy + cam_h, cy + Z * 0.5)
+	camera.look_at(Vector3(cx, cam_h, cy), Vector3.UP)
 	if life: life.tick(dt, P, cars, time)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
 	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)

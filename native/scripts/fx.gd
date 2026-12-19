@@ -4,12 +4,14 @@ extends Node3D
 ## rain + splash rings, lightning timing and camera shake.
 
 static var i: Fx = null
+static var bank_T: Track = null   # a banked oval: effects start on its tilted surface
 
 class PSys:
 	var mm: MultiMesh; var node: MultiMeshInstance3D; var mat: ShaderMaterial; var n := 0; var k := 0
 	var until := 0.25    # drawn only while something is alive (the first frames always draw, so the shader compiles before the start)
 	func emit(pos: Vector3, vel: Vector3, life: float, col: Color, size := 1.0, now := 0.0) -> void:
 		until = maxf(until, now + life + 0.1)
+		if Fx.bank_T != null: pos.y += Fx.bank_T.h_at(pos.x, pos.z)   # (sparks and smoke start on an oval's banking)
 		mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3(size, size, size)), pos))
 		mm.set_instance_custom_data(k, Color(vel.x, vel.y, vel.z, now))
 		mm.set_instance_color(k, Color(col.r, col.g, col.b, life))
@@ -284,7 +286,9 @@ func skid(Wd: Dictionary, x: float, y: float, gouge: bool) -> void:
 		Wd.last_skid = Vector2(x, y); return
 	var k := skid_k; skid_k = (skid_k + 1) % 1600; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
 	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.24))
-	skids.set_instance_transform(k, Transform3D(b, Vector3((x + p.x) / 2, 0.025, (y + p.y) / 2)))
+	var sh := bank_T.h_at((x + p.x) / 2, (y + p.y) / 2) if bank_T != null else 0.0
+	if sh > 0.02: sh += 0.05
+	skids.set_instance_transform(k, Transform3D(b, Vector3((x + p.x) / 2, 0.025 + sh, (y + p.y) / 2)))
 	skids.set_instance_color(k, Color(0.6, 0.6, 0.6) if gouge else (Color(0.02, 0.022, 0.025) if W.wet else Color(0.006, 0.006, 0.006)))
 	Wd.last_skid = Vector2(x, y)
 
