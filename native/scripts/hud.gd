@@ -345,6 +345,7 @@ func _draw_hud() -> void:
 		_text(gc.position + Vector2(14 * u, 15 * u), "AHEAD", int(10 * u), MUTE, font_b)
 		_text(gc.position + Vector2(12 * u, 33 * u), "+%.1fs" % gap_s, int(15 * u), YEL if gap_s < 1.0 else Color.WHITE, font_i)
 	if race.T.kind == "rally": _draw_notes(u, s)
+	elif race.T.kind == "oval": _draw_spotter(u, s)
 	# --- damage glyph (only the parts that are hurt light up) ---
 	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
 	var dg := Rect2(x0, y0 + 46 * u, 30 * u, 44 * u)
@@ -439,7 +440,7 @@ func _draw_hud() -> void:
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
-	var ty := (74.0 if race.T.kind == "rally" else 12.0) * u   # (under the pace notes on a stage)
+	var ty := (74.0 if race.T.kind == "rally" else (100.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
 	if lights_vis:
 		var lr := Rect2(s.x / 2 - 54 * u, 10 * u, 108 * u, 30 * u)
 		_slant(lr, GLASS_HI)
@@ -551,6 +552,44 @@ func _draw_notes(u: float, s: Vector2) -> void:
 		_text(r.position + Vector2(w - 62 * u, 22 * u), "INTO", int(9 * u), MUTE, font_b)
 		_note_arrow(r.position + Vector2(w - 48 * u, 38 * u), 7 * u, int(nx[1]), int(nx[2]), c2, 2.6 * u)
 		_text(r.position + Vector2(w - 34 * u, 44 * u), ("L" if int(nx[1]) < 0 else "R") + ("H" if int(nx[2]) == 0 else str(nx[2])), int(15 * u), c2, font_i)
+
+## Oval spotter: a little radar of the pack around you, top centre - the lanes, the cars in them a few lengths
+## ahead and behind, and the call: CAR LEFT / CAR RIGHT in red while a lane beside you is taken, CLEAR when it isn't
+func _draw_spotter(u: float, s: Vector2) -> void:
+	var P = race.player; var T = race.T
+	if P.idx < 0 or P.finished: return
+	var L: PackedFloat32Array = T.lanes()
+	var r := Rect2(s.x / 2 - 66 * u, 8 * u, 132 * u, 74 * u)
+	_slant(r, Color(0.12, 0.11, 0.16, 0.72), 0.12)
+	var myl: float = T.lateral_at(P.idx, P.x, P.y)
+	var cxp := r.position.x + r.size.x / 2; var cyp := r.position.y + r.size.y * 0.62
+	var sx := 6.2 * u; var sy := 1.15 * u
+	for k in L.size():
+		var lx: float = cxp + (L[k] - myl) * sx
+		if lx > r.position.x + 4 * u and lx < r.end.x - 4 * u:
+			draw_line(Vector2(lx, r.position.y + 6 * u), Vector2(lx, r.end.y - 6 * u), Color(1, 1, 1, 0.08), 6.0 * u)
+	var left := false; var right := false
+	for c in race.cars:
+		if c == P or c.wrecked: continue
+		var dd: float = c.prog - P.prog
+		if dd > T.N / 2.0: dd -= T.N
+		if dd < -T.N / 2.0: dd += T.N
+		dd *= T.ds
+		var dl: float = T.lateral_at(c.idx, c.x, c.y) - myl
+		if absf(dd) < 6.5 and absf(dl) > 1.4 and absf(dl) < 6.0:
+			if dl < 0: left = true
+			else: right = true
+		if dd < -20.0 or dd > 34.0: continue
+		var p2 := Vector2(cxp + dl * sx, cyp - dd * sy)
+		if not r.grow(-3 * u).has_point(p2): continue
+		draw_rect(Rect2(p2 - Vector2(3.4, 6.5) * u, Vector2(6.8, 13) * u), Color(c.color).lerp(Color.WHITE, 0.25), true)
+	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(3.6, 6.8) * u, Vector2(7.2, 13.6) * u), MAG, true)
+	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(3.6, 6.8) * u, Vector2(7.2, 13.6) * u), Color.WHITE, false, 1.4 * u)
+	var warn := Color("f2727a")
+	if left: _fill(Rect2(r.position.x + 2 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)
+	if right: _fill(Rect2(r.end.x - 6 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)
+	var call := "CAR LEFT" if left and not right else ("CAR RIGHT" if right and not left else ("THREE WIDE" if left and right else "CLEAR"))
+	_text(Vector2(r.position.x, r.end.y + 13 * u), call, int(11 * u), warn if (left or right) else Color(GOOD, 0.85), font_i, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 var menu_btns: Array = []
 func pause_menu(on: bool) -> void:

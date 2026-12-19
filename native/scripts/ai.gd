@@ -84,6 +84,23 @@ func _build_profile() -> void:
 		for i in range(N - 1, -1, -1):
 			var nx := profile[(i + 1) % N]
 			profile[i] = minf(profile[i], sqrt(nx * nx + 2.0 * dec * T.ds))
+	if T.kind == "oval":
+		# each lane has its own radius through the turns: the bottom lane is tighter and slower than the top
+		lane_prof.clear()
+		var Ls := T.lanes()
+		for k in Ls.size():
+			var pr := PackedFloat32Array(); pr.resize(N)
+			for i in N:
+				var kk := T.curv[i]
+				var R := 1e5 if absf(kk) < 1e-5 else maxf(8.0, 1.0 / absf(kk) - Ls[k] * signf(kk))
+				var s := 30.0
+				for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk(i) * D.G * R * 0.9))
+				pr[i] = s
+			for p in 2:
+				for i in range(N - 1, -1, -1):
+					var nx := pr[(i + 1) % N]
+					pr[i] = minf(pr[i], sqrt(nx * nx + 2.0 * dec * T.ds))
+			lane_prof.append(pr)
 
 func update(dt: float, cars: Array, race_time: float) -> void:
 	var c := car; var N := T.N
@@ -101,6 +118,8 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		stuck = 0; rev_t = 1.4
 		rev_steer = 1.0 if (fx * T.ty[i] - fy * T.tx[i]) > 0 else -1.0
 		return
+	if T.kind == "oval":
+		_update_oval(dt, cars); return
 	# traffic
 	var blocker = null; var bd := 1e9; var push := 0.0; var yield_to := false
 	var my_lat := T.lateral_at(i, c.x, c.y)
@@ -182,3 +201,117 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		c.throttle = 0; c.brake = clampf((sp - vt) / 6.0, 0.2, 1)
 	else:
 		c.throttle = 0.35; c.brake = 0
+
+
+# ======================================================================= ovals
+## Pack racing: every driver holds a lane and sits in the draft of the car ahead in it, nose to tail. When the
+## line it's in is holding it up it looks for a gap in a lane alongside - only one that is clear beside and just
+## behind - and pulls out to start (or join) another line; caught mid-move by a car arriving there, it goes back.
+var lane_k := -1; var lane_lat := 0.0; var lane_t := 0.0
+var lane_prof: Array = []   # per lane: grip-limit speed round the oval
+const DRAFT_GAP := 7.2    # centre to centre, about a metre and a half between bumpers
+
+func _gap_m(o: Car) -> float:
+	var dd: float = o.prog - car.prog
+	if dd > T.N / 2.0: dd -= T.N
+	if dd < -T.N / 2.0: dd += T.N
+	return dd * T.ds
+
+## no car in lane k from `back` metres behind to `fwd` metres ahead of us
+func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
+	var L := T.lanes()
+	for o: Car in cars:
+		if o == car or o.wrecked: continue
+		var dd := _gap_m(o)
+		if dd < back or dd > fwd: continue
+		if absf(T.lateral_at(o.idx, o.x, o.y) - L[k]) < 2.4 or absf(o.lane_tgt - L[k]) < 1.6: return false
+	return true
+
+## the nearest car ahead in lane k: [distance, car] (distance 1e9 when the lane is open)
+func lane_ahead(k: int, cars: Array) -> Array:
+	var L := T.lanes(); var bd := 1e9; var bo = null
+	for o: Car in cars:
+		if o == car or o.wrecked: continue
+		var dd := _gap_m(o)
+		if dd <= 1.5 or dd > 80.0: continue
+		if absf(T.lateral_at(o.idx, o.x, o.y) - L[k]) < 2.0 and dd < bd: bd = dd; bo = o
+	return [bd, bo]
+
+## steering that holds a lateral position on an oval: follow the centre line's own heading and bend
+static func lane_steer(c: Car, T: Track, lat: float) -> float:
+	var sp := c.speed; var i := c.idx; var N := T.N
+	var la := (i + int(round(sp * 0.08 / T.ds))) % N
+	var thd := atan2(T.ty[la], T.tx[la])
+	var px := T.x[i] + T.nx[i] * lat; var py := T.y[i] + T.ny[i] * lat
+	var e := (px - c.x) * -sin(thd) + (py - c.y) * cos(thd)
+	# steer on the direction the car is actually travelling, not where its nose points: a car cornering hard on the
+	# banking runs a few degrees of slip, and chasing its nose would let it creep up the track
+	var course := atan2(c.vy, c.vx) if sp > 5.0 else c.hd
+	var he := wrapf(thd + atan(3.6 * e / (sp + 6.0)) - course, -PI, PI)
+	var kff := T.curv[(i + int(round(sp * 0.2 / T.ds))) % N]
+	var want_yaw := maxf(c.fwd_speed, 2.0) * kff + 3.0 * he
+	var grip_yaw := c.lat_mu(sp) * c.bank_gk * D.G / maxf(sp, 1.0) * 1.1
+	return clampf(clampf(want_yaw, -grip_yaw, grip_yaw) / maxf(c.max_yaw(sp), 0.05), -1.0, 1.0)
+
+func _update_oval(dt: float, cars: Array) -> void:
+	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
+	var my_lat := T.lateral_at(i, c.x, c.y)
+	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0)
+	var a := lane_ahead(lane_k, cars)
+	# the slower of the lane we're in and the lane we're heading for
+	var lp: PackedFloat32Array = lane_prof[lane_k]; var lq: PackedFloat32Array = lane_prof[T.lane_near(my_lat)]
+	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * spd
+	var vt := vt_free
+	if a[1] != null and a[0] < 45.0:
+		var o: Car = a[1]
+		vt = minf(vt, o.speed + (float(a[0]) - DRAFT_GAP) * 0.6)
+	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
+	lane_t -= dt
+	var settled := absf(lane_lat - L[lane_k]) < 0.25
+	if lane_t <= 0.0 and settled and c.speed > 15.0:
+		lane_t = randf_range(1.2, 3.5) / bold
+		var want_move := (held and randf() < 0.55 * bold) or randf() < 0.05
+		# in clean air with a car just up the road in the next lane: tuck in behind it and ride its draft
+		if not want_move and (a[1] == null or float(a[0]) > 30.0) and randf() < 0.7:
+			for sd in [-1, 1]:
+				var nk: int = lane_k + sd
+				if nk < 0 or nk >= L.size(): continue
+				var na := lane_ahead(nk, cars)
+				if na[1] != null and float(na[0]) > 6.0 and float(na[0]) < 28.0 and lane_free(nk, cars, -9.0, float(na[0]) - 5.5):
+					lane_k = nk; break
+		if want_move:
+			var sides := [-1, 1] if randf() < 0.5 else [1, -1]
+			for sd in sides:
+				var nk: int = lane_k + sd
+				if nk < 0 or nk >= L.size(): continue
+				if not lane_free(nk, cars, -9.0, 7.0): continue
+				var na := lane_ahead(nk, cars)
+				# worth it: open air, or a line that's further up the road or going quicker
+				var better: bool = na[1] == null
+				if not better and a[1] != null:
+					better = float(na[0]) > float(a[0]) + 6.0 or (na[1] as Car).speed > (a[1] as Car).speed + 0.5
+				if better:
+					lane_k = nk; break
+	# mid-move and somebody is suddenly there alongside: back to the lane we came from
+	if not settled and not lane_free(lane_k, cars, -5.0, 4.5):
+		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
+	lane_lat = move_toward(lane_lat, L[lane_k], 3.0 * dt)
+	c.lane_tgt = lane_lat
+	# door to door: give a car alongside its room
+	var aim := lane_lat
+	for o: Car in cars:
+		if o == c or o.wrecked: continue
+		var dd := _gap_m(o)
+		if absf(dd) > 4.8: continue   # overlapping, side by side
+		var dl := T.lateral_at(o.idx, o.x, o.y) - my_lat
+		if absf(dl) > 0.8 and absf(dl) < 3.3: aim -= signf(dl) * (3.3 - absf(dl)) * 0.6
+	noise_t -= dt
+	if noise_t < 0:
+		noise_t = 0.4 + randf(); noise = (randf() - 0.5) * (1.0 - skill) * 0.25
+	c.steer_in = clampf(lane_steer(c, T, aim) + noise, -1.0, 1.0)
+	if c.speed < vt:
+		c.throttle = thr_cap; c.brake = 0.0
+	elif c.speed > vt + 1.5:
+		c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 8.0, 0.1, 0.8)
+	else:
+		c.throttle = 0.4; c.brake = 0.0

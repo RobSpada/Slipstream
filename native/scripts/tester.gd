@@ -109,6 +109,7 @@ func _ready() -> void:
 	elif args.has("store"): await _store(args.store)
 	elif args.has("meshstat"): _meshstat()
 	elif args.has("handling"): _handling()
+	elif args.has("packstat"): await _packstat(args.packstat)
 	elif args.has("rigdbg"): await _rigdbg()
 	elif args.has("puffs"): await _puffs()
 	elif args.has("reftimes"): await _reftimes()
@@ -1201,8 +1202,11 @@ func _styleframe(spec: String) -> void:
 	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": p[2], "time": p[1] })
 	var R: Race = main.race; R.zoom = int(p[4])
 	if p.size() > 6: R.cam_mul = float(p[6])
-	R.ais.append(AIDriver.new(R.player, R.T, 0.95))
+	var sfb := AIDriver.new(R.player, R.T, 0.95); R.ais.append(sfb)
+	if R.T.kind == "oval": sfb.set_pace(0.95, true)
 	while R.time < float(p[3]): R._update(1.0 / 60.0)
+	if argv.has("--progs"):
+		for c in R.order(): print("PROG %s prog=%d laps=%d idx=%d spd=%.0f fwd=%.0f hd=%.2f thd=%.2f" % [c.name, c.prog, c.laps, c.idx, c.speed, c.fwd_speed, c.hd, atan2(R.T.ty[c.idx], R.T.tx[c.idx])])
 	if p.size() > 5 and p[5] == "kerb":   # park the player on the tightest corner's apex, to look at the kerbs
 		var bi := 0
 		for i in R.T.N: if absf(R.T.curv[i]) > absf(R.T.curv[bi]): bi = i
@@ -1253,3 +1257,70 @@ func _wallcheck() -> void:
 				if r < minr: minr = r; wi = i + 3; ws = int(sg)
 		print("WALLS %s crossings=%d min_off=%.1f min_radius=%.1fm @%d side %d" % [td.id, hits, mn, minr, wi, ws])
 	get_tree().quit()
+
+
+## oval pack racing numbers: how much of the time cars run in a draft, how often they change lanes, contact, and
+## the player driving by lane flicks only (no bot): a flick every few seconds, alternating sides
+func _packstat(trk: String) -> void:
+	var grid := []
+	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
+	for k in (0 if argv.has("--solo") else (1 if argv.has("--duo") else (3 if argv.has("--trio") else 8))): grid.append({ "name": names[k], "carId": "kestrel", "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
+	grid.insert(mini(4, grid.size()), { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 30, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	var pbot := AIDriver.new(R.player, R.T, 0.9)
+	if argv.has("--botpack"): R.ais.append(pbot)
+	else: R.test_gas = true
+	var lanes := {}; var changes := 0; var draft_t := 0.0; var samples := 0; var hits0 := 0
+	for c in R.cars: hits0 += c.hits; lanes[c] = -1
+	var steps := 0; var flick := 0.0; var fl_dir := 1.0; var p_changes := 0; var last_pl := -1
+	var err_turn := 0.0; var n_turn := 0; var n_big := 0
+	var err_sum := 0.0; var err_n := 0; var err_max := 0.0; var ai_lane := {}; var ai_moves := 0
+	while steps < 60 * 90:
+		var t := steps / 60.0
+		R.test_steer = 99.0
+		# the player: a flick held 0.2 s every 5 s, alternating
+		var st := 0.0
+		if t > 6.0 and fmod(t, 5.0) < 0.2: st = fl_dir
+		elif t > 6.0 and fmod(t, 5.0) < 0.25: fl_dir = -fl_dir
+		R.test_steer = st if st != 0.0 else 0.0
+		R._update(1.0 / 60.0); steps += 1
+		if steps == 8 * 60:
+			hits0 = 0
+			for c in R.cars: hits0 += c.hits
+		if steps % 30 == 0 and t > 4.0 and argv.has("--solo"):
+			var P2: Car = R.player
+			print("  solo t=%.1f lat=%.2f tgt=%.2f spd=%.0f curv=%.4f slip=%.2f steer=%.2f lane=%d" % [t, R.T.lateral_at(P2.idx, P2.x, P2.y), R.p_lane_lat, P2.speed * 3.6, R.T.curv[P2.idx], P2.slip, P2.steer_in, R.p_lane])
+		if argv.has("--dump") and steps % 120 == 0 and t > 8.0 and t < 30.0:
+			var rows := []
+			for ai in R.ais:
+				var c3: Car = ai.car
+				rows.append([c3.prog, "%s k%d tgt%.1f lat%.1f v%.0f tow%.1f ab%.1f" % [c3.name.substr(0, 4), ai.lane_k, ai.lane_lat, R.T.lateral_at(c3.idx, c3.x, c3.y), c3.speed, c3.tow, c3.aero_brake]])
+			rows.sort_custom(func(a3, b3): return a3[0] > b3[0])
+			print("t=%.0f " % t, " | ".join(rows.map(func(q): return q[1])))
+		if steps % 30 == 0 and t > 8.0:
+			for ai in R.ais:
+				if ai.lane_k >= 0 and not ai.car.is_player:
+					var c2: Car = ai.car
+					var e2: float = absf(R.T.lateral_at(c2.idx, c2.x, c2.y) - ai.lane_lat)
+					err_sum += e2; err_n += 1; err_max = maxf(err_max, e2)
+					if absf(R.T.curv[c2.idx]) > 0.004: err_turn += e2; n_turn += 1
+					if e2 > 3.0 and n_big < 6: n_big += 1; print("  big err %.1f lane_lat %.1f lat %.1f spd %.0f curv %.4f spin %.2f wrecked %s" % [e2, ai.lane_lat, R.T.lateral_at(c2.idx, c2.x, c2.y), c2.speed, R.T.curv[c2.idx], c2.spin_t, c2.wrecked])
+					if ai.lane_k != ai_lane.get(ai, -1) and ai_lane.has(ai): ai_moves += 1
+					ai_lane[ai] = ai.lane_k
+			for c in R.cars:
+				if c.wrecked: continue
+				var lk: int = R.T.lane_near(R.T.lateral_at(c.idx, c.x, c.y))
+				if lanes[c] >= 0 and lk != lanes[c]: changes += 1
+				lanes[c] = lk
+				samples += 1
+				if c.tow > 0.3: draft_t += 1
+			if R.p_lane != last_pl: p_changes += 1; last_pl = R.p_lane
+		if steps % 600 == 0: await get_tree().process_frame
+	var hits := 0; var wrecks := 0
+	for c in R.cars:
+		hits += c.hits
+		if c.wrecked: wrecks += 1
+	print("PACK %s lane error avg %.2f (turns %.2f) max %.2f m, AI lane decisions %d" % [trk, err_sum / maxf(1, err_n), err_turn / maxf(1, n_turn), err_max, ai_moves])
+	print("PACK %s: in a draft %.0f%% of the time, lane changes %d (per car-minute %.2f), hits %d, wrecked %d, player lane moves %d laps %d pos %d spd %.0f" % [trk, 100.0 * draft_t / maxf(1, samples), changes, changes / (R.cars.size() * 82.0 / 60.0), hits - hits0, wrecks, p_changes, R.player.laps, R.order().find(R.player) + 1, R.player.speed * 3.6])
+	main._cleanup(); main._back_to_menu()

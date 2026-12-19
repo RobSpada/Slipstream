@@ -30,7 +30,12 @@ var axL := 0.0; var ayL := 0.0; var speed := 0.0; var fwd_speed := 0.0
 var idx := -1; var laps := -1; var prog := 0; var finished := false; var finish_time := 0.0; var wrecked := false; var retired := false
 var ghost := false   # rally rival: see-through, never touches another car
 var loose := 0.0     # rally: how loose the surface is (0 tarmac .. 1 snow) - the player's car slides more and rotates freely
-var bank_gk := 1.0   # oval banking: extra cornering grip where the turn is banked (1 = flat)
+var bank_gk := 1.0
+var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
+var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
+var draft_k := 1.0    # oval: the draft is stronger (big speeds, nose to tail in lines)
+var push_k := 0.0     # a car tucked up right behind cleans up the air off the back: less drag for the lead car
+var aero_brake := 0.0 # closing fast on the car ahead in the same lane, its wake holds you off (m/s²)   # oval banking: extra cornering grip where the turn is banked (1 = flat)
 var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
 var wall_hits := 0; var lights_on := false; var night := false; var dark := 1.0
 var wheels: Array = []
@@ -107,10 +112,11 @@ func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
 	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
 	# rivals keep their old, looser limit (their pace tables were calibrated on it)
-	var over := (1.65 + 0.4 * loose) if is_player else 1.75
+	var over := (1.65 + 0.4 * loose) if (is_player or crisp) else 1.75
 	return minf(geo, lat_mu(spd) * bank_gk * G / maxf(spd, 1.0) * over * (1.0 + (steer_boost - 1.0) * 0.6))
 
 func step(dt: float, T: Track) -> void:
+	var ph := is_player or crisp   # the planted, quick-answering handling (the player; everyone on an oval)
 	var c := cos(hd); var s := sin(hd)
 	var lvx := vx * c + vy * s; var lvy := -vx * s + vy * c
 	var spd := sqrt(lvx * lvx + lvy * lvy)
@@ -145,7 +151,7 @@ func step(dt: float, T: Track) -> void:
 	# ABS-style braking: a hard stop with steering intact. The wheels only lock when you stamp on the brake while
 	# steering at (nearly) full lock - then the car slides: less steering, less side grip, a little less stopping.
 	# (the player's car never locks up: braking into a corner while steering must still turn the car)
-	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not is_player
+	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not ph
 	var Fb := brk * brake_max * (0.88 if locked else 1.0)
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along
 	# engine braking: lifting off the gas slows the car noticeably (more at speed), not just a long coast
@@ -154,8 +160,9 @@ func step(dt: float, T: Track) -> void:
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along - but only
 	# while you are on the gas (coasting in a tow still slows you down)
 	var tw := tow * clampf(thr * 1.5, 0.0, 1.0)
-	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - 0.6 * tw) * lvx * absf(lvx)
-	if tw > 0 and lvx > 0: Fx += tw * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
+	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.18 * push_k)) * lvx * absf(lvx)
+	if tw > 0 and lvx > 0: Fx += tw * draft_k * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
+	if aero_brake > 0.0 and lvx > 5.0: Fx -= mass * aero_brake
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
 	lvx += ax * dt
@@ -173,9 +180,9 @@ func step(dt: float, T: Track) -> void:
 	# power slides: rivals slide whenever they steer hard on the throttle; the player's car only steps out at full
 	# lock, and less (a stable car that does what the thumb asks)
 	var drifting: bool
-	if is_player: drifting = absf(steer_in) > lerpf(0.96, 0.72, loose) and spd > 16 and thr > 0.5 and not reverse
+	if ph: drifting = absf(steer_in) > lerpf(0.96, 0.72, loose) and spd > 16 and thr > 0.5 and not reverse
 	else: drifting = absf(steer_in) > 0.7 and spd > 14 and thr > 0.4 and not reverse
-	if drifting: wT *= (1.03 + 0.12 * loose) if is_player else 1.3
+	if drifting: wT *= (1.03 + 0.12 * loose) if ph else 1.3
 	# the player rotates the car with the pedals: braking into a corner tucks the nose in, a little
 	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
 	if locked: wT *= 0.35
@@ -183,19 +190,19 @@ func step(dt: float, T: Track) -> void:
 	var spinning := spin_t > 0
 	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
 	# car is what makes steering feel heavy and laggy on a touch screen
-	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if is_player else 11.0)))
+	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if ph else 11.0)))
 	# on a loose stage the tyres take longer to bite: the car hangs in a slide you steer with the throttle
-	var grip_rate := 1.0 if spinning else ((lerpf(6.5, 3.0, loose) if is_player else 1.7) if drifting else (2.2 if locked else (lerpf(12.0, 5.5, loose) if is_player else 6.0)))
+	var grip_rate := 1.0 if spinning else ((lerpf(6.5, 3.0, loose) if ph else 1.7) if drifting else (2.2 if locked else (lerpf(12.0, 5.5, loose) if ph else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
-	var lim := mu * G * dt * (lerpf(1.8, 1.45, loose) if is_player else 1.1)
+	var lim := mu * G * dt * (lerpf(1.8, 1.45, loose) if ph else 1.1)
 	dvy = clampf(dvy, -lim, lim)
 	lvy += dvy
 	var scr := 0.0
 	if offW > 0:
 		scr = spd; lvx *= 1.0 - 0.4 * dt * offW
 	# a slide scrubs speed - much less for the player, so a twitch doesn't kill the run
-	if spd > 5: lvx *= 1.0 - (0.04 if is_player else 0.12) * minf(1.0, absf(lvy) / spd) * dt * 3.0
+	if spd > 5: lvx *= 1.0 - (0.04 if ph else 0.12) * minf(1.0, absf(lvy) / spd) * dt * 3.0
 	if punW > 0 and spd > 8: scr = maxf(scr, spd * 0.3)
 	vx = lvx * c - lvy * s; vy = lvx * s + lvy * c
 	x += vx * dt; y += vy * dt; hd += w * dt
@@ -823,6 +830,9 @@ static func car_collide(A: Car, B: Car) -> void:
 	A.vx -= jt * tx / A.mass; A.vy -= jt * ty / A.mass; A.w -= rat * jt / A.I
 	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
 	var sp := -vn
+	if Q.flag("logcontact") and sp > 1.0:
+		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
+		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f" % [d.dot(f), d.cross(f), sp, A.speed, B.speed])
 	if sp > 1.0:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged

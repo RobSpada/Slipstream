@@ -122,6 +122,8 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
+	if T.kind == "oval": hud.toast("Oval: flick the stick left or right to change lanes · watch the spotter", 1)
+	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
 const SOFT_SAT := 0.9; const SOFT_CON := 1.0   # the palette is soft by design: only a light grade on top
@@ -1405,6 +1407,7 @@ func _build_cars() -> void:
 			sty = { "liv": [0, 1, 2, 3, 4, 5, 8, 10][R.randi_range(0, 7)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "" }
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
+		if T.kind == "oval": car.draft_k = 1.35; car.crisp = true
 		if car.is_player: car.loose = T.surf_loose()
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
 		_add_lights(car)
@@ -1565,6 +1568,29 @@ var test_steer := 99.0          # tester: a fixed steering input instead of the 
 var assist_on := 0.0            # how hard the assist is working right now (0..1), for the HUD and tests
 var _toward_t := 0.0            # how long you've been steering firmly toward the car alongside
 var assist_events := 0
+## Ovals: you drive a lane, not a steering wheel. The car holds its lane round the banking by itself; a flick of
+## the stick left or right moves it over a lane (hold it to keep going). Moving into a lane that isn't clear is on
+## you - the spotter on the HUD calls "car left / car right". After a spin or a big hit the wheel is yours again
+## until the car is pointing down the road.
+var p_lane := -1; var p_lane_lat := 0.0; var _lane_armed := true; var _lane_hold := 0.0
+func _lane_drive(P: Car, stick: float, dt: float) -> void:
+	if P.idx < 0 or P.wrecked or P.finished: return
+	var L := T.lanes(); var my_lat := T.lateral_at(P.idx, P.x, P.y)
+	var thd := atan2(T.ty[P.idx], T.tx[P.idx])
+	var lost: bool = P.spin_t > 0.0 or P.reverse or P.speed < 7.0 or absf(wrapf(P.hd - thd, -PI, PI)) > 0.9
+	if p_lane < 0 or lost:
+		p_lane = T.lane_near(my_lat); p_lane_lat = my_lat
+		if lost: return   # the stick steers directly until the car's back on line
+	if absf(stick) < 0.3: _lane_armed = true; _lane_hold = 0.0
+	elif absf(stick) > 0.55:
+		_lane_hold += dt
+		if _lane_armed or _lane_hold > 0.75:
+			var nk := clampi(p_lane + int(signf(stick)), 0, L.size() - 1)
+			if nk != p_lane: p_lane = nk; Haptics.tick(6)
+			_lane_armed = false; _lane_hold = 0.0
+	p_lane_lat = move_toward(p_lane_lat, L[p_lane], 3.4 * dt); P.lane_tgt = p_lane_lat
+	P.steer_in = AIDriver.lane_steer(P, T, p_lane_lat)
+
 func _side_assist(P: Car, dt: float) -> void:
 	assist_on = 0.0
 	if not Save.S.opt.get("sideassist", true) or P.wrecked or P.reverse or time < 0: _toward_t = 0.0; return
@@ -1624,8 +1650,9 @@ func _update(dt: float) -> void:
 	if test_gas: inp.gas = true
 	var P := player
 	P.steer_in = inp.steer if test_steer > 9.0 else test_steer
-	var stage := T.kind == "rally"
-	if not stage: _side_assist(P, dt)
+	var stage := T.kind == "rally"; var oval := T.kind == "oval"
+	if oval: _lane_drive(P, P.steer_in, dt)
+	elif not stage: _side_assist(P, dt)
 	var fwd := P.fwd_speed
 	if P.finished or P.retired:
 		P.throttle = 0; P.brake = 0.4
@@ -1648,7 +1675,7 @@ func _update(dt: float) -> void:
 			# browser build: AI drivers think at 60 Hz (physics still runs at 120 Hz)
 			var ah := h * (2.0 if Q.low else 1.0)
 			for ai in ais: ai.update(ah, [ai.car] if stage else cars, time)
-			if go and not stage: _ai_give_room(ah)
+			if go and not stage and not oval: _ai_give_room(ah)
 		Q.add("ai", _t); _t = Q.t()
 		if go and not stage: _tow(h)
 		for c in cars:
@@ -2070,16 +2097,31 @@ func _tow(h: float) -> void:
 				var along := d.dot(f)
 				# a generous wake: wide (about a car width either side close up, wider further back), long, and
 				# forgiving of a slightly different line; full strength across most of its width
-				if along < 3.0 or along > 48.0: continue
+				if along < 3.0 or along > (62.0 if T.kind == "oval" else 48.0): continue
 				if cos(o.hd - c.hd) < 0.8: continue
 				var lat := absf(d.cross(f)); var wake := 2.2 + along * 0.05
 				if lat > wake: continue
-				var v := (1.0 - smoothstep(14.0, 48.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
+				var v := (1.0 - smoothstep(14.0, 62.0 if T.kind == "oval" else 48.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
 				if v > tgt: tgt = v; src = o
 		# builds quickly, and fades gently when you drift out of it (a quick wiggle doesn't lose it)
 		c.tow = move_toward(c.tow, tgt, h * (3.0 if tgt > c.tow else 1.6))
 		if src != null: c.tow_src = src
 		elif c.tow <= 0.0: c.tow_src = null
+	if T.kind != "oval": return
+	# pack racing: the car in front of a tight follower gets a push (cleaner air off its tail), and a car closing fast
+	# on the one ahead in its lane is held off by that car's wake - a draft line runs nose to tail without piling in
+	for c: Car in cars:
+		c.push_k = move_toward(c.push_k, 0.0, h * 2.0); c.aero_brake = 0.0
+	for c: Car in cars:
+		if c.wrecked or c.finished or c.speed < 14.0: continue
+		var f := Vector2(cos(c.hd), sin(c.hd))
+		for o: Car in cars:
+			if o == c or o.wrecked: continue
+			var d := Vector2(o.x - c.x, o.y - c.y); var along := d.dot(f)
+			if along < 3.0 or along > 11.0 or absf(d.cross(f)) > 1.6: continue
+			o.push_k = minf(1.0, o.push_k + h * 6.0)
+			var closing := c.fwd_speed - o.fwd_speed
+			if closing > 0.0: c.aero_brake = maxf(c.aero_brake, clampf(closing * 2.2 * (1.0 - (along - 4.4) / 6.6), 0.0, 9.0))
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

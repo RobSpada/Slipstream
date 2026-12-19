@@ -90,7 +90,7 @@ const TIERS := [
 const KINDS := [
 	{ "id": "road", "name": "Road", "icon": "road", "laps": [2, 3, 5], "def": 3, "unit": "laps", "blurb": "Circuit racing wheel to wheel: kerbs, gravel traps and eight rivals." },
 	{ "id": "rally", "name": "Rally", "icon": "rally", "laps": [1, 2, 3], "def": 2, "unit": "runs", "blurb": "Loose-surface stages against the clock. Rivals run as ghosts: follow the pace notes and beat their times." },
-	{ "id": "oval", "name": "Oval", "icon": "oval", "laps": [5, 10, 15], "def": 10, "unit": "laps", "blurb": "Banked ovals, flat out in a pack. Draft to pass, hold your line through the turns." },
+	{ "id": "oval", "name": "Oval", "icon": "oval", "laps": [5, 10, 15], "def": 10, "unit": "laps", "blurb": "Pack racing on banked ovals. Your car holds its lane: flick the stick to change lanes, but check the spotter first. Draft lines are faster." },
 ]
 func kind_info(id: String) -> Dictionary:
 	for k in KINDS:

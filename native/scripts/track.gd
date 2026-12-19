@@ -231,6 +231,20 @@ func pace_notes() -> Array:
 	notes.sort_custom(func(p, q): return p[0] < q[0])
 	return notes
 
+## Oval lanes: lateral offsets of the racing lanes across the banking (3 on the short track, 4 on the big ones),
+## 4 m apart - room for two cars side by side with a door's width between them
+var _lanes := PackedFloat32Array()
+func lanes() -> PackedFloat32Array:
+	if _lanes.is_empty():
+		var n := 4 if hw >= 10.0 else 3
+		for k in n: _lanes.append((k - (n - 1) / 2.0) * 4.0)
+	return _lanes
+func lane_near(lat: float) -> int:
+	var L := lanes(); var best := 0
+	for k in L.size():
+		if absf(L[k] - lat) < absf(L[best] - lat): best = k
+	return best
+
 ## cornering grip multiplier from the banking (1 on flat ground)
 func gk(i: int) -> float:
 	return 1.0 + 1.15 * bank[i] if kind == "oval" else 1.0
