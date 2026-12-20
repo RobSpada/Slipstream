@@ -1048,42 +1048,149 @@ func _bank_collider() -> void:
 ## An oval is ringed by big grandstands full of people: tiers rising away from the track behind the outside
 ## wall (up on top of the embankment height where the turns are banked), the front stretch packed solid.
 ## All one mesh, the fans one multimesh.
+## Oval grandstands, laid out like the real ones: one continuous stand that follows the curve of the track right
+## behind the outside wall (on top of the banking where the turns are raised), seating raked up and away from the
+## track, an upper deck over the middle and glass suites/press box at the start-finish line.
+##   short track (oval_bowl, a Bristol-style bowl): seating all the way round, the whole place a stadium
+##   speedway (tri-oval): the front-stretch stand wraps most of the way into turns 1 and 4
+##   superspeedway: one enormous front-stretch stand, nothing on the back
+## The people are painted into the seat rows (tex/crowd.png: 8 bands, one row each), so a full house costs
+## the same as an empty one.
 func _oval_stands(R: RandomNumberGenerator, crowd: Array, far_ok: Callable) -> void:
-	var sb := Geo.Builder.new(); var osg := -T.turn_sg; var nf := 0.55 if W.night else 1.0
-	var seat_a := Color.html("8fbede") * nf; var seat_b := Color.html("f6f0e4") * nf; var frame := Color.html("b8b2c6") * nf
-	var roof := Color.html("e0786c") * nf
-	var stepn := maxi(1, int(round(27.0 / T.ds)))
-	var dens := 0.32 if Q.low else 0.5
-	for i in range(0, T.N, stepn):
-		# the front stretch (around the line) always; elsewhere most of the way round
-		var fs := minf(i, T.N - i) * T.ds < 380.0
-		if not fs and R.randf() < 0.12: continue
-		var H := T.edge_h(i)
-		var rows := 10 if fs else 8
-		var base := T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 1.5
-		var p := T.P(i, osg * base)
-		var nj := T.nearest_idx(p.x, p.y, -1, 0)   # (ovals: nothing else is out there, just don't cut back over the track)
-		if Vector2(T.x[nj] - p.x, T.y[nj] - p.y).length() < base - 2.0: continue
-		var yy := T.yaw(i) + (PI if osg < 0 else 0.0)
-		var B := Basis(Vector3.UP, yy)
-		var lift := maxf(0.0, H - 1.5)   # the first row looks over the embankment
-		var depth := rows * 1.3
-		if lift > 0.1: sb.add(Geo.box(26.6, lift, depth + 0.4), frame, "t", Transform3D(B, Vector3(p.x, lift / 2, p.y) + B * Vector3(0, 0, depth / 2 - 0.6)))
-		for r2 in rows:
-			var hh := lift + 0.8 + r2 * 0.75
-			sb.add(Geo.box(26.0, hh, 1.3), seat_a if r2 % 2 else seat_b, "t", Transform3D(B, Vector3(p.x, hh / 2, p.y) + B * Vector3(0, 0, r2 * 1.3)))
-			for c2 in 34:
-				if R.randf() < dens:
-					var lv := B * Vector3(-12 + c2 * 0.72 + (R.randf() - 0.5) * 0.2, 0, r2 * 1.3)
-					crowd.append([p.x + lv.x, p.y + lv.z, hh + 0.4, R.randf()])
-		# a back wall with a coloured top rail (no roof: from up here it would hide the whole crowd)
-		var bh := lift + 0.8 + rows * 0.75 + 1.4
-		sb.add(Geo.box(26.6, bh, 0.4), frame, "t", Transform3D(B, Vector3(p.x, bh / 2, p.y) + B * Vector3(0, 0, depth - 0.4)))
-		sb.add(Geo.box(26.6, 0.35, 0.7), roof, "t", Transform3D(B, Vector3(p.x, bh, p.y) + B * Vector3(0, 0, depth - 0.4)))
-		_keep.append([p.x, p.y, 16.0])
-		stands.append(p)
-		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
-	var mi := MeshInstance3D.new(); mi.mesh = sb.build(); mi.material_override = vc_mat(null, 0.8); add_child(mi)
+	var osg := -T.turn_sg; var N := T.N
+	var nf := 0.55 if W.night else 1.0
+	# --- where the front stretch is: the straight through the start line (the tri-oval dogleg counts as straight)
+	var kmax := 0.0
+	for i in N: kmax = maxf(kmax, absf(T.curv_s(i)))
+	var straight := func(i: int) -> bool: return absf(T.curv_s((i % N + N) % N)) < 0.5 * kmax
+	var fa := 0; var fb := 0
+	while straight.call(fa - 1) and fa > -N / 2: fa -= 1
+	while straight.call(fb + 1) and fb < N / 2: fb += 1
+	var lt := 0   # length of the turn after the front stretch, in samples
+	while not straight.call(fb + 1 + lt) and lt < N / 2: lt += 1
+	var mid := (fa + fb) / 2   # middle of the front stretch (signed index)
+	var tid := String(T.def.get("id", "")); var bowl := tid == "oval_bowl"; var superspd := tid == "oval_super"
+	var wrap := 0.7 if not superspd else 0.1
+	var ca := fa - int(wrap * lt); var cb := fb + int(wrap * lt)   # covered stretch (signed indices)
+	var full := bowl
+	var tex: Texture2D = load("res://tex/crowd.png")
+	var V := PackedVector3Array(); var Nm := PackedVector3Array(); var UV := PackedVector2Array(); var C := PackedColorArray()
+	var st := maxi(1, int(round(6.0 / T.ds)))   # a station every ~6 m
+	var rise := 0.55 if bowl else 0.47; var tread := 0.85
+	var rows_lo := 20 if bowl else (22 if superspd else 20)
+	var rows_up := 12 if bowl else (18 if superspd else 14)
+	# --- what a station's cross-section looks like: [u, v, band] points, u outward from the front edge, v height;
+	# each piece between two points takes the band of its end point (8 bands: 0/1 blue seats full/half, 2/3 red,
+	# 4/5 empty blue/red, 6 concrete, 7 glass)
+	var cfg_at := func(j: int) -> int:   # 0 none, 1 lower tier, 2 + upper deck, 3 + suites, 4 + press box
+		var dj := j - mid
+		if not full and (j < ca or j > cb): return 0
+		var half := (cb - ca) / 2.0 if not full else N / 2.0
+		var f := absf(dj) / maxf(1.0, half)   # 0 at the middle, 1 at the ends
+		if full:
+			# a bowl: upper deck along both straights, suites over the front one, the press box at the line
+			var dj2 := absf(wrapi(j - mid, -N / 2, N / 2))
+			if dj2 * T.ds < 40.0: return 4
+			if straight.call(j) and dj2 < N / 4: return 3
+			return 2 if straight.call(j) else 1
+		if f < 0.06: return 4
+		if f < 0.33: return 3
+		if f < 0.78: return 2
+		return 1
+	var dens_at := func(j: int, row: int) -> float:
+		var dj := absf(wrapi(j - mid, -N / 2, N / 2)) * T.ds
+		return clampf(1.0 - dj / (1400.0 if superspd else 900.0), 0.35, 1.0) * (1.0 - 0.25 * float(row) / 40.0)
+	var profile := func(j: int, cfg: int, H: float) -> Array:
+		var pts := []
+		var v := H + 1.4
+		pts.append([0.0, H - 0.4, 6]); pts.append([0.0, v, 6])
+		var u := 0.0
+		var nrow := rows_lo
+		for r in nrow:
+			pts.append([u + tread, v, 0]); u += tread
+			pts.append([u, v + rise, 6]); v += rise
+		if cfg >= 2:
+			if cfg >= 3:
+				pts.append([u, v + 4.2, 7]); v += 4.2          # glass suites
+				pts.append([u + 1.6, v, 6]); u += 1.6
+			else:
+				pts.append([u, v + 2.4, 6]); v += 2.4          # the upper deck's front wall
+			for r in rows_up:
+				pts.append([u + tread, v, 2]); u += tread
+				pts.append([u, v + rise * 1.12, 6]); v += rise * 1.12
+			if cfg >= 4:
+				pts.append([u, v + 7.0, 7]); v += 7.0           # press box
+				pts.append([u + 7.0, v, 6]); u += 7.0
+		pts.append([u, v + 1.1, 6]); v += 1.1                  # top rail
+		pts.append([u + 0.5, v, 6]); u += 0.5
+		pts.append([u, 0.0, 4])                                # back wall to the ground (columns)
+		return pts
+	var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, ua: float, ub: float, band: int, col: Color) -> void:
+		# a-b along the stand at the near edge, d-c the same at the far edge
+		var v0 := band / 8.0 + 0.004; var v1 := (band + 1) / 8.0 - 0.004
+		for q in [[a, ua, v0], [b, ub, v0], [c, ub, v1], [a, ua, v0], [c, ub, v1], [d, ua, v1]]:
+			V.append(q[0]); Nm.append(n); UV.append(Vector2(q[1], q[2])); C.append(col)
+	var white := Color(nf, nf, nf); var fascia := Color(1.0, 0.62, 0.62) * nf
+	var station := func(j: int) -> Array:   # [front edge point, outward dir, H, arc u]
+		var i := (j % N + N) % N
+		var H := T.edge_h(float(i)) if T.banked() else 0.0
+		var o0 := T.wall(i, osg) + 0.75 + (T.EMB_TOP - 0.6 if H > 0.08 else 1.2)
+		var p := T.P(i, osg * o0)
+		return [p, Vector2(T.nx[i], T.ny[i]) * osg, H]
+	var j0 := ca if not full else 0; var j1 := cb if not full else N
+	var prev_cfg := 0; var arc := 0.0
+	var j := j0
+	while j < j1:
+		var jn := mini(j + st, j1)
+		var cfg: int = cfg_at.call((j + jn) / 2)
+		var A: Array = station.call(j); var Bs: Array = station.call(jn)
+		var pa: Array = profile.call(j, cfg, A[2]); var pb: Array = profile.call(jn, cfg, Bs[2])
+		var seg := (Bs[0] as Vector2).distance_to(A[0]); var ua := arc / 16.0; var ub := (arc + seg) / 16.0
+		var tan2 := ((Bs[0] as Vector2) - (A[0] as Vector2)).normalized()
+		var W3 := func(S: Array, q: Array) -> Vector3:
+			var p2: Vector2 = (S[0] as Vector2) + (S[1] as Vector2) * float(q[0]); return Vector3(p2.x, q[1], p2.y)
+		for k in range(1, pa.size()):
+			var a0: Vector3 = W3.call(A, pa[k - 1]); var a1: Vector3 = W3.call(A, pa[k])
+			var b0: Vector3 = W3.call(Bs, pb[k - 1]); var b1: Vector3 = W3.call(Bs, pb[k])
+			var du: float = pa[k][0] - pa[k - 1][0]; var dv: float = pa[k][1] - pa[k - 1][1]
+			var ow := ((A[1] as Vector2) + (Bs[1] as Vector2)).normalized()
+			var n2 := Vector2(-dv, du).normalized()
+			var n := Vector3(ow.x * n2.x, n2.y, ow.y * n2.x).normalized()
+			var band: int = pa[k][2]
+			if band == 0 or band == 2:
+				var row := k / 2
+				var dd: float = dens_at.call(j, row)
+				var h := float(((j / st) * 7919 + k * 104729) % 1000) / 1000.0
+				band = band + (0 if h < dd * 0.85 else 1)
+			quad.call(a0, b0, b1, a1, n, ua, ub, band, fascia if k == 1 else white)
+		# end caps where the stand starts, stops or steps up/down
+		var nxt_cfg: int = cfg_at.call((jn + mini(jn + st, j1)) / 2) if jn < j1 else 0
+		for side in 2:
+			var S: Array = A if side == 0 else Bs; var pr: Array = pa if side == 0 else pb
+			var other: int = prev_cfg if side == 0 else nxt_cfg
+			if full and (j == j0 or jn == j1) and other == 0: other = cfg_at.call(j1 - 1 if side == 0 else j0)
+			if other >= cfg: continue
+			var other_pr: Array = profile.call(j, other, S[2]) if other > 0 else []
+			var u_from: float = 0.0 if other == 0 else float(other_pr[other_pr.size() - 2][0])
+			var nn := Vector3(tan2.x, 0, tan2.y) * (-1.0 if side == 0 else 1.0)
+			for k in range(1, pr.size()):
+				var u0: float = pr[k - 1][0]; var u1: float = pr[k][0]
+				if u1 - u0 < 0.01 or u1 <= u_from: continue
+				var q0: Vector3 = W3.call(S, pr[k - 1]); var q1: Vector3 = W3.call(S, pr[k])
+				var g0: Vector3 = W3.call(S, [u0, 0.0]); var g1: Vector3 = W3.call(S, [u1, 0.0])
+				quad.call(g0, g1, q1, q0, nn, u0 / 16.0, u1 / 16.0, 6, white * 0.9)
+		prev_cfg = cfg
+		arc += seg
+		if (j / st) % 4 == 0:
+			var pm: Vector2 = (A[0] as Vector2) + (A[1] as Vector2) * 14.0
+			_keep.append([pm.x, pm.y, 26.0]); stands.append(pm)
+			if not prop_seen.has("crowd"): prop_seen["crowd"] = pm
+		j = jn
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nm; arr[Mesh.ARRAY_TEX_UV] = UV; arr[Mesh.ARRAY_COLOR] = C
+	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new(); mi.mesh = am
+	var m := vc_mat(tex, 0.85); mi.material_override = m; add_child(mi)
 
 ## an oval's catch fence on top of the outside wall: posts every few metres and three cables, all one mesh
 ## rally fans: little groups standing behind the banks on the outside of the slow corners
@@ -1288,6 +1395,7 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 	for k in pr: wsum += float(pr[k])
 	var items: Array = xtra.duplicate()
 	var free := func(x: float, y: float, r: float) -> bool:
+		if _infield(x, y): return false
 		for k in _keep:
 			if Vector2(x - k[0], y - k[1]).length() < r + k[2]: return false
 		for o in blds:
@@ -1413,7 +1521,16 @@ func _grass_logos(R: RandomNumberGenerator) -> void:
 		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.cull_mode = BaseMaterial3D.CULL_DISABLED; add_child(mi)
 
+## an oval's infield is open grass (and the pits): no trees, houses or landmarks in there
+var _infield_poly := PackedVector2Array()
+func _infield(x: float, y: float) -> bool:
+	if T.kind != "oval": return false
+	if _infield_poly.is_empty():
+		for i in range(0, T.N, 6): _infield_poly.append(Vector2(T.x[i], T.y[i]))
+	return Geometry2D.is_point_in_polygon(Vector2(x, y), _infield_poly)
+
 func _in_keep(x: float, y: float, r: float) -> bool:
+	if _infield(x, y): return true
 	for k in _keep:
 		if Vector2(x - k[0], y - k[1]).length() < r + k[2]: return true
 	return false

@@ -440,7 +440,7 @@ func _draw_hud() -> void:
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
-	var ty := (74.0 if race.T.kind == "rally" else (100.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
+	var ty := (74.0 if race.T.kind == "rally" else (124.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
 	if lights_vis:
 		var lr := Rect2(s.x / 2 - 54 * u, 10 * u, 108 * u, 30 * u)
 		_slant(lr, GLASS_HI)
@@ -562,50 +562,124 @@ func _track_s(c) -> float:
 	var fr: float = (c.ix - T.x[i]) * T.tx[i] + (c.iy - T.y[i]) * T.ty[i]
 	return (float(c.laps) * T.N + i) * T.ds + fr
 
+const RADAR_M := 14.0   # metres from the centre to the rim
+
 func _draw_spotter(u: float, s: Vector2) -> void:
 	var P = race.player; var T = race.T
 	if P.idx < 0 or P.finished: return
-	var L: PackedFloat32Array = T.lanes()
-	var r := Rect2(s.x / 2 - 66 * u, 8 * u, 132 * u, 74 * u)
-	_slant(r, Color(0.12, 0.11, 0.16, 0.72), 0.12)
+	var dt := get_process_delta_time()
+	# a round proximity radar, true to scale in both directions: your car in the middle, everyone within ~22 m
+	# around you, drawn as little cars pointing the way they're pointing
+	var rad := 44.0 * u
+	var c0 := Vector2(s.x / 2, 12 * u + rad)
+	var k := rad / RADAR_M   # px per metre
+	# disc: dark glass, a soft rim, two range rings and the lane-centre cross
+	_dot(c0, rad + 2.0 * u, Color(1, 1, 1, 0.10))
+	_dot(c0, rad, Color(0.07, 0.07, 0.10, 0.72))
+	draw_arc(c0, rad * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.07), 1.0 * u, true)
+	draw_arc(c0, rad * 0.999, 0, TAU, 64, Color(1, 1, 1, 0.16), 1.2 * u, true)
+	draw_line(c0 - Vector2(0, rad * 0.94), c0 + Vector2(0, rad * 0.94), Color(1, 1, 1, 0.05), 1.0 * u)
+	draw_line(c0 - Vector2(rad * 0.94, 0), c0 + Vector2(rad * 0.94, 0), Color(1, 1, 1, 0.05), 1.0 * u)
 	var myl: float = T.lateral_at(P.idx, P.ix, P.iy)
-	var cxp := r.position.x + r.size.x / 2; var cyp := r.position.y + r.size.y * 0.62
-	# to scale: a car on the radar is a car's width and length, so two boxes touching means two cars touching
-	var sx := 5.0 * u; var sy := 2.6 * u
-	var cw := 1.9 * sx; var chh := 4.7 * sy
+	var sm: float = _radar.get("myl", myl)
+	sm = lerpf(sm, myl, minf(1.0, dt * 18.0)); _radar["myl"] = sm
+	# the track's edges, so you can see how much room there is on each side
 	for e: float in [-T.hw, T.hw]:
-		var lx: float = cxp + (e - myl) * sx
-		if lx > r.position.x + 4 * u and lx < r.end.x - 4 * u:
-			draw_line(Vector2(lx, r.position.y + 6 * u), Vector2(lx, r.end.y - 6 * u), Color(1, 1, 1, 0.14), 2.0 * u)
-	var left := false; var right := false
+		var lx: float = (e - sm) * k
+		if absf(lx) < rad - 2.0 * u:
+			var hh := sqrt(rad * rad - lx * lx) - 2.0 * u
+			draw_line(c0 + Vector2(lx, -hh), c0 + Vector2(lx, hh), Color(1, 1, 1, 0.22), 1.6 * u, true)
+	var left := 0.0; var right := 0.0   # how alongside (0..1) the nearest car on each side is
 	var sp: float = _track_s(P)
+	var lapm: float = T.N * T.ds
+	var tang := Vector2(T.tx[P.idx], T.ty[P.idx])
+	var drawn := []
 	for c in race.cars:
-		if c == P or c.wrecked: continue
-		# measured along the track (so a car round the bend is where it really is), from the drawn positions (so
-		# it moves as smoothly as the cars), then eased on the radar so nothing twitches
+		if c == P or c.wrecked or c.idx < 0: continue
+		# along the track (a car round the bend is where it really is), from the drawn positions (so it moves as
+		# smoothly as the cars on screen); then a light ease so nothing twitches when the physics steps
 		var dd: float = _track_s(c) - sp
-		var lapm: float = T.N * T.ds
 		if dd > lapm / 2.0: dd -= lapm
 		if dd < -lapm / 2.0: dd += lapm
-		var dl: float = T.lateral_at(c.idx, c.ix, c.iy) - myl
+		var dl: float = T.lateral_at(c.idx, c.ix, c.iy) - sm
 		var tgt := Vector2(dl, dd)
 		var cur: Vector2 = _radar.get(c, tgt)
-		if cur.distance_to(tgt) > 12.0: cur = tgt
-		cur = cur.lerp(tgt, minf(1.0, get_process_delta_time() * 14.0)); _radar[c] = cur
-		if absf(cur.y) < 5.2 and absf(cur.x) > 1.2 and absf(cur.x) < 5.5:
-			if cur.x < 0: left = true
-			else: right = true
-		if cur.y < -12.0 or cur.y > 20.0: continue
-		var p2 := Vector2(cxp + cur.x * sx, cyp - cur.y * sy)
-		if not r.grow(-3 * u).has_point(p2): continue
-		draw_rect(Rect2(p2 - Vector2(cw, chh) / 2, Vector2(cw, chh)), Color(c.color).lerp(Color.WHITE, 0.25), true)
-	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(cw, chh) / 2, Vector2(cw, chh)), MAG, true)
-	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(cw, chh) / 2, Vector2(cw, chh)), Color.WHITE, false, 1.4 * u)
-	var warn := Color("f2727a")
-	if left: _fill(Rect2(r.position.x + 2 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)
-	if right: _fill(Rect2(r.end.x - 6 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)
-	var call := "CAR LEFT" if left and not right else ("CAR RIGHT" if right and not left else ("THREE WIDE" if left and right else "CLEAR"))
-	_text(Vector2(r.position.x, r.end.y + 13 * u), call, int(11 * u), warn if (left or right) else Color(GOOD, 0.85), font_i, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		if cur.distance_to(tgt) > 8.0: cur = tgt
+		cur = cur.lerp(tgt, minf(1.0, dt * 20.0)); _radar[c] = cur
+		# alongside: overlapping you lengthwise (cars are 4.7 m) and in the next groove
+		var ov := clampf((5.4 - absf(cur.y)) / 1.6, 0.0, 1.0)
+		if ov > 0.0 and absf(cur.x) > 1.3 and absf(cur.x) < 6.0:
+			var w := ov * clampf((6.0 - absf(cur.x)) / 2.0, 0.0, 1.0)
+			if cur.x < 0: left = maxf(left, w)
+			else: right = maxf(right, w)
+		var pr := Vector2(cur.x, -cur.y) * k
+		var dist := pr.length()
+		if dist > rad - 3.0 * u: continue
+		var t2 := Vector2(T.tx[c.idx], T.ty[c.idx])
+		var ang := wrapf(c.ih - atan2(t2.y, t2.x), -PI, PI)
+		drawn.append([pr, ang, c.color, clampf((rad - dist) / (6.0 * u), 0.0, 1.0)])
+	# side warnings: a glowing band hugging the rim on the side a car is, amber when it's half alongside, red when
+	# it's right there
+	for side in 2:
+		var w: float = left if side == 0 else right
+		_radar["w%d" % side] = lerpf(float(_radar.get("w%d" % side, 0.0)), w, minf(1.0, dt * 12.0))
+		var ws: float = _radar["w%d" % side]
+		if ws < 0.02: continue
+		var col := Color("f5b041").lerp(Color("f2545b"), clampf(ws * 1.4 - 0.3, 0.0, 1.0))
+		var a0 := PI if side == 0 else 0.0
+		var span := 0.62
+		var pts := PackedVector2Array(); var cols := PackedColorArray()
+		var nseg := 16
+		for q in nseg + 1:
+			var aa := a0 - span + 2.0 * span * q / nseg
+			var fall := 1.0 - absf(float(q) / nseg * 2.0 - 1.0)
+			pts.append(c0 + Vector2(cos(aa), sin(aa)) * rad); cols.append(Color(col, 0.9 * ws * (0.35 + 0.65 * fall)))
+		for q in range(nseg, -1, -1):
+			var aa := a0 - span + 2.0 * span * q / nseg
+			pts.append(c0 + Vector2(cos(aa), sin(aa)) * (rad * 0.58)); cols.append(Color(col, 0.0))
+		draw_polygon(pts, cols)
+	for d in drawn: _radar_car(c0 + d[0], d[1], k, Color(d[2]).lerp(Color.WHITE, 0.15), d[3], false)
+	_radar_car(c0, wrapf(P.ih - atan2(tang.y, tang.x), -PI, PI), k, Color.WHITE, 1.0, true)
+	# the call, in a pill under the disc
+	var lw := left > 0.25; var rw := right > 0.25
+	var call := "CAR LEFT" if lw and not rw else ("CAR RIGHT" if rw and not lw else ("THREE WIDE" if lw and rw else "CLEAR"))
+	var hot := lw or rw
+	var pill := Rect2(c0.x - 34 * u, c0.y + rad + 4 * u, 68 * u, 15 * u)
+	_panel(pill, Color("f2545b") if hot else Color(0.07, 0.07, 0.10, 0.6), 7.5 * u)
+	_text(Vector2(pill.position.x, pill.end.y - 4 * u), call, int(10 * u), Color.WHITE if hot else Color(GOOD, 0.9), font_i, HORIZONTAL_ALIGNMENT_CENTER, pill.size.x)
+
+## a car on the radar, true to size (1.9 x 4.7 m): body, rounded nose and tail, dark glass front and back
+func _radar_car(c: Vector2, ang: float, k: float, col: Color, a: float, me: bool) -> void:
+	var xf := Transform2D(ang, c)   # ang 0 = pointing up the track (up on the radar)
+	var w := 1.9 * k; var l := 4.7 * k
+	var body := PackedVector2Array()
+	var rr := w * 0.42
+	# rounded rectangle, as a polygon (pointing up: -y)
+	for q in 5:
+		var t := PI + PI / 2.0 * q / 4.0
+		body.append(Vector2(-w / 2 + rr, -l / 2 + rr) + Vector2(cos(t), sin(t)) * rr)
+	for q in 5:
+		var t := -PI / 2.0 + PI / 2.0 * q / 4.0
+		body.append(Vector2(w / 2 - rr, -l / 2 + rr) + Vector2(cos(t), sin(t)) * rr)
+	for q in 5:
+		var t := PI / 2.0 * q / 4.0
+		body.append(Vector2(w / 2 - rr, l / 2 - rr) + Vector2(cos(t), sin(t)) * rr)
+	for q in 5:
+		var t := PI / 2.0 + PI / 2.0 * q / 4.0
+		body.append(Vector2(-w / 2 + rr, l / 2 - rr) + Vector2(cos(t), sin(t)) * rr)
+	var tb := PackedVector2Array()
+	for v in body: tb.append(xf * v)
+	if me:
+		var glow := PackedVector2Array()
+		for v in body: glow.append(xf * (v * 1.35))
+		draw_colored_polygon(glow, Color(MAG, 0.55))
+	draw_colored_polygon(tb, Color(col, a))
+	var dark := Color(0.08, 0.08, 0.12, 0.85 * a)
+	var g1 := PackedVector2Array([xf * Vector2(-w * 0.36, -l * 0.20), xf * Vector2(w * 0.36, -l * 0.20), xf * Vector2(w * 0.30, -l * 0.05), xf * Vector2(-w * 0.30, -l * 0.05)])
+	var g2 := PackedVector2Array([xf * Vector2(-w * 0.32, l * 0.20), xf * Vector2(w * 0.32, l * 0.20), xf * Vector2(w * 0.36, l * 0.32), xf * Vector2(-w * 0.36, l * 0.32)])
+	draw_colored_polygon(g1, dark); draw_colored_polygon(g2, dark)
+	if me:
+		tb.append(tb[0]); draw_polyline(tb, MAG, 1.3 * (k / 1.8), true)
 
 var menu_btns: Array = []
 func pause_menu(on: bool) -> void:

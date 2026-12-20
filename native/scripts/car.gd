@@ -24,7 +24,7 @@ var ai_power := 1.0; var ai_grip := 1.0   # adaptive-difficulty headroom for riv
 var dmg: Dictionary
 # state
 var x := 0.0; var y := 0.0; var hd := 0.0; var vx := 0.0; var vy := 0.0; var w := 0.0
-var px := 0.0; var py := 0.0; var phd := 0.0; var ix := 0.0; var iy := 0.0
+var px := 0.0; var py := 0.0; var phd := 0.0; var ix := 0.0; var iy := 0.0; var ih := 0.0
 var steer_boost := 1.0; var steer_in := 0.0; var throttle := 0.0; var brake := 0.0; var reverse := false; var delta := 0.0
 var axL := 0.0; var ayL := 0.0; var speed := 0.0; var fwd_speed := 0.0
 var idx := -1; var laps := -1; var prog := 0; var finished := false; var finish_time := 0.0; var wrecked := false; var retired := false
@@ -697,7 +697,7 @@ func render(alpha: float) -> void:
 	if _dents_dirty: _push_dents()
 	var dh := wrapf(hd - phd, -PI, PI)
 	ix = px + (x - px) * alpha; iy = py + (y - py) * alpha
-	var h := phd + dh * alpha
+	var h := phd + dh * alpha; ih = h
 	root.position = Vector3(ix, 0, iy); root.rotation.y = -h
 	if bank_T != null and idx >= 0:
 		# up on an oval's banking: sit on the tilted surface, leaning with it
