@@ -37,6 +37,10 @@ var crisp := false     # oval: rivals get the player's planted handling too, so 
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
 var draft_k := 1.0    # how much drag the draft takes off (road: a big slingshot)
 var tow_pull := 1.0   # road: the tow also pulls you along; on an oval the draft is just less drag
+var oval_aero := false  # an oval: drag is set by the pack (aero_k), not the road tow
+var aero_k := 0.0
+var lat_now := 0.0      # lateral offset from the centre line, updated once per step       # share of drag saved by the draft, the push and the train you're in
+var train_n := 1; var train_head: Car = null
 var push_k := 0.0     # a car tucked up right behind cleans up the air off the back: less drag for the lead car
 var aero_brake := 0.0 # closing fast on the car ahead in the same lane, its wake holds you off (m/s²)   # oval banking: extra cornering grip where the turn is banked (1 = flat)
 var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
@@ -145,7 +149,7 @@ func step(dt: float, T: Track) -> void:
 				else: W.grass = true; grass += 1
 	# grass costs grip; gravel costs grip and bogs the car down hard
 	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0   # (on a stage the verge is loose too, not much worse)
-	bank_gk = T.gk(idx) if T != null and idx >= 0 else 1.0
+	bank_gk = T.gk_at(idx, lat_now) if T != null and idx >= 0 else 1.0
 	var thr := throttle; var brk := brake
 	if wrecked:
 		thr = 0.0; brk = maxf(brk, 0.15)
@@ -172,7 +176,8 @@ func step(dt: float, T: Track) -> void:
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along - but only
 	# while you are on the gas (coasting in a tow still slows you down)
 	var tw := tow * clampf(thr * 1.5, 0.0, 1.0)
-	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.07 * push_k)) * lvx * absf(lvx)
+	var dragk := (1.0 - aero_k) if oval_aero else (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.07 * push_k))
+	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * dragk * lvx * absf(lvx)
 	if tw > 0 and lvx > 0: Fx += tw * tow_pull * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
 	if aero_brake > 0.0 and lvx > 5.0: Fx -= mass * aero_brake
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)

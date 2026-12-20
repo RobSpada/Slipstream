@@ -555,36 +555,52 @@ func _draw_notes(u: float, s: Vector2) -> void:
 
 ## Oval spotter: a little radar of the pack around you, top centre - the lanes, the cars in them a few lengths
 ## ahead and behind, and the call: CAR LEFT / CAR RIGHT in red while a lane beside you is taken, CLEAR when it isn't
+var _radar := {}
+## continuous distance along the track (laps included): sample index plus how far past that sample the car is
+func _track_s(c) -> float:
+	var T = race.T; var i: int = c.idx
+	var fr: float = (c.ix - T.x[i]) * T.tx[i] + (c.iy - T.y[i]) * T.ty[i]
+	return (float(c.laps) * T.N + i) * T.ds + fr
+
 func _draw_spotter(u: float, s: Vector2) -> void:
 	var P = race.player; var T = race.T
 	if P.idx < 0 or P.finished: return
 	var L: PackedFloat32Array = T.lanes()
 	var r := Rect2(s.x / 2 - 66 * u, 8 * u, 132 * u, 74 * u)
 	_slant(r, Color(0.12, 0.11, 0.16, 0.72), 0.12)
-	var myl: float = T.lateral_at(P.idx, P.x, P.y)
+	var myl: float = T.lateral_at(P.idx, P.ix, P.iy)
 	var cxp := r.position.x + r.size.x / 2; var cyp := r.position.y + r.size.y * 0.62
-	var sx := 6.2 * u; var sy := 1.15 * u
+	# to scale: a car on the radar is a car's width and length, so two boxes touching means two cars touching
+	var sx := 5.0 * u; var sy := 2.6 * u
+	var cw := 1.9 * sx; var chh := 4.7 * sy
 	for e: float in [-T.hw, T.hw]:
 		var lx: float = cxp + (e - myl) * sx
 		if lx > r.position.x + 4 * u and lx < r.end.x - 4 * u:
 			draw_line(Vector2(lx, r.position.y + 6 * u), Vector2(lx, r.end.y - 6 * u), Color(1, 1, 1, 0.14), 2.0 * u)
 	var left := false; var right := false
+	var sp: float = _track_s(P)
 	for c in race.cars:
 		if c == P or c.wrecked: continue
-		var dd: float = c.prog - P.prog
-		if dd > T.N / 2.0: dd -= T.N
-		if dd < -T.N / 2.0: dd += T.N
-		dd *= T.ds
-		var dl: float = T.lateral_at(c.idx, c.x, c.y) - myl
-		if absf(dd) < 6.5 and absf(dl) > 1.4 and absf(dl) < 6.0:
-			if dl < 0: left = true
+		# measured along the track (so a car round the bend is where it really is), from the drawn positions (so
+		# it moves as smoothly as the cars), then eased on the radar so nothing twitches
+		var dd: float = _track_s(c) - sp
+		var lapm: float = T.N * T.ds
+		if dd > lapm / 2.0: dd -= lapm
+		if dd < -lapm / 2.0: dd += lapm
+		var dl: float = T.lateral_at(c.idx, c.ix, c.iy) - myl
+		var tgt := Vector2(dl, dd)
+		var cur: Vector2 = _radar.get(c, tgt)
+		if cur.distance_to(tgt) > 12.0: cur = tgt
+		cur = cur.lerp(tgt, minf(1.0, get_process_delta_time() * 14.0)); _radar[c] = cur
+		if absf(cur.y) < 5.2 and absf(cur.x) > 1.2 and absf(cur.x) < 5.5:
+			if cur.x < 0: left = true
 			else: right = true
-		if dd < -20.0 or dd > 34.0: continue
-		var p2 := Vector2(cxp + dl * sx, cyp - dd * sy)
+		if cur.y < -12.0 or cur.y > 20.0: continue
+		var p2 := Vector2(cxp + cur.x * sx, cyp - cur.y * sy)
 		if not r.grow(-3 * u).has_point(p2): continue
-		draw_rect(Rect2(p2 - Vector2(3.4, 6.5) * u, Vector2(6.8, 13) * u), Color(c.color).lerp(Color.WHITE, 0.25), true)
-	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(3.6, 6.8) * u, Vector2(7.2, 13.6) * u), MAG, true)
-	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(3.6, 6.8) * u, Vector2(7.2, 13.6) * u), Color.WHITE, false, 1.4 * u)
+		draw_rect(Rect2(p2 - Vector2(cw, chh) / 2, Vector2(cw, chh)), Color(c.color).lerp(Color.WHITE, 0.25), true)
+	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(cw, chh) / 2, Vector2(cw, chh)), MAG, true)
+	draw_rect(Rect2(Vector2(cxp, cyp) - Vector2(cw, chh) / 2, Vector2(cw, chh)), Color.WHITE, false, 1.4 * u)
 	var warn := Color("f2727a")
 	if left: _fill(Rect2(r.position.x + 2 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)
 	if right: _fill(Rect2(r.end.x - 6 * u, r.position.y + 6 * u, 4 * u, r.size.y - 12 * u), warn)

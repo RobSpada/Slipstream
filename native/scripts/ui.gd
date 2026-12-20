@@ -694,7 +694,7 @@ func career() -> void:
 var screen_kind_fresh := true
 
 func new_champ(ti: int) -> void:
-	var t: Dictionary = D.TIERS[ti]; var names := D.DRIVERS.duplicate(); names.shuffle(); names = names.slice(0, 8)
+	var t: Dictionary = D.TIERS[ti]; var names := D.DRIVERS.duplicate(); names.shuffle(); names = names.slice(0, D.rivals_for(t.get("kind", "road")))
 	var cols := D.AI_COLORS.duplicate(); cols.shuffle()
 	var up := { "engine": t.aiUp, "tyres": t.aiUp, "brakes": t.aiUp, "aero": t.aiUp, "chassis": t.aiUp }
 	var drivers := []; var pts := { "You": 0 }
@@ -752,7 +752,7 @@ func race_champ() -> void:
 	for d in ch.drivers: ais.append(d.duplicate())
 	var order: Array
 	if ch.round == 0:
-		ais.shuffle(); order = ais; order.insert(4, me)
+		ais.shuffle(); order = ais; order.insert(mini(4 if ais.size() < 12 else 9, order.size()), me)
 	else:
 		order = ais + [me]; order.sort_custom(func(a, b): return ch.pts[a.name] < ch.pts[b.name])
 	start_race.emit({ "mode": "career", "trackId": rd.track, "laps": rd.laps, "grid": order, "weather": D.random_weather(), "time": D.random_time() })
@@ -764,8 +764,8 @@ func after_champ(out: Dictionary) -> void:
 	if qq.body + qq.wheels + qq.mech == 0 and (out.dmg.dents as Array).is_empty(): c.dmg = null
 	var earned := 0.0
 	for r in out.results:
-		if not r.dnf: ch.pts["You" if r.isPlayer else r.name] += D.POINTS[r.pos - 1]
-	if not out.dnf: earned = D.PRIZES[out.playerPos - 1] * t.mult
+		if not r.dnf: ch.pts["You" if r.isPlayer else r.name] += D.points_for(r.pos)
+	if not out.dnf: earned = (D.PRIZES[out.playerPos - 1] if out.playerPos <= D.PRIZES.size() else 100) * t.mult
 	Save.S.money += earned; ch.round += 1
 	var finale = null
 	if ch.round >= t.rounds.size():
@@ -807,7 +807,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		var cn := lbl(r.carName, 13, Color(1, 1, 1, 0.6) if me else MUTED); cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(cn)
 		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else "+1 lap"), 15, INK, fb))
 		if info.mode == "career":
-			var pt := lbl(str(0 if r.dnf else D.POINTS[r.pos - 1]), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
+			var pt := lbl(str(0 if r.dnf else D.points_for(r.pos)), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
 	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
 	h4("Damage this race")
 	var rep: Dictionary = out.report
@@ -989,7 +989,7 @@ func quick() -> void:
 	wxs.append(["random", "Random", "dice"])
 	h4("Weather"); chips(wxs, q.wx, func(v):
 		q.wx = v; quick())
-	body.add_child(lbl("Your %s, fresh. Eight rivals%s. Damage doesn't carry over." % [D.car_by_id(Save.S.current).name, " (as ghosts)" if q.kind == "rally" else ""], 14, MUTED, null, true))
+	body.add_child(lbl("Your %s, fresh. %s rivals%s. Damage doesn't carry over." % [D.car_by_id(Save.S.current).name, "Nineteen" if q.kind == "oval" else "Eight", " (as ghosts)" if q.kind == "rally" else ""], 14, MUTED, null, true))
 	body.add_child(pin(big("Start race", func():
 		main_ref.again = _quick_go; _quick_go(), true)))
 
@@ -998,7 +998,8 @@ func _quick_go() -> void:
 		var up := { "engine": t.aiUp, "tyres": t.aiUp, "brakes": t.aiUp, "aero": t.aiUp, "chassis": t.aiUp }
 		var names := D.DRIVERS.duplicate(); names.shuffle(); var cols := D.AI_COLORS.duplicate(); cols.shuffle()
 		var grid := []
-		for k in 8: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
-		grid.insert(4, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]) })
+		var nr := D.rivals_for(q.get("kind", "road"))
+		for k in nr: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k % cols.size()], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
+		grid.insert(4 if nr < 12 else 9, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]) })
 		start_race.emit({ "mode": "quick", "trackId": q.track, "laps": q.laps, "grid": grid,
 			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm })

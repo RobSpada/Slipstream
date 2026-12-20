@@ -94,10 +94,10 @@ func _build_profile() -> void:
 		for k in Ls.size():
 			var pr := PackedFloat32Array(); pr.resize(N)
 			for i in N:
-				var kk := T.curv[i]
+				var kk := T.curv_s(i)
 				var R := 1e5 if absf(kk) < 1e-5 else maxf(8.0, 1.0 / absf(kk) - Ls[k] * signf(kk))
 				var s := 30.0
-				for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk(i) * D.G * R * 0.97))
+				for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk_at(i, Ls[k]) * D.G * R))
 				pr[i] = s
 			for p in 2:
 				for i in range(N - 1, -1, -1):
@@ -229,7 +229,7 @@ func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
 		if o == car or o.wrecked: continue
 		var dd := _gap_m(o)
 		if dd < back or dd > fwd: continue
-		if absf(T.lateral_at(o.idx, o.x, o.y) - L[k]) < 2.4 or absf(o.lane_tgt - L[k]) < 1.6: return false
+		if absf(o.lat_now - L[k]) < 2.4 or absf(o.lane_tgt - L[k]) < 1.6: return false
 	return true
 
 ## the nearest car ahead in lane k: [distance, car] (distance 1e9 when the lane is open)
@@ -239,7 +239,7 @@ func lane_ahead(k: int, cars: Array) -> Array:
 		if o == car or o.wrecked: continue
 		var dd := _gap_m(o)
 		if dd <= 1.5 or dd > 80.0: continue
-		if absf(T.lateral_at(o.idx, o.x, o.y) - L[k]) < 2.0 and dd < bd: bd = dd; bo = o
+		if absf(o.lat_now - L[k]) < 2.0 and dd < bd: bd = dd; bo = o
 	return [bd, bo]
 
 ## steering that holds a lateral position on an oval: follow the centre line's own heading and bend
@@ -261,17 +261,19 @@ static func lane_steer(c: Car, T: Track, lat: float) -> float:
 func _update_oval(dt: float, cars: Array) -> void:
 	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
 	var my_lat := T.lateral_at(i, c.x, c.y)
-	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.6, 0.6)
+	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.35, 0.35)
 	var a := lane_ahead(lane_k, cars)
 	# the slower of the lane we're in and the lane we're heading for
 	var lp: PackedFloat32Array = lane_prof[lane_k]; var lq: PackedFloat32Array = lane_prof[T.lane_near(my_lat)]
-	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * spd
+	# (never past the grip limit in a turn: a rival over it just slides up into the wall)
+	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * minf(spd, 0.995)
 	# straight-line pace follows the pacer too (on an oval it's flat out most of the way, so power decides):
 	# a rival can't simply outrun the player's car, the draft is what makes the difference
 	# (never quite the player's own clean-air top speed: a player alone can hang on to the pack, and in the draft
 	# can catch it - rivals gain on each other through the draft and their line choice, not raw speed)
 	# ... but a line working together in the draft does reel in a car on its own out front
-	vt_free = minf(vt_free, oval_vtop * clampf(0.95 + 0.035 * (slot + 0.5) + 0.06 * nudge, 0.93, 0.99) * (1.0 + 0.05 * c.tow))
+	# with the speed the air lets this car carry (its draft, its train): a long line does go faster
+	vt_free = minf(vt_free, oval_vtop * clampf(0.955 + 0.03 * (slot + 0.5) + 0.06 * nudge, 0.93, 0.99) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]
@@ -314,11 +316,12 @@ func _update_oval(dt: float, cars: Array) -> void:
 		if o == c or o.wrecked: continue
 		var dd := _gap_m(o)
 		if absf(dd) > 4.8: continue   # overlapping, side by side
-		var dl := T.lateral_at(o.idx, o.x, o.y) - my_lat
-		if absf(dl) > 0.8 and absf(dl) < 3.3: aim -= signf(dl) * (3.3 - absf(dl)) * 0.6
+		var dl := o.lat_now - my_lat
+		if absf(dl) > 0.8 and absf(dl) < 3.4: aim -= signf(dl) * (3.4 - absf(dl)) * 0.85
 	noise_t -= dt
 	if noise_t < 0:
 		noise_t = 0.4 + randf(); noise = (randf() - 0.5) * (1.0 - skill) * 0.25
+	aim = clampf(aim, -T.hw + 1.6, T.hw - 1.6)
 	c.steer_in = clampf(lane_steer(c, T, aim) + noise, -1.0, 1.0)
 	if c.speed < vt:
 		c.throttle = thr_cap; c.brake = 0.0

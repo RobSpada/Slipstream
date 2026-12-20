@@ -88,6 +88,11 @@ func start(c: Dictionary, hud_node) -> void:
 		if not ids.has(car.spec.id): ids.append(car.spec.id)
 	Sound.prepare(ids); Sound.begin_race(TH.biome)
 	if player != null: AIDriver.oval_vtop = player.top_speed()
+	if player != null and T.kind == "oval":
+		# the corner assist knows what the player's car can carry in each groove: the same numbers the rivals use
+		var ap := player.ai_power; var ag := player.ai_grip
+		var pd := AIDriver.new(player, T, 0.9); p_prof = pd.lane_prof
+		player.ai_power = ap; player.ai_grip = ag
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -123,7 +128,7 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
-	if T.kind == "oval": hud.toast("Oval: the car follows the banking - steer to move across · draft to go faster · watch the spotter", 1)
+	if T.kind == "oval": hud.toast("Oval: steer to move across · the longer the draft line, the faster it goes · the high line carries more speed · watch the spotter", 1)
 	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
@@ -597,11 +602,14 @@ func _build_track() -> void:
 		strip(func(i): return [T.P(i, osg * (T.hw - 0.02)), T.P(i, osg * (T.wall(i, osg) + 0.3)), apron * 0.92, 0.02], road)
 		var emb := ground_at(T.x[0], T.y[0], gc) * 1.04; emb.a = 1.0
 		var emb2 := emb * 0.9; emb2.a = 1.0
-		strip(func(i): return [T.P(i, osg * (T.wall(i, osg) + 0.7)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), emb, 0.0], road)
+		# (only where the banking actually lifts it: lying on the ground it would flicker against the grass)
+		strip(func(i):
+			if T.edge_h(i) < 0.08 and T.edge_h((i + 1) % T.N) < 0.08: return null
+			return [T.P(i, osg * (T.wall(i, osg) + 0.7)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), emb, 0.04], road)
 		strip(func(i):
 			var H := T.edge_h(i)
-			if H < 0.05: return null
-			return [T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 0.3)), emb, 0.0, emb2], road)
+			if H < 0.08 and T.edge_h((i + 1) % T.N) < 0.08: return null
+			return [T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 0.3)), emb, 0.04, emb2], road)
 	else:
 		# palette tarmac: a warm violet grey, the racing line a soft shade darker
 		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
@@ -644,7 +652,8 @@ func _build_track() -> void:
 			var lip := gc * 0.86; lip.a = 1.0
 			return [T.P(i, sg * (g0 - 0.35)), T.P(i, sg * g0), lip, 0.015], verge_mat)
 	# grid slots
-	for k in (0 if rally else 9):
+	var gridn: int = 0 if rally else (cfg.grid.size() if cfg.has("grid") else 9)
+	for k: int in gridn:
 		var row := k / 2; var back := 9 + row * 9 + (k % 2) * 3.5
 		var i := (T.N - int(round((back - 2.6) / T.ds)) + T.N) % T.N; var p := T.P(i, 3.2 if k % 2 else -3.2)
 		box(2.6, 0.01, 0.25, Color(0.95, 0.95, 0.95), Vector3(p.x, 0.03 + (T.surf_h(i, 3.2 if k % 2 else -3.2) if bank_on else 0.0), p.y), T.yaw(i), null, false)
@@ -837,8 +846,9 @@ func _build_track() -> void:
 		box(plen, 1.1, 0.5, Color.html("f6f0e4"), Vector3(0, 0.55, 9.5), 0, grp)
 	# grandstands with a crowd
 	var crowd := []
-	var step := int(T.N / 4) if not oval else int(T.N / 9)
-	for i in range(30, 0 if rally else T.N, step):
+	var step := int(T.N / 4)
+	if oval: _oval_stands(R, crowd, far_ok)
+	for i in range(30, 0 if (rally or oval) else T.N, step):
 		var ssg := -T.turn_sg if oval else 1.0
 		var p := T.P(i, ssg * (T.wall(i, ssg) + (12.5 if oval else 16.5)))
 		if not far_ok.call(p.x, p.y, 13.8): continue
@@ -857,7 +867,7 @@ func _build_track() -> void:
 	if rally: _stage_fans(R, crowd)
 	if crowd.size():
 		var pal := ["e5484d", "1f6feb", "f5a623", "f2f2f2", "16a36a", "C80ADC", "222831", "ff7a00"]
-		multimesh(Life.person_mesh(), crowd, func(it): return [Transform3D(Basis(Vector3.UP, T.yaw(0) * 0.0), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], Life.crowd_mat(), false)
+		multimesh(Life.person_lo_mesh() if oval else Life.person_mesh(), crowd, func(it): return [Transform3D(Basis(Vector3.UP, T.yaw(0) * 0.0), Vector3(it[0], it[2], it[1])), Color.html(pal[int(it[3] * 8) % 8])], Life.crowd_mat(), false)
 	# floodlight towers
 	var lamp_on: bool = W.flood > 0 and not rally
 	for i in range(0, 0 if rally else T.N, int(T.N / 8)):
@@ -1034,6 +1044,46 @@ func _bank_collider() -> void:
 			f.append_array([a0, b0, a1, b0, b1, a1])
 	var sb := StaticBody3D.new(); sb.collision_layer = 1; var cs := CollisionShape3D.new(); var cp := ConcavePolygonShape3D.new()
 	cp.backface_collision = true; cp.set_faces(f); cs.shape = cp; sb.add_child(cs); add_child(sb)
+
+## An oval is ringed by big grandstands full of people: tiers rising away from the track behind the outside
+## wall (up on top of the embankment height where the turns are banked), the front stretch packed solid.
+## All one mesh, the fans one multimesh.
+func _oval_stands(R: RandomNumberGenerator, crowd: Array, far_ok: Callable) -> void:
+	var sb := Geo.Builder.new(); var osg := -T.turn_sg; var nf := 0.55 if W.night else 1.0
+	var seat_a := Color.html("8fbede") * nf; var seat_b := Color.html("f6f0e4") * nf; var frame := Color.html("b8b2c6") * nf
+	var roof := Color.html("e0786c") * nf
+	var stepn := maxi(1, int(round(27.0 / T.ds)))
+	var dens := 0.32 if Q.low else 0.5
+	for i in range(0, T.N, stepn):
+		# the front stretch (around the line) always; elsewhere most of the way round
+		var fs := minf(i, T.N - i) * T.ds < 380.0
+		if not fs and R.randf() < 0.12: continue
+		var H := T.edge_h(i)
+		var rows := 10 if fs else 8
+		var base := T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 1.5
+		var p := T.P(i, osg * base)
+		var nj := T.nearest_idx(p.x, p.y, -1, 0)   # (ovals: nothing else is out there, just don't cut back over the track)
+		if Vector2(T.x[nj] - p.x, T.y[nj] - p.y).length() < base - 2.0: continue
+		var yy := T.yaw(i) + (PI if osg < 0 else 0.0)
+		var B := Basis(Vector3.UP, yy)
+		var lift := maxf(0.0, H - 1.5)   # the first row looks over the embankment
+		var depth := rows * 1.3
+		if lift > 0.1: sb.add(Geo.box(26.6, lift, depth + 0.4), frame, "t", Transform3D(B, Vector3(p.x, lift / 2, p.y) + B * Vector3(0, 0, depth / 2 - 0.6)))
+		for r2 in rows:
+			var hh := lift + 0.8 + r2 * 0.75
+			sb.add(Geo.box(26.0, hh, 1.3), seat_a if r2 % 2 else seat_b, "t", Transform3D(B, Vector3(p.x, hh / 2, p.y) + B * Vector3(0, 0, r2 * 1.3)))
+			for c2 in 34:
+				if R.randf() < dens:
+					var lv := B * Vector3(-12 + c2 * 0.72 + (R.randf() - 0.5) * 0.2, 0, r2 * 1.3)
+					crowd.append([p.x + lv.x, p.y + lv.z, hh + 0.4, R.randf()])
+		# a back wall with a coloured top rail (no roof: from up here it would hide the whole crowd)
+		var bh := lift + 0.8 + rows * 0.75 + 1.4
+		sb.add(Geo.box(26.6, bh, 0.4), frame, "t", Transform3D(B, Vector3(p.x, bh / 2, p.y) + B * Vector3(0, 0, depth - 0.4)))
+		sb.add(Geo.box(26.6, 0.35, 0.7), roof, "t", Transform3D(B, Vector3(p.x, bh, p.y) + B * Vector3(0, 0, depth - 0.4)))
+		_keep.append([p.x, p.y, 16.0])
+		stands.append(p)
+		if not prop_seen.has("crowd"): prop_seen["crowd"] = p
+	var mi := MeshInstance3D.new(); mi.mesh = sb.build(); mi.material_override = vc_mat(null, 0.8); add_child(mi)
 
 ## an oval's catch fence on top of the outside wall: posts every few metres and three cables, all one mesh
 ## rally fans: little groups standing behind the banks on the outside of the slow corners
@@ -1474,7 +1524,7 @@ func _build_cars() -> void:
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
 		# ovals: a gentle draft (a few per cent, worth having, never a catapult) and everyone planted
-		if T.kind == "oval": car.draft_k = 0.42; car.tow_pull = 0.0; car.crisp = true
+		if T.kind == "oval": car.draft_k = 0.42; car.tow_pull = 0.0; car.crisp = true; car.oval_aero = true
 		if T.banked(): car.bank_T = T
 		if car.is_player: car.loose = T.surf_loose()
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
@@ -1632,6 +1682,7 @@ func _set_quality(l: int) -> void:
 ## cushioned - and you keep your line through the corner. It never stops a deliberate move: steering firmly
 ## toward the other car for a moment, or closing on it fast, and contact happens as normal.
 var test_gas := false
+var p_prof: Array = []   # oval: the player's car's corner speed per groove, per sample
 var test_steer := 99.0          # tester: a fixed steering input instead of the touch controls (99 = off)
 var assist_on := 0.0            # how hard the assist is working right now (0..1), for the HUD and tests
 var _toward_t := 0.0            # how long you've been steering firmly toward the car alongside
@@ -1661,18 +1712,14 @@ func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	p_lane = T.lane_near(p_lane_lat); P.lane_tgt = p_lane_lat
 	# corner assist: hold the gas and the car feathers it into a turn it couldn't take flat at this height on the
 	# banking (your brake still works; you lose nothing you'd have kept anyway)
-	if P.throttle > 0.0 and not test_noassist:
-		var mu: float = P.lat_mu(P.speed) * 1.0; var dec: float = P.lat_mu(15.0) * D.G * 0.85
-		var vmin := 999.0
-		for k in range(0, int(80.0 / T.ds), 2):
-			var j := (P.idx + k) % T.N; var kk := T.curv[j]
-			if absf(kk) < 1e-4: continue
-			var R := maxf(10.0, 1.0 / absf(kk) - p_lane_lat * signf(kk))
-			var v := sqrt(mu * T.gk(j) * D.G * R)
-			vmin = minf(vmin, sqrt(v * v + 2.0 * dec * k * T.ds))
+	if P.throttle > 0.0 and not test_noassist and not p_prof.is_empty():
+		# the slower of the groove you're in and the one you're steering for (a car sliding up the track
+		# doesn't get to go quicker just because it's now higher up)
+		var j := (P.idx + 2) % T.N
+		var vmin: float = minf((p_prof[T.lane_near(my_lat)] as PackedFloat32Array)[j], (p_prof[T.lane_near(p_lane_lat)] as PackedFloat32Array)[j])
 		if P.speed > vmin:
-			P.throttle *= clampf(1.0 - (P.speed - vmin) / 2.5, 0.0, 1.0)
-			if P.speed > vmin + 3.0: P.brake = maxf(P.brake, clampf((P.speed - vmin - 3.0) / 6.0, 0.0, 0.6))
+			P.throttle *= clampf(1.0 - (P.speed - vmin) / 2.0, 0.0, 1.0)
+			if P.speed > vmin + 2.0: P.brake = maxf(P.brake, clampf((P.speed - vmin - 2.0) / 5.0, 0.0, 0.7))
 	P.steer_in = AIDriver.lane_steer(P, T, p_lane_lat)
 
 func _side_assist(P: Car, dt: float) -> void:
@@ -1735,8 +1782,7 @@ func _update(dt: float) -> void:
 	var P := player
 	P.steer_in = inp.steer if test_steer > 9.0 else test_steer
 	var stage := T.kind == "rally"; var oval := T.kind == "oval"
-	if oval: _lane_drive(P, P.steer_in, dt)
-	elif not stage: _side_assist(P, dt)
+	if not oval and not stage: _side_assist(P, dt)
 	var fwd := P.fwd_speed
 	if P.finished or P.retired:
 		P.throttle = 0; P.brake = 0.4
@@ -1747,6 +1793,8 @@ func _update(dt: float) -> void:
 		if P.reverse and fwd < -0.6: P.brake = 1; P.throttle = 0
 		else: P.reverse = false; P.throttle = 1; P.brake = 0
 	else: P.throttle = 0; P.brake = 0
+	# (after the pedals: the corner assist eases the throttle you're holding)
+	if oval: _lane_drive(P, P.steer_in, dt)
 	acc += dt
 	var steps := 0
 	var max_steps := 6 if Q.low else 10   # up to 50 ms of catch-up: a heavy crash frame no longer puts the race into slow motion
@@ -1855,6 +1903,10 @@ func _update(dt: float) -> void:
 	hud.update_hud(self, dt)
 
 func _track(c: Car) -> void:
+	_track_inner(c)
+	if c.idx >= 0: c.lat_now = T.lateral_at(c.idx, c.x, c.y)   # (read by everyone else this step)
+
+func _track_inner(c: Car) -> void:
 	var ni := T.nearest_idx(c.x, c.y, c.idx, 14)
 	if (T.x[ni] - c.x) * (T.x[ni] - c.x) + (T.y[ni] - c.y) * (T.y[ni] - c.y) > 1400: ni = T.nearest_idx(c.x, c.y, -1, 0)
 	if c.idx > T.N * 0.75 and ni < T.N * 0.25:
@@ -2184,7 +2236,7 @@ func _tow(h: float) -> void:
 				# forgiving of a slightly different line; full strength across most of its width
 				if along < 3.0 or along > (62.0 if T.kind == "oval" else 48.0): continue
 				if cos(o.hd - c.hd) < 0.8: continue
-				var lat := absf(d.cross(f)); var wake := 2.2 + along * 0.05
+				var lat := absf(d.cross(f)); var wake := (1.7 + along * 0.015) if T.kind == "oval" else (2.2 + along * 0.05)
 				if lat > wake: continue
 				var v := (1.0 - smoothstep(14.0, 62.0 if T.kind == "oval" else 48.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
 				if v > tgt: tgt = v; src = o
@@ -2209,6 +2261,30 @@ func _tow(h: float) -> void:
 			var closing := c.fwd_speed - o.fwd_speed
 			var ok := sqrt(2.0 * 3.0 * maxf(0.0, along - 5.2))
 			if closing > ok: c.aero_brake = maxf(c.aero_brake, clampf((closing - ok) * 2.5, 0.0, 7.0))
+	# trains: cars running nose to tail punch one hole in the air together - the longer the line, the faster every
+	# car in it goes (the leader too, pushed along by the line behind). Each car's share of drag saved:
+	# its own draft, the push from a car tucked in behind, and a little more for every car in its train.
+	var ahead := {}
+	for c: Car in cars:
+		if c.wrecked or c.finished or c.speed < 14.0: continue
+		var f := Vector2(cos(c.hd), sin(c.hd)); var best := 1e9
+		for o: Car in cars:
+			if o == c or o.wrecked or o.finished: continue
+			var d := Vector2(o.x - c.x, o.y - c.y); var along := d.dot(f)
+			if along < 3.0 or along > 14.0 or absf(d.cross(f)) > 1.8: continue
+			if along < best: best = along; ahead[c] = o
+	var size := {}
+	for c: Car in cars:
+		# walk up the line to its head
+		var hd: Car = c; var n := 0
+		while ahead.has(hd) and n < cars.size(): hd = ahead[hd]; n += 1
+		size[hd] = int(size.get(hd, 1)) + (1 if hd != c else 0)
+		c.train_head = hd
+	for c: Car in cars:
+		var L := int(size.get(c.train_head, 1))
+		c.train_n = L
+		var a := 0.17 * c.tow + 0.06 * c.push_k + 0.04 * float(mini(L, 8) - 1)
+		c.aero_k = move_toward(c.aero_k, minf(0.34, a), h * 0.6)
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

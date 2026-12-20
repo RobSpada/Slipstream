@@ -20,6 +20,13 @@ static func person_mesh() -> ArrayMesh:
 	b.add(Geo.rbox(0.28, 0.28, 0.26), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
 	return b.build()
 
+## a stand full of people seen from the blimp: just a body and a head (24 triangles instead of a few hundred)
+static func person_lo_mesh() -> ArrayMesh:
+	var b := Geo.Builder.new()
+	b.add(Geo.box(0.46, 0.5, 0.34), Color(1, 1, 1), "t", Geo.M(0, -0.1, 0))
+	b.add(Geo.box(0.28, 0.28, 0.26), Color(1, 1, 1), "t", Geo.M(0, 0.33, 0))
+	return b.build()
+
 var race: Node
 var flags: MultiMesh; var flag_base: Array = []; var flag_pos: Array = []; var flag_state: PackedFloat32Array
 var birds: MultiMesh; var bird_node: MultiMeshInstance3D

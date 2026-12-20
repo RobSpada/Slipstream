@@ -1197,8 +1197,9 @@ func _startseq(trk: String) -> void:
 func _styleframe(spec: String) -> void:
 	var p := spec.split(",")
 	var grid := []
-	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.8 + 0.02 * k })
-	grid.insert(5, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	var nsf: int = D.rivals_for(String(D.track_by_id(p[0]).get("kind", "road")))
+	for k in nsf: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.8 + 0.01 * k })
+	grid.insert(9 if nsf > 8 else 5, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	await main._on_start({ "mode": "quick", "trackId": p[0], "laps": 3, "grid": grid, "weather": p[2], "time": p[1] })
 	var R: Race = main.race; R.zoom = int(p[4])
 	if p.size() > 6: R.cam_mul = float(p[6])
@@ -1264,8 +1265,8 @@ func _wallcheck() -> void:
 func _packstat(trk: String) -> void:
 	var grid := []
 	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
-	for k in (0 if argv.has("--solo") else (1 if argv.has("--duo") else (3 if argv.has("--trio") else 8))): grid.append({ "name": names[k], "carId": "kestrel", "color": cols[k], "up": {}, "skill": 0.85 + k * 0.01 })
-	grid.insert(mini(4, grid.size()), { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	for k in (0 if argv.has("--solo") else (1 if argv.has("--duo") else (3 if argv.has("--trio") else 19))): grid.append({ "name": names[k], "carId": "kestrel", "color": cols[k % cols.size()], "up": {}, "skill": 0.82 + (k % 10) * 0.015 })
+	grid.insert(0 if argv.has("--leader") else mini(9, grid.size()), { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 30, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	var pbot := AIDriver.new(R.player, R.T, 0.9)
@@ -1273,13 +1274,21 @@ func _packstat(trk: String) -> void:
 	else: R.test_gas = true
 	var lanes := {}; var changes := 0; var draft_t := 0.0; var samples := 0; var hits0 := 0
 	for c in R.cars: hits0 += c.hits; lanes[c] = -1
-	var smart_t := 0.0; var smart_tgt := 0.0
+	var smart_t := 0.0; var smart_tgt := 0.0; var upd_us := 0; var first_pass := -1.0
 	var steps := 0; var flick := 0.0; var fl_dir := 1.0; var p_changes := 0; var last_pl := -1
 	var err_turn := 0.0; var n_turn := 0; var n_big := 0
 	var err_sum := 0.0; var err_n := 0; var err_max := 0.0; var ai_lane := {}; var ai_moves := 0
 	while steps < 60 * 90:
 		var t := steps / 60.0
 		R.test_steer = 99.0
+		if argv.has("--leader"):
+			if steps % 300 == 0:
+				var od := R.order(); var ln := "  leader t=%.0f pos %d spd %.0f lat %.1f ak %.2f |" % [t, od.find(R.player) + 1, R.player.speed * 3.6, R.player.lat_now, R.player.aero_k]
+				for q in mini(6, od.size()):
+					var cq: Car = od[q]
+					ln += " %s gap%.0f lat%.1f v%.0f ak%.2f tn%d;" % [("P" if cq.is_player else str(q + 1)), (R.player.prog - cq.prog) * R.T.ds, cq.lat_now, cq.speed * 3.6, cq.aero_k, cq.train_n]
+				print(ln)
+			if first_pass < 0 and t > 8.0 and R.order().find(R.player) > 0: first_pass = t; print("  leader passed at t=%.1f" % t)
 		# the player: a flick held 0.2 s every 5 s, alternating
 		var st := 0.0
 		if argv.has("--smart") and t > 6.0:
@@ -1303,6 +1312,14 @@ func _packstat(trk: String) -> void:
 			smart_t -= 1.0 / 60.0
 			if smart_t > 0.0: st = clampf((smart_tgt - R.p_lane_lat) * 0.6, -1.0, 1.0)
 			elif ahead_c != null: st = clampf((R.T.lateral_at(ahead_c.idx, ahead_c.x, ahead_c.y) - R.p_lane_lat) * 0.4, -0.6, 0.6)
+			else:
+				# nobody to draft in this line: drift over behind the nearest car up the road
+				var nb: Car = null; var nd := 1e9
+				for c4 in R.cars:
+					if c4 == Pp: continue
+					var g6: float = (c4.prog - Pp.prog) * R.T.ds
+					if g6 > 6 and g6 < 60 and g6 < nd: nd = g6; nb = c4
+				if nb != null: st = clampf((R.T.lateral_at(nb.idx, nb.x, nb.y) - R.p_lane_lat) * 0.3, -0.5, 0.5)
 		if argv.has("--flick"):
 			if t > 6.0 and fmod(t, 5.0) < 0.5: st = fl_dir * 0.8
 			elif t > 6.0 and fmod(t, 5.0) < 0.55: fl_dir = -fl_dir
@@ -1316,7 +1333,7 @@ func _packstat(trk: String) -> void:
 			for c4 in R.cars: avg += c4.speed
 			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
-		R._update(1.0 / 60.0); steps += 1
+		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
 		if steps == 8 * 60:
 			hits0 = 0
 			for c in R.cars: hits0 += c.hits
@@ -1353,6 +1370,7 @@ func _packstat(trk: String) -> void:
 	for c in R.cars:
 		hits += c.hits
 		if c.wrecked: wrecks += 1
+	print("PACK %s update %.2f ms per step" % [trk, upd_us / 1000.0 / maxf(1, steps)])
 	print("PACK %s lane error avg %.2f (turns %.2f) max %.2f m, AI lane decisions %d" % [trk, err_sum / maxf(1, err_n), err_turn / maxf(1, n_turn), err_max, ai_moves])
 	print("PACK %s: in a draft %.0f%% of the time, lane changes %d (per car-minute %.2f), hits %d, wrecked %d, player lane moves %d laps %d pos %d spd %.0f" % [trk, 100.0 * draft_t / maxf(1, samples), changes, changes / (R.cars.size() * 82.0 / 60.0), hits - hits0, wrecks, p_changes, R.player.laps, R.order().find(R.player) + 1, R.player.speed * 3.6])
 	main._cleanup(); main._back_to_menu()

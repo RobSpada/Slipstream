@@ -237,7 +237,8 @@ var _lanes := PackedFloat32Array()
 func lanes() -> PackedFloat32Array:
 	if _lanes.is_empty():
 		var n := 4 if hw >= 10.0 else 3
-		for k in n: _lanes.append((k - (n - 1) / 2.0) * 4.0)
+		var gap := minf(4.6, (2.0 * hw - 3.4) / (n - 1))
+		for k in n: _lanes.append((k - (n - 1) / 2.0) * gap)
 	return _lanes
 func lane_near(lat: float) -> int:
 	var L := lanes(); var best := 0
@@ -321,8 +322,27 @@ func h_at(px: float, py: float) -> float:
 	return lerpf(a, b, ty2)
 
 ## cornering grip multiplier from the banking (1 on flat ground)
+## curvature averaged over ~30 m (the sampled centre line is a little noisy): what the oval's corner speeds,
+## the rivals' and the player's corner assist alike, are worked out from
+var _curv_s := PackedFloat32Array()
+func curv_s(i: int) -> float:
+	if _curv_s.size() != N:
+		_curv_s.resize(N)
+		for j in N:
+			var acc := 0.0
+			for d in range(-7, 8): acc += curv[(j + d + N) % N]
+			_curv_s[j] = acc / 15.0
+	return _curv_s[i]
+
 func gk(i: int) -> float:
 	return 1.0 + 1.15 * bank[i] if kind == "oval" else 1.0
+
+## the banking gets steeper toward the top of the track (progressive banking), so the high groove carries more
+## speed through the turns than the bottom one: the long way round is no longer simply the slow way round, and a
+## line up high can come past a car hugging the inside
+func gk_at(i: int, lat: float) -> float:
+	if kind != "oval": return 1.0
+	return 1.0 + 1.15 * bank[i] * (1.0 + 0.45 * clampf(out_lat(lat) / hw, -1.0, 1.0))
 
 ## the loose surface of a rally stage: grip (with the right tyres) and how loose it is
 const SURF := { "gravel": [0.8, 0.6], "dirt": [0.76, 0.65], "snow": [0.62, 0.85] }

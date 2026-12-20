@@ -108,8 +108,16 @@ const PRIZES := [3000, 2200, 1600, 1200, 900, 700, 500, 350, 200]
 const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2]
 
 const DRIVERS := ["Kai Mercer", "Lena Voss", "Tomas Reyes", "Aiko Tan", "Jett Harlow", "Priya Nand",
-	"Oskar Lind", "Remy Duval", "Sasha Kerr", "Nico Hale", "Mara Quinn", "Dev Okafor"]
-const AI_COLORS := ["5b8fd6", "e0706a", "f2b25a", "5fb889", "f6f0e4", "4a4658", "5fc0cf", "b58a63", "f0915f", "8a7fd0"]
+	"Oskar Lind", "Remy Duval", "Sasha Kerr", "Nico Hale", "Mara Quinn", "Dev Okafor",
+	"Bea Santos", "Ilya Brandt", "Zoe Marsh", "Luca Ferri", "Hana Mori", "Owen Pike", "Rosa Diaz", "Theo Grant",
+	"Iris Nolan", "Max Weber"]
+const AI_COLORS := ["5b8fd6", "e0706a", "f2b25a", "5fb889", "f6f0e4", "4a4658", "5fc0cf", "b58a63", "f0915f", "8a7fd0",
+	"9ad16b", "d97ab8", "3f7f8f", "e8d36a", "7a8fa8", "c4574f", "6bc4a6", "a67bd6", "f2a0a0", "2f5d9e"]
+
+## how many rivals line up: ovals run a full field of twenty
+func rivals_for(kind: String) -> int: return 19 if kind == "oval" else 8
+## championship points for a finishing position (only the top 9 score)
+func points_for(pos: int) -> int: return POINTS[pos - 1] if pos >= 1 and pos <= POINTS.size() else 0
 
 const WHEEL_NAMES := ["front-left", "front-right", "rear-left", "rear-right"]
 const PART_LABELS := { "bumperF": "Front bumper", "bumperR": "Rear bumper", "bonnet": "Bonnet", "spoiler": "Rear wing",
