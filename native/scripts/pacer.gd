@@ -49,6 +49,9 @@ func _build_ref() -> void:
 		var R := T.lineR[i]; var s := 30.0
 		for it in 5: s = minf(95.0, sqrt(player.lat_mu(s) * T.gk(i) * D.G * R))
 		ref[i] = s
+	if T.kind == "oval":
+		var vt := player.top_speed()
+		for i in N: ref[i] = minf(ref[i], vt * 0.98)
 	var dec := player.lat_mu(15) * D.G * 0.85
 	for p in 2:
 		for i in range(N - 1, -1, -1):

@@ -35,7 +35,8 @@ var bank_T: Track = null   # set on a banked oval: the car is drawn on the tilte
 var vis_y := 0.0; var vis_up := Vector3.UP
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
-var draft_k := 1.0    # oval: the draft is stronger (big speeds, nose to tail in lines)
+var draft_k := 1.0    # how much drag the draft takes off (road: a big slingshot)
+var tow_pull := 1.0   # road: the tow also pulls you along; on an oval the draft is just less drag
 var push_k := 0.0     # a car tucked up right behind cleans up the air off the back: less drag for the lead car
 var aero_brake := 0.0 # closing fast on the car ahead in the same lane, its wake holds you off (m/s²)   # oval banking: extra cornering grip where the turn is banked (1 = flat)
 var events: Array = []; var slip := 0.0; var scrape := 0.0; var surf_mu := 1.0; var weather_grip := 1.0; var spin_t := 0.0
@@ -110,6 +111,15 @@ func lat_mu(spd: float) -> float:
 		elif wv.punct: punct += 1
 	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip
 
+## flat-out speed on the level with no draft (engine power against drag and rolling resistance)
+func top_speed() -> float:
+	var v := 40.0
+	for it in 30:
+		var drive := power * 0.85 * power_mul * ai_power / maxf(v, 3.0)
+		var res := 0.5 * RHO * cdA * v * v + mass * G * 0.015
+		v = clampf(v + (drive - res) / maxf(1.0, mass) * 2.0, 10.0, 120.0)
+	return v
+
 func max_yaw(spd: float) -> float:
 	var geo: float = spd * tan(spec.maxSteer * steer_mul * steer_boost) / spec.wb
 	# the player's car turns at what its tyres can hold (plus a little), so it carves instead of stepping out;
@@ -162,8 +172,8 @@ func step(dt: float, T: Track) -> void:
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along - but only
 	# while you are on the gas (coasting in a tow still slows you down)
 	var tw := tow * clampf(thr * 1.5, 0.0, 1.0)
-	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.18 * push_k)) * lvx * absf(lvx)
-	if tw > 0 and lvx > 0: Fx += tw * draft_k * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
+	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.07 * push_k)) * lvx * absf(lvx)
+	if tw > 0 and lvx > 0: Fx += tw * tow_pull * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
 	if aero_brake > 0.0 and lvx > 5.0: Fx -= mass * aero_brake
 	var axMax := mu * G * (0.75 if (Feng != 0 and Fb == 0) else 1.05)
 	var ax := clampf(Fx / mass, -axMax, axMax)
@@ -840,7 +850,7 @@ static func car_collide(A: Car, B: Car) -> void:
 	var sp := -vn
 	if Q.flag("logcontact") and sp > 1.0:
 		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
-		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f" % [d.dot(f), d.cross(f), sp, A.speed, B.speed])
+		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s" % [d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player)])
 	if sp > 1.0:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged

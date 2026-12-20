@@ -564,10 +564,10 @@ func _draw_spotter(u: float, s: Vector2) -> void:
 	var myl: float = T.lateral_at(P.idx, P.x, P.y)
 	var cxp := r.position.x + r.size.x / 2; var cyp := r.position.y + r.size.y * 0.62
 	var sx := 6.2 * u; var sy := 1.15 * u
-	for k in L.size():
-		var lx: float = cxp + (L[k] - myl) * sx
+	for e: float in [-T.hw, T.hw]:
+		var lx: float = cxp + (e - myl) * sx
 		if lx > r.position.x + 4 * u and lx < r.end.x - 4 * u:
-			draw_line(Vector2(lx, r.position.y + 6 * u), Vector2(lx, r.end.y - 6 * u), Color(1, 1, 1, 0.08), 6.0 * u)
+			draw_line(Vector2(lx, r.position.y + 6 * u), Vector2(lx, r.end.y - 6 * u), Color(1, 1, 1, 0.14), 2.0 * u)
 	var left := false; var right := false
 	for c in race.cars:
 		if c == P or c.wrecked: continue

@@ -62,6 +62,9 @@ func _set_t(t: float) -> void:
 	# still match a fast player in an upgraded car
 	var x := maxf(0.0, t - 1.0)
 	car.ai_power = 1.0 + x * 1.6; car.ai_grip = 1.0 + x * 0.35
+	# (not on an oval: there the pack runs flat out on equal engines, and the pace is set by the speed cap and
+	# the draft - hidden power there made rivals launch away and then come back like a train)
+	if T.kind == "oval": car.ai_power = 1.0 + x * 0.06; car.ai_grip = 1.0 + x * 0.05
 	var s := t / 0.9
 	spd = clampf(s, 0.42, 1.03 * sqrt(car.ai_grip))   # corners: never crawling; the quickest right at the grip limit
 	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.3, 1.0)
@@ -94,7 +97,7 @@ func _build_profile() -> void:
 				var kk := T.curv[i]
 				var R := 1e5 if absf(kk) < 1e-5 else maxf(8.0, 1.0 / absf(kk) - Ls[k] * signf(kk))
 				var s := 30.0
-				for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk(i) * D.G * R * 0.9))
+				for it in 5: s = minf(95.0, sqrt(car.lat_mu(s) * T.gk(i) * D.G * R * 0.97))
 				pr[i] = s
 			for p in 2:
 				for i in range(N - 1, -1, -1):
@@ -209,6 +212,8 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 ## behind - and pulls out to start (or join) another line; caught mid-move by a car arriving there, it goes back.
 var lane_k := -1; var lane_lat := 0.0; var lane_t := 0.0
 var lane_prof: Array = []   # per lane: grip-limit speed round the oval
+var lane_jit := 0.0         # this driver's own groove inside a lane (lines never look ruled)
+static var oval_vtop := 60.0  # the player's car flat out: rivals' straight-line pace is set against it
 const DRAFT_GAP := 7.2    # centre to centre, about a metre and a half between bumpers
 
 func _gap_m(o: Car) -> float:
@@ -256,18 +261,24 @@ static func lane_steer(c: Car, T: Track, lat: float) -> float:
 func _update_oval(dt: float, cars: Array) -> void:
 	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
 	var my_lat := T.lateral_at(i, c.x, c.y)
-	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0)
+	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.6, 0.6)
 	var a := lane_ahead(lane_k, cars)
 	# the slower of the lane we're in and the lane we're heading for
 	var lp: PackedFloat32Array = lane_prof[lane_k]; var lq: PackedFloat32Array = lane_prof[T.lane_near(my_lat)]
 	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * spd
+	# straight-line pace follows the pacer too (on an oval it's flat out most of the way, so power decides):
+	# a rival can't simply outrun the player's car, the draft is what makes the difference
+	# (never quite the player's own clean-air top speed: a player alone can hang on to the pack, and in the draft
+	# can catch it - rivals gain on each other through the draft and their line choice, not raw speed)
+	# ... but a line working together in the draft does reel in a car on its own out front
+	vt_free = minf(vt_free, oval_vtop * clampf(0.95 + 0.035 * (slot + 0.5) + 0.06 * nudge, 0.93, 0.99) * (1.0 + 0.05 * c.tow))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]
 		vt = minf(vt, o.speed + (float(a[0]) - DRAFT_GAP) * 0.6)
 	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
 	lane_t -= dt
-	var settled := absf(lane_lat - L[lane_k]) < 0.25
+	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
 		lane_t = randf_range(1.2, 3.5) / bold
 		var want_move := (held and randf() < 0.55 * bold) or randf() < 0.05
@@ -295,7 +306,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# mid-move and somebody is suddenly there alongside: back to the lane we came from
 	if not settled and not lane_free(lane_k, cars, -5.0, 4.5):
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
-	lane_lat = move_toward(lane_lat, L[lane_k], 3.0 * dt)
+	lane_lat = move_toward(lane_lat, L[lane_k] + lane_jit, 2.6 * dt)
 	c.lane_tgt = lane_lat
 	# door to door: give a car alongside its room
 	var aim := lane_lat

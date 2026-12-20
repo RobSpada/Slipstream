@@ -1273,6 +1273,7 @@ func _packstat(trk: String) -> void:
 	else: R.test_gas = true
 	var lanes := {}; var changes := 0; var draft_t := 0.0; var samples := 0; var hits0 := 0
 	for c in R.cars: hits0 += c.hits; lanes[c] = -1
+	var smart_t := 0.0; var smart_tgt := 0.0
 	var steps := 0; var flick := 0.0; var fl_dir := 1.0; var p_changes := 0; var last_pl := -1
 	var err_turn := 0.0; var n_turn := 0; var n_big := 0
 	var err_sum := 0.0; var err_n := 0; var err_max := 0.0; var ai_lane := {}; var ai_moves := 0
@@ -1281,8 +1282,39 @@ func _packstat(trk: String) -> void:
 		R.test_steer = 99.0
 		# the player: a flick held 0.2 s every 5 s, alternating
 		var st := 0.0
-		if t > 6.0 and fmod(t, 5.0) < 0.2: st = fl_dir
-		elif t > 6.0 and fmod(t, 5.0) < 0.25: fl_dir = -fl_dir
+		if argv.has("--smart") and t > 6.0:
+			# a sensible human: sit in the draft; when it's holding you up, pull out into clear air beside it
+			var Pp: Car = R.player; var myl: float = R.T.lateral_at(Pp.idx, Pp.x, Pp.y)
+			var ahead_c: Car = null; var ad := 1e9
+			for c4 in R.cars:
+				if c4 == Pp: continue
+				var g4: float = (c4.prog - Pp.prog) * R.T.ds
+				if g4 > 2 and g4 < 25 and absf(R.T.lateral_at(c4.idx, c4.x, c4.y) - myl) < 2.0 and g4 < ad: ad = g4; ahead_c = c4
+			if ahead_c != null and ad < 9.0 and smart_t <= 0.0:
+				for sd: float in [1.0, -1.0]:
+					var tl := myl + sd * 4.0
+					if absf(tl) > R.T.hw - 1.3: continue
+					var clear := true
+					for c4 in R.cars:
+						if c4 == Pp: continue
+						var g5: float = (c4.prog - Pp.prog) * R.T.ds
+						if g5 > -9 and g5 < 7 and absf(R.T.lateral_at(c4.idx, c4.x, c4.y) - tl) < 2.4: clear = false
+					if clear: smart_tgt = tl; smart_t = 3.0; break
+			smart_t -= 1.0 / 60.0
+			if smart_t > 0.0: st = clampf((smart_tgt - R.p_lane_lat) * 0.6, -1.0, 1.0)
+			elif ahead_c != null: st = clampf((R.T.lateral_at(ahead_c.idx, ahead_c.x, ahead_c.y) - R.p_lane_lat) * 0.4, -0.6, 0.6)
+		if argv.has("--flick"):
+			if t > 6.0 and fmod(t, 5.0) < 0.5: st = fl_dir * 0.8
+			elif t > 6.0 and fmod(t, 5.0) < 0.55: fl_dir = -fl_dir
+		if (steps % 600 == 0 or (steps < 720 and steps % 120 == 0)) and not argv.has("--botpack"):
+			var Pp: Car = R.player; var best := 1e9; var bc: Car = null
+			for c4 in R.cars:
+				if c4 == Pp: continue
+				var g4: float = (c4.prog - Pp.prog) * R.T.ds
+				if g4 > 0 and g4 < best: best = g4; bc = c4
+			var avg := 0.0
+			for c4 in R.cars: avg += c4.speed
+			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
 		R._update(1.0 / 60.0); steps += 1
 		if steps == 8 * 60:

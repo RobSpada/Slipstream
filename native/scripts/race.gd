@@ -87,6 +87,7 @@ func start(c: Dictionary, hud_node) -> void:
 	for car in cars:
 		if not ids.has(car.spec.id): ids.append(car.spec.id)
 	Sound.prepare(ids); Sound.begin_race(TH.biome)
+	if player != null: AIDriver.oval_vtop = player.top_speed()
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -122,7 +123,7 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
-	if T.kind == "oval": hud.toast("Oval: flick the stick left or right to change lanes · watch the spotter", 1)
+	if T.kind == "oval": hud.toast("Oval: the car follows the banking - steer to move across · draft to go faster · watch the spotter", 1)
 	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
@@ -1472,7 +1473,8 @@ func _build_cars() -> void:
 			sty = { "liv": [0, 1, 2, 3, 4, 5, 8, 10][R.randi_range(0, 7)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "" }
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
-		if T.kind == "oval": car.draft_k = 1.35; car.crisp = true
+		# ovals: a gentle draft (a few per cent, worth having, never a catapult) and everyone planted
+		if T.kind == "oval": car.draft_k = 0.42; car.tow_pull = 0.0; car.crisp = true
 		if T.banked(): car.bank_T = T
 		if car.is_player: car.loose = T.surf_loose()
 		car.build_visual(self, scr, crk, tx_("num_%d" % (k + 1)), ban)
@@ -1638,6 +1640,7 @@ var assist_events := 0
 ## the stick left or right moves it over a lane (hold it to keep going). Moving into a lane that isn't clear is on
 ## you - the spotter on the HUD calls "car left / car right". After a spin or a big hit the wheel is yours again
 ## until the car is pointing down the road.
+var test_noassist := false
 var p_lane := -1; var p_lane_lat := 0.0; var _lane_armed := true; var _lane_hold := 0.0
 func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	if P.idx < 0 or P.wrecked or P.finished: return
@@ -1647,14 +1650,29 @@ func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	if p_lane < 0 or lost:
 		p_lane = T.lane_near(my_lat); p_lane_lat = my_lat
 		if lost: return   # the stick steers directly until the car's back on line
-	if absf(stick) < 0.3: _lane_armed = true; _lane_hold = 0.0
-	elif absf(stick) > 0.55:
-		_lane_hold += dt
-		if _lane_armed or _lane_hold > 0.75:
-			var nk := clampi(p_lane + int(signf(stick)), 0, L.size() - 1)
-			if nk != p_lane: p_lane = nk; Haptics.tick(6)
-			_lane_armed = false; _lane_hold = 0.0
-	p_lane_lat = move_toward(p_lane_lat, L[p_lane], 3.4 * dt); P.lane_tgt = p_lane_lat
+	# the stick slides you across the track - push further to move over quicker; let go and the car holds
+	# that line round the banking. No snapping to lanes: you pick your own groove
+	var st := 0.0
+	if absf(stick) > 0.1: st = signf(stick) * pow((absf(stick) - 0.1) / 0.9, 1.4)
+	var lim_l := T.hw - 1.3
+	p_lane_lat = clampf(p_lane_lat + st * 6.5 * dt, -lim_l, lim_l)
+	# if the car is pushed off its line (contact, a slide) the line comes to where the car is
+	if absf(p_lane_lat - my_lat) > 2.5: p_lane_lat = move_toward(p_lane_lat, my_lat, 4.0 * dt)
+	p_lane = T.lane_near(p_lane_lat); P.lane_tgt = p_lane_lat
+	# corner assist: hold the gas and the car feathers it into a turn it couldn't take flat at this height on the
+	# banking (your brake still works; you lose nothing you'd have kept anyway)
+	if P.throttle > 0.0 and not test_noassist:
+		var mu: float = P.lat_mu(P.speed) * 1.0; var dec: float = P.lat_mu(15.0) * D.G * 0.85
+		var vmin := 999.0
+		for k in range(0, int(80.0 / T.ds), 2):
+			var j := (P.idx + k) % T.N; var kk := T.curv[j]
+			if absf(kk) < 1e-4: continue
+			var R := maxf(10.0, 1.0 / absf(kk) - p_lane_lat * signf(kk))
+			var v := sqrt(mu * T.gk(j) * D.G * R)
+			vmin = minf(vmin, sqrt(v * v + 2.0 * dec * k * T.ds))
+		if P.speed > vmin:
+			P.throttle *= clampf(1.0 - (P.speed - vmin) / 2.5, 0.0, 1.0)
+			if P.speed > vmin + 3.0: P.brake = maxf(P.brake, clampf((P.speed - vmin - 3.0) / 6.0, 0.0, 0.6))
 	P.steer_in = AIDriver.lane_steer(P, T, p_lane_lat)
 
 func _side_assist(P: Car, dt: float) -> void:
@@ -2180,15 +2198,17 @@ func _tow(h: float) -> void:
 	for c: Car in cars:
 		c.push_k = move_toward(c.push_k, 0.0, h * 2.0); c.aero_brake = 0.0
 	for c: Car in cars:
-		if c.wrecked or c.finished or c.speed < 14.0: continue
+		if c.wrecked or c.finished or c.speed < 10.0: continue
 		var f := Vector2(cos(c.hd), sin(c.hd))
 		for o: Car in cars:
 			if o == c or o.wrecked: continue
 			var d := Vector2(o.x - c.x, o.y - c.y); var along := d.dot(f)
-			if along < 3.0 or along > 11.0 or absf(d.cross(f)) > 1.6: continue
-			o.push_k = minf(1.0, o.push_k + h * 6.0)
+			if along < 3.0 or along > 32.0 or absf(d.cross(f)) > 2.1: continue
+			if along < 10.0: o.push_k = minf(1.0, o.push_k + h * 6.0)
+			# the air coming off the car ahead holds you off it: you can close up to its bumper, gently
 			var closing := c.fwd_speed - o.fwd_speed
-			if closing > 0.0: c.aero_brake = maxf(c.aero_brake, clampf(closing * 2.2 * (1.0 - (along - 4.4) / 6.6), 0.0, 9.0))
+			var ok := sqrt(2.0 * 3.0 * maxf(0.0, along - 5.2))
+			if closing > ok: c.aero_brake = maxf(c.aero_brake, clampf((closing - ok) * 2.5, 0.0, 7.0))
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5
