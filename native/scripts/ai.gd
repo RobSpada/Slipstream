@@ -266,7 +266,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# the slower of the lane we're in and the lane we're heading for
 	var lp: PackedFloat32Array = lane_prof[lane_k]; var lq: PackedFloat32Array = lane_prof[T.lane_near(my_lat)]
 	# (never past the grip limit in a turn: a rival over it just slides up into the wall)
-	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * minf(spd, 0.995)
+	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * minf(spd, 0.995) * sqrt(1.0 + 0.3 * c.aero_k)
 	# straight-line pace follows the pacer too (on an oval it's flat out most of the way, so power decides):
 	# a rival can't simply outrun the player's car, the draft is what makes the difference
 	# (never quite the player's own clean-air top speed: a player alone can hang on to the pack, and in the draft

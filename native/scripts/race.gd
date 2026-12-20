@@ -128,7 +128,7 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
-	if T.kind == "oval": hud.toast("Oval: steer to move across · the longer the draft line, the faster it goes · the high line carries more speed · watch the spotter", 1)
+	if T.kind == "oval": hud.toast("Oval: steer to move across · too fast for the turn and you slide up: balance gas and brake · the longer the draft line, the faster it goes · watch the spotter", 1)
 	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
@@ -1827,16 +1827,8 @@ func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	# if the car is pushed off its line (contact, a slide) the line comes to where the car is
 	if absf(p_lane_lat - my_lat) > 2.5: p_lane_lat = move_toward(p_lane_lat, my_lat, 4.0 * dt)
 	p_lane = T.lane_near(p_lane_lat); P.lane_tgt = p_lane_lat
-	# corner assist: hold the gas and the car feathers it into a turn it couldn't take flat at this height on the
-	# banking (your brake still works; you lose nothing you'd have kept anyway)
-	if P.throttle > 0.0 and not test_noassist and not p_prof.is_empty():
-		# the slower of the groove you're in and the one you're steering for (a car sliding up the track
-		# doesn't get to go quicker just because it's now higher up)
-		var j := (P.idx + 2) % T.N
-		var vmin: float = minf((p_prof[T.lane_near(my_lat)] as PackedFloat32Array)[j], (p_prof[T.lane_near(p_lane_lat)] as PackedFloat32Array)[j])
-		if P.speed > vmin:
-			P.throttle *= clampf(1.0 - (P.speed - vmin) / 2.0, 0.0, 1.0)
-			if P.speed > vmin + 2.0: P.brake = maxf(P.brake, clampf((P.speed - vmin - 2.0) / 5.0, 0.0, 0.7))
+	# (no corner assist: carrying too much speed for your height on the banking slides you up the track - it's
+	# your throttle and brake that keep you in your groove)
 	P.steer_in = AIDriver.lane_steer(P, T, p_lane_lat)
 
 func _side_assist(P: Car, dt: float) -> void:
@@ -2340,20 +2332,32 @@ func retire() -> void:
 
 ## slipstream: a car behind another - in its (wide) wake, pointing roughly the same way, within ~48 m - gets a tow
 ## that builds over a third of a second and fades over about half a second when it pulls out
+## where o is relative to c: [along, sideways]. On an oval it's measured along the track and across it, so a draft
+## line holds together round the turns (a straight line off the nose leaves the line within a few car lengths)
+var _arc := {}
+func _rel(c: Car, o: Car) -> Vector2:
+	if T.kind == "oval" and _arc.has(c) and _arc.has(o):
+		var lapm := T.N * T.ds
+		return Vector2(wrapf(float(_arc[o]) - float(_arc[c]), -lapm / 2.0, lapm / 2.0), absf(o.lat_now - c.lat_now))
+	var f := Vector2(cos(c.hd), sin(c.hd)); var d := Vector2(o.x - c.x, o.y - c.y)
+	return Vector2(d.dot(f), absf(d.cross(f)))
+
 func _tow(h: float) -> void:
+	_arc.clear()
+	if T.kind == "oval":
+		for c: Car in cars:
+			if c.idx >= 0: _arc[c] = c.idx * T.ds + (c.x - T.x[c.idx]) * T.tx[c.idx] + (c.y - T.y[c.idx]) * T.ty[c.idx]
 	for c: Car in cars:
 		var tgt := 0.0; var src = null
 		if not (c.wrecked or c.finished) and c.speed > 14.0:
-			var f := Vector2(cos(c.hd), sin(c.hd))
 			for o: Car in cars:
 				if o == c or o.wrecked or o.speed < 12.0: continue
-				var d := Vector2(o.x - c.x, o.y - c.y)
-				var along := d.dot(f)
+				var rl := _rel(c, o); var along := rl.x
 				# a generous wake: wide (about a car width either side close up, wider further back), long, and
 				# forgiving of a slightly different line; full strength across most of its width
 				if along < 3.0 or along > (62.0 if T.kind == "oval" else 48.0): continue
-				if cos(o.hd - c.hd) < 0.8: continue
-				var lat := absf(d.cross(f)); var wake := (1.7 + along * 0.015) if T.kind == "oval" else (2.2 + along * 0.05)
+				if T.kind != "oval" and cos(o.hd - c.hd) < 0.8: continue
+				var lat := rl.y; var wake := (1.7 + along * 0.015) if T.kind == "oval" else (2.2 + along * 0.05)
 				if lat > wake: continue
 				var v := (1.0 - smoothstep(14.0, 62.0 if T.kind == "oval" else 48.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
 				if v > tgt: tgt = v; src = o
@@ -2368,12 +2372,12 @@ func _tow(h: float) -> void:
 		c.push_k = move_toward(c.push_k, 0.0, h * 2.0); c.aero_brake = 0.0
 	for c: Car in cars:
 		if c.wrecked or c.finished or c.speed < 10.0: continue
-		var f := Vector2(cos(c.hd), sin(c.hd))
 		for o: Car in cars:
 			if o == c or o.wrecked: continue
-			var d := Vector2(o.x - c.x, o.y - c.y); var along := d.dot(f)
-			if along < 3.0 or along > 32.0 or absf(d.cross(f)) > 2.1: continue
+			var rl := _rel(c, o); var along := rl.x
+			if along < 3.0 or along > 32.0 or rl.y > 2.1: continue
 			if along < 10.0: o.push_k = minf(1.0, o.push_k + h * 6.0)
+			if c == player: continue   # (no automatic slowing for you: closing on a car is yours to judge)
 			# the air coming off the car ahead holds you off it: you can close up to its bumper, gently
 			var closing := c.fwd_speed - o.fwd_speed
 			var ok := sqrt(2.0 * 3.0 * maxf(0.0, along - 5.2))
@@ -2384,11 +2388,11 @@ func _tow(h: float) -> void:
 	var ahead := {}
 	for c: Car in cars:
 		if c.wrecked or c.finished or c.speed < 14.0: continue
-		var f := Vector2(cos(c.hd), sin(c.hd)); var best := 1e9
+		var best := 1e9
 		for o: Car in cars:
 			if o == c or o.wrecked or o.finished: continue
-			var d := Vector2(o.x - c.x, o.y - c.y); var along := d.dot(f)
-			if along < 3.0 or along > 14.0 or absf(d.cross(f)) > 1.8: continue
+			var rl := _rel(c, o); var along := rl.x
+			if along < 3.0 or along > 14.0 or rl.y > 1.8: continue
 			if along < best: best = along; ahead[c] = o
 	var size := {}
 	for c: Car in cars:
