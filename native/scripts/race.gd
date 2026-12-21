@@ -1636,10 +1636,18 @@ func _build_cars() -> void:
 		if sty == null and not e.get("isPlayer", false):
 			# rivals get their own look, the same every race
 			var R := RandomNumberGenerator.new(); R.seed = hash(e.name)
-			var pal := ["f2f2f2", "222831", "ffd23a", "e5484d", "1f6feb", "16a36a", "ff9a3c", "7ec8ff"]
+			# a proper race-team look: a bold design (mostly the motorsport ones), a main colour that contrasts
+			# with the paint, and two sponsors (bonnet, quarters and boot)
+			var pal := ["f2f2f2", "1b1d24", "ffd23a", "e5322d", "1150b0", "16a36a", "ff8a1f", "7ec8ff", "c80adc"]
+			var base := Color.html(e.color)
 			var p2: String = pal[R.randi_range(0, pal.size() - 1)]
-			if p2 == e.color: p2 = "f2f2f2" if e.color != "f2f2f2" else "222831"
-			sty = { "liv": [0, 1, 2, 3, 4, 5, 8, 10][R.randi_range(0, 7)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "" }
+			for tries in 8:
+				var c2 := Color.html(p2)
+				if absf(c2.get_luminance() - base.get_luminance()) > 0.22 or absf(c2.h - base.h) > 0.25: break
+				p2 = pal[R.randi_range(0, pal.size() - 1)]
+			var livs := [12, 13, 14, 15, 16, 17, 18, 19, 12, 13, 14, 17, 1, 2, 5, 10]
+			var sh := R.randi_range(0, 7); var ss := (sh + R.randi_range(1, 7)) % 8
+			sty = { "liv": livs[R.randi_range(0, livs.size() - 1)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "", "sh": sh, "ss": ss }
 		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
 		# ovals: a gentle draft (a few per cent, worth having, never a catapult) and everyone planted

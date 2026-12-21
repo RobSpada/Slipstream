@@ -113,6 +113,7 @@ func _ready() -> void:
 	elif args.has("rigdbg"): await _rigdbg()
 	elif args.has("puffs"): await _puffs()
 	elif args.has("reftimes"): await _reftimes()
+	elif args.has("liveries"): await _liveries()
 	elif args.has("trialflow"): await _trialflow()
 	elif args.has("trialstart"): await _trialstart()
 	elif args.has("perftest"):
@@ -176,6 +177,18 @@ func _store(which: String) -> void:
 		"challenges": main.ui.challenges()
 	await _frames(40)
 	await _snap("store_" + which)
+
+## the liveries on the player's car in the garage, one shot each (run with an isolated XDG_DATA_HOME)
+func _liveries() -> void:
+	var S: Dictionary = Save.S; main.ui.welcomed = true
+	var combos := [[12, "C80ADC", "ffd23a", 3, 0], [13, "1150b0", "f2f2f2", 0, 1], [14, "f4f4f4", "1150b0", 1, 4], [15, "202228", "f06a1c", 5, 2],
+		[16, "f2b705", "1d4fa8", 7, 6], [17, "d7302b", "f4f4f4", 4, 1], [18, "1f9d55", "f4f4f4", 6, 3], [19, "6b3fc4", "1aa3b8", 2, 5]]
+	for cb in combos:
+		S.cars = { "kestrel": { "up": Save.fresh_up(), "dmg": null, "paint": cb[1], "style": { "liv": cb[0], "p2": cb[2], "rim": "ffffff", "txt": "ffffff", "glow": "", "sh": cb[3], "ss": cb[4] } } }
+		S.current = "kestrel"
+		main.refresh_show(); main.ui.garage()
+		await _frames(30); await _snap("liv_%d" % cb[0])
+	get_tree().quit()
 
 func _snap(name: String) -> void:
 	await RenderingServer.frame_post_draw

@@ -602,6 +602,18 @@ func detach_wheel(i: int, power := 1.0) -> void:
 	if Fx.i: Fx.i.debris(g, self, power, true, _blast)
 	g.visible = false
 
+## the livery's accent (pinstripes): the style's own if it has one, else white or near-black, whichever stands
+## out from both the paint and the livery colour
+func _accent() -> Color:
+	if style.has("p3"): return Color.html(style.p3)
+	var l1 := Color.html(color).get_luminance(); var l2 := Color.html(style.p2).get_luminance()
+	return Color(0.08, 0.08, 0.1) if (l1 + l2) * 0.5 > 0.55 else Color(0.97, 0.97, 0.97)
+
+static var _spon: Texture2D
+static func _spon_tex() -> Texture2D:
+	if _spon == null: _spon = load("res://tex/sponsors.png")
+	return _spon
+
 # ---------- 3D rig ----------
 func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_tex: Texture2D, banner_tex: Texture2D) -> void:
 	model = CarModel.get_model(spec)
@@ -613,6 +625,8 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var m := ShaderMaterial.new(); m.shader = shader
 		m.set_shader_parameter("paint", Color.html(color)); m.set_shader_parameter("part_off", off); m.set_shader_parameter("buckle", buckle)
 		m.set_shader_parameter("livery", int(style.liv)); m.set_shader_parameter("paint2", Color.html(style.p2))
+		m.set_shader_parameter("paint3", _accent())
+		m.set_shader_parameter("spon_tex", _spon_tex()); m.set_shader_parameter("spon_hood", int(style.get("sh", -1))); m.set_shader_parameter("spon_side", int(style.get("ss", -1)))
 		m.set_shader_parameter("half_l", L2); m.set_shader_parameter("top_y", top_y)
 		if model.has("lines"):   # panel lines for the Blender-modelled cars (drawn by the shader, on the paint)
 			var ln: Dictionary = model.lines

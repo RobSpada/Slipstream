@@ -36,6 +36,15 @@ const COS := [
 	{ "id": "l_dots", "cat": "livery", "name": "Halftone", "val": 9, "src": "lvl", "lvl": 24 },
 	{ "id": "l_hoops", "cat": "livery", "name": "Hoops", "val": 10, "src": "shop", "price": 6000 },
 	{ "id": "l_tiger", "cat": "livery", "name": "Tiger", "val": 11, "src": "lvl", "lvl": 32 },
+	# motorsport designs (pinstriped in an accent colour that's picked to stand out)
+	{ "id": "l_swoosh", "cat": "livery", "name": "Swoosh", "val": 12, "src": "free" },
+	{ "id": "l_lemans", "cat": "livery", "name": "Le Mans", "val": 13, "src": "free" },
+	{ "id": "l_tricolore", "cat": "livery", "name": "Tricolore", "val": 14, "src": "lvl", "lvl": 4 },
+	{ "id": "l_touring", "cat": "livery", "name": "Touring", "val": 15, "src": "lvl", "lvl": 8 },
+	{ "id": "l_fade", "cat": "livery", "name": "Speed fade", "val": 16, "src": "shop", "price": 3500 },
+	{ "id": "l_stock", "cat": "livery", "name": "Stock car", "val": 17, "src": "free" },
+	{ "id": "l_chevron", "cat": "livery", "name": "Chevrons", "val": 18, "src": "lvl", "lvl": 14 },
+	{ "id": "l_shards", "cat": "livery", "name": "Shards", "val": 19, "src": "shop", "price": 5000 },
 	# wheels
 	{ "id": "r_silver", "cat": "rims", "name": "Silver", "val": "ffffff", "src": "free" },
 	{ "id": "r_black", "cat": "rims", "name": "Black", "val": "2a2a30", "src": "lvl", "lvl": 4 },
@@ -59,6 +68,8 @@ const COS := [
 	{ "id": "g_white", "cat": "glow", "name": "Ice", "val": "e8f4ff", "src": "lvl", "lvl": 28 },
 	{ "id": "g_red", "cat": "glow", "name": "Red", "val": "ff3030", "src": "shop", "price": 5000 },
 ]
+## sponsor stickers (tex/sponsors.png, in this order): free to pick, -1 = none
+const SPONSORS := ["Kestrel Tyres", "Volta Oil", "Rebel Sector", "Slipstream", "Nova Fuel", "Apex Brakes", "Halcyon", "Strata Energy"]
 const CATS := [["paint", "Paint"], ["livery", "Livery"], ["p2", "Livery colour"], ["rims", "Wheels"], ["lettering", "Tyre lettering"], ["glow", "Underglow"]]
 
 static func item(id: String) -> Dictionary:
@@ -85,7 +96,7 @@ static func paints() -> Array:
 	return out
 
 static func default_style() -> Dictionary:
-	return { "liv": 0, "p2": "f2f2f2", "rim": "ffffff", "txt": "ffffff", "glow": "" }
+	return { "liv": 0, "p2": "f2f2f2", "rim": "ffffff", "txt": "ffffff", "glow": "", "sh": 3, "ss": 0 }
 
 static func style_of(car_save: Dictionary) -> Dictionary:
 	var s := default_style()

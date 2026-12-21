@@ -568,6 +568,13 @@ func style_screen() -> void:
 		f = flow.call()
 		for p in Progress.paints():
 			f.add_child(_swatch(p, p == sty.p2, "", func(): style_msg = ""; save_sty.call("p2", p)))
+	for e2 in [["sh", "Bonnet sponsor"], ["ss", "Side sponsor"]]:
+		h4(e2[1])
+		f = flow.call()
+		for k in range(-1, Progress.SPONSORS.size()):
+			var key: String = e2[0]; var kv := k
+			f.add_child(btn("None" if k < 0 else Progress.SPONSORS[k], func(): style_msg = ""; save_sty.call(key, kv),
+				"primary" if int(sty.get(key, -1)) == k else "", false, 15))
 	for e in [["rims", "Wheels", "rim"], ["lettering", "Tyre lettering", "txt"], ["glow", "Underglow", "glow"]]:
 		h4(e[1])
 		f = flow.call()

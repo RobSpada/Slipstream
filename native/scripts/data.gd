@@ -111,8 +111,8 @@ const DRIVERS := ["Kai Mercer", "Lena Voss", "Tomas Reyes", "Aiko Tan", "Jett Ha
 	"Oskar Lind", "Remy Duval", "Sasha Kerr", "Nico Hale", "Mara Quinn", "Dev Okafor",
 	"Bea Santos", "Ilya Brandt", "Zoe Marsh", "Luca Ferri", "Hana Mori", "Owen Pike", "Rosa Diaz", "Theo Grant",
 	"Iris Nolan", "Max Weber"]
-const AI_COLORS := ["5b8fd6", "e0706a", "f2b25a", "5fb889", "f6f0e4", "4a4658", "5fc0cf", "b58a63", "f0915f", "8a7fd0",
-	"9ad16b", "d97ab8", "3f7f8f", "e8d36a", "7a8fa8", "c4574f", "6bc4a6", "a67bd6", "f2a0a0", "2f5d9e"]
+const AI_COLORS := ["1d4fa8", "d7302b", "f2b705", "1f9d55", "f4f4f4", "202228", "1aa3b8", "f06a1c", "6b3fc4", "8cc63f",
+	"e0458f", "1b2f5e", "d9a53a", "b8bec8", "8a1f2b", "3fc4a0", "4aa8e8", "a24fd6", "f26b5b", "2f5dd9"]
 
 ## how many rivals line up: ovals run a full field of twenty
 func rivals_for(kind: String) -> int: return 19 if kind == "oval" else 8

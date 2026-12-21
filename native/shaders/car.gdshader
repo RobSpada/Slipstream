@@ -9,6 +9,11 @@ uniform vec3 paint : source_color = vec3(0.78, 0.04, 0.86);
 // livery: a pattern in a second colour, drawn in model space (x along the car, y up, z across)
 uniform int livery = 0;
 uniform vec3 paint2 : source_color = vec3(0.95, 0.95, 0.95);
+uniform vec3 paint3 : source_color = vec3(1.0);   // accent: pinstripes and outlines on the newer liveries
+// sponsor stickers (tex/sponsors.png: 2 x 4 patches): one big on the bonnet, one on each rear quarter and the boot
+uniform sampler2D spon_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform int spon_hood = -1;
+uniform int spon_side = -1;
 uniform float half_l = 2.1;
 uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
@@ -43,6 +48,80 @@ void vertex() {
 }
 
 float tri(float t) { return abs(fract(t) - 0.5) * 4.0 - 1.0; }
+
+// anti-aliased "inside" for a signed distance d (inside where d < 0)
+float aa_in(float d) { float w = fwidth(d) * 0.8 + 1e-5; return 1.0 - smoothstep(-w, w, d); }
+
+// the newer liveries (12+): base, main colour, accent - bolder, motorsport-style designs with pinstriped edges
+vec3 liv_paint(vec3 p, vec3 n, vec3 c1, vec3 c2, vec3 c3) {
+	float x = p.x / half_l, y = p.y / top_y, z = p.z / half_w;
+	bool top = n.y > 0.35, side = abs(n.z) > 0.5;
+	vec3 c = c1;
+	if (livery == 12) {
+		// swoosh: a band sweeping up from the front wheel to the tail along the sides, a V on the bonnet
+		float yc = 0.30 + 0.34 * smoothstep(0.7, -0.9, x) + 0.05 * sin(x * 4.0);
+		float d = abs(y - yc) - (0.05 + 0.05 * smoothstep(0.6, -0.8, x));
+		if (side) { c = mix(c, c3, aa_in(abs(d) - 0.025)); c = mix(c, c2, aa_in(d)); }
+		if (top && x > 0.3) { float dv = abs(abs(z) - (x - 0.3) * 1.4) - 0.12; c = mix(c, c3, aa_in(abs(dv) - 0.03)); c = mix(c, c2, aa_in(dv)); }
+	} else if (livery == 13) {
+		// le mans: a broad stripe nose to tail over the top, pinstripes either side, and a band low on the sides
+		float d = abs(z) - 0.26;
+		if (top || abs(n.x) > 0.5) { c = mix(c, c3, aa_in(abs(d - 0.06) - 0.025)); c = mix(c, c2, aa_in(d)); }
+		if (side) c = mix(c, c2, aa_in(abs(y - 0.24) - 0.06));
+	} else if (livery == 14) {
+		// tricolore: three thin stripes along the flank, kicking up over the rear wheel, and over the bonnet
+		float yk = 0.48 + 0.16 * smoothstep(-0.25, -0.75, x);
+		if (side && x > -0.95) {
+			float d0 = abs(y - yk);
+			c = mix(c, c2, aa_in(abs(d0 - 0.075) - 0.028)); c = mix(c, c3, aa_in(d0 - 0.028));
+		}
+		if (top && y < 0.82) { float d1 = abs(z); c = mix(c, c2, aa_in(abs(d1 - 0.13) - 0.05)); c = mix(c, c3, aa_in(d1 - 0.05)); }
+	} else if (livery == 15) {
+		// touring two-tone: the back half in the main colour behind a raked slash, edged in the accent
+		float d = x + 0.05 - (y - 0.5) * 0.55 + 0.12 * z * 0.0;
+		c = mix(c, c3, aa_in(abs(d) - 0.05)); c = mix(c, c2, aa_in(d + 0.05));
+		if (top && x > 0.35 && y < 0.82) c = mix(c, c2, aa_in(abs(z) - 0.45));
+	} else if (livery == 16) {
+		// speed fade: dots that grow toward the tail into a solid rear, an accent line where it goes solid
+		if (side || top) {
+			vec2 q = (side ? vec2(p.x, p.y) : vec2(p.x, p.z)) / 0.07;
+			float r = 0.62 * smoothstep(0.35, -0.55, x);
+			float dd = length(fract(q) - 0.5) - r;
+			c = mix(c, c2, aa_in(dd));
+			c = mix(c, c2, aa_in(x + 0.55));
+			c = mix(c, c3, aa_in(abs(x + 0.55) - 0.012));
+		}
+	} else if (livery == 17) {
+		// stock car: a big bonnet panel, rear quarters and boot in the main colour, all outlined in the accent
+		float dh = max(0.35 - x, abs(z) - 0.62);
+		float dr = -0.38 - x;
+		float d = top ? min(dh, dr) : (side ? min(max(0.4 - x, y - 0.6), max(dr, y - 0.72)) : dr);
+		c = mix(c, c3, aa_in(abs(d) - 0.03)); c = mix(c, c2, aa_in(d));
+	} else if (livery == 18) {
+		// chevrons: arrows pointing forward down the flanks and over the bonnet
+		float u = side ? x * 3.2 + abs(y - 0.5) * 2.2 : x * 3.2 + abs(z) * 1.3;
+		float band = abs(fract(u) - 0.5) - 0.17;
+		float m = (side && abs(y - 0.5) < 0.22) || (top && y < 0.82) ? 1.0 : 0.0;
+		c = mix(c, c2, aa_in(band) * m);
+		if (side) c = mix(c, c3, aa_in(abs(abs(y - 0.5) - 0.23) - 0.015));
+	} else if (livery == 19) {
+		// shards: a field of sharp triangles breaking up toward the front, over a solid main-colour tail
+		vec2 q = (side ? vec2(p.x, p.y) : vec2(p.x, p.z)) / 0.22;
+		vec2 f = fract(q); float tri_d = (f.x + f.y) - 1.0;
+		float h = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453);
+		float k = smoothstep(0.5, -0.6, x);
+		if ((side || top) && h < k) c = mix(c, c2, aa_in(tri_d * (h < 0.5 ? 1.0 : -1.0)));
+		if (side || top) c = mix(c, c3, aa_in(abs(x + 0.7) - 0.012));
+	}
+	return c;
+}
+
+// a sponsor sticker: patch id in the 2 x 4 atlas, uv over the patch
+vec4 spon(int id, vec2 uv) {
+	if (id < 0 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+	vec2 cell = vec2(float(id % 2), float(id / 2));
+	return texture(spon_tex, (cell + uv) / vec2(2.0, 4.0));
+}
 
 float liv_mask(vec3 p, vec3 n) {
 	if (livery == 0) return 0.0;
@@ -80,7 +159,23 @@ void fragment() {
 	float kind = UV2.x;
 	float rough = UV.x;
 	float metal = UV.y;
-	if (kind > 0.5 && kind < 1.5) albedo *= mix(paint, paint2, liv_mask(v_op, normalize(v_on)));
+	if (kind > 0.5 && kind < 1.5) {
+		vec3 nn0 = normalize(v_on);
+		vec3 pc = livery >= 12 ? liv_paint(v_op, nn0, paint, paint2, paint3) : mix(paint, paint2, liv_mask(v_op, nn0));
+		// sponsors, on the paint: bonnet (read from the driver's seat), rear quarters (read from outside), boot lid
+		vec3 p = v_op;
+		vec4 st = vec4(0.0);
+		if (nn0.y > 0.35 && p.y < top_y * 0.84) {
+			// (bonnet: reads from in front of the car, like the real thing)
+			if (p.x > half_l * 0.3) st = spon(spon_hood, vec2((half_w * 0.58 - p.z) / (half_w * 1.16), (p.x - half_l * 0.62 + half_w * 0.145) / (half_w * 0.29)));
+			else if (p.x < -half_l * 0.55) st = spon(spon_side, vec2((p.z + half_w * 0.5) / (half_w * 1.0), (-half_l * 0.76 + half_w * 0.125 - p.x) / (half_w * 0.25)));
+		} else if (abs(nn0.z) > 0.6) {
+			float sg = sign(p.z);
+			st = spon(spon_side, vec2(sg * (p.x + half_l * 0.56) / (half_w * 1.05) + 0.5, (top_y * 0.6 - p.y) / (half_w * 0.26) + 0.5));
+		}
+		pc = mix(pc, st.rgb, st.a);
+		albedo *= pc;
+	}
 	if (pl_doors.w > 0.0 && kind > 0.5 && kind < 1.5) {
 		vec3 p = v_op; vec3 nn = normalize(v_on);
 		float l = 0.0; float hw = 0.0035;
