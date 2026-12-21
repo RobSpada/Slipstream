@@ -22,6 +22,8 @@ uniform float paint_sat = 1.0;
 // panel lines (Blender cars): drawn on the paint, never floating. doors: x of the three shut lines + belt height;
 // bonnet / boot: rear-or-front edge x, far end x, edge |z|; bumpers: seam x front, rear, seam height, sill height
 uniform vec4 pl_doors = vec4(0.0); uniform vec4 pl_bon = vec4(0.0); uniform vec4 pl_boot = vec4(0.0); uniform vec4 pl_bump = vec4(0.0);
+// door handles (x of the front and rear door's handle, belt-line y) and the fuel filler (x, y, radius; right side)
+uniform vec3 pl_handle = vec3(99.0); uniform vec3 pl_fuel = vec3(99.0);
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
 uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
 uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
@@ -198,9 +200,32 @@ void fragment() {
 			l = max(l, 1.0 - smoothstep(hw, hw + fx, abs(p.x - pl_bump.y)));
 		}
 		if (p.x > pl_bump.x || p.x < pl_bump.y) l = max(l, 1.0 - smoothstep(hw, hw + fy, abs(p.y - pl_bump.z)));
-		albedo = mix(albedo, albedo * 0.3, l * 0.8);
+		// a real-looking gap: a dark groove, its edges rolled over so they catch a little light
+		float e = 0.0;
+		if (l < 0.99) {
+			float ew = hw * 2.6;
+			if (abs(nn.z) > 0.4 && p.y > pl_bump.w && p.y < pl_doors.w)
+				for (int i = 0; i < 3; i++) { float d = abs(p.x - pl_doors[i]); e = max(e, smoothstep(hw, hw + fx, d) * (1.0 - smoothstep(ew - fx, ew, d))); }
+		}
+		// door handles: a recessed pull with a lit top lip; the fuel filler: a round flap outline on the right
+		if (abs(nn.z) > 0.5) {
+			for (int i = 0; i < 2; i++) {
+				float hx = (i == 0) ? pl_handle.x : pl_handle.y;
+				vec2 q = vec2(p.x - hx, p.y - pl_handle.z);
+				vec2 bq = abs(q) - vec2(0.055, 0.011);
+				float dd = length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - 0.006;
+				l = max(l, (1.0 - smoothstep(-fx, fx, dd)) * 0.85);
+				e = max(e, (1.0 - smoothstep(0.0, 0.004, abs(dd + 0.001))) * step(0.0, q.y));
+			}
+			if (p.z > 0.0) {
+				float df = abs(length(vec2(p.x - pl_fuel.x, p.y - pl_fuel.y)) - pl_fuel.z);
+				l = max(l, 1.0 - smoothstep(hw * 0.8, hw * 0.8 + fx, df));
+			}
+		}
+		albedo = mix(albedo, albedo * 0.16, l * 0.92);
+		albedo *= 1.0 + 0.22 * e;
 	}
-	if (kind < 0.5 && metal > 0.8) albedo *= chrome_tint;
+	if (kind < 0.5 && (metal > 0.8 || abs(metal - 0.36) < 0.004)) albedo *= chrome_tint;   // chrome, and the wheel faces
 	vec3 bw = pow(abs(normalize(v_on)), vec3(4.0));
 	bw /= (bw.x + bw.y + bw.z + 1e-4);
 	vec3 glass_refl = vec3(0.0);

@@ -634,6 +634,8 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 			m.set_shader_parameter("pl_bon", Vector4(ln.bonnet[0], ln.bonnet[1], ln.bonnet[2], 0.0))
 			m.set_shader_parameter("pl_boot", Vector4(ln.boot[0], ln.boot[1], ln.boot[2], 0.0))
 			m.set_shader_parameter("pl_bump", Vector4(ln.bumpers[0], ln.bumpers[1], ln.bumpers[2], ln.sill))
+			if model.has("handles"): m.set_shader_parameter("pl_handle", Vector3(model.handles[0], model.handles[1], model.handles[2]))
+			if model.has("fuel"): m.set_shader_parameter("pl_fuel", Vector3(model.fuel[0], model.fuel[1], model.fuel[2]))
 		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)
@@ -709,7 +711,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		var squash := Node3D.new(); squash.scale = Vector3(1, 1, sd); steer.add_child(squash)
 		var spin := MeshInstance3D.new(); spin.mesh = model.wheel_lod; spin.material_override = clean; squash.add_child(spin)
 		if not (Q.low and in_race and not is_player):   # rivals' lettering is invisible at race-camera distance
-			var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text; brand.material_override = _tyre_text_mat(style.txt)
+			var brand := MeshInstance3D.new(); brand.mesh = model.tyre_text if sd > 0 else model.get("tyre_text_l", model.tyre_text); brand.material_override = _tyre_text_mat(style.txt)
 			brand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; spin.add_child(brand)
 		if not (Q.low and in_race and not is_player):   # rivals' brakes are hidden in races on phones only
 			var brk := MeshInstance3D.new(); brk.mesh = model.brake; brk.material_override = clean; brk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; squash.add_child(brk)

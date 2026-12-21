@@ -74,8 +74,19 @@ static func _build(sp: Dictionary) -> Dictionary:
 
 	# ---- body shell
 	var rings := []; var solid := []
+	# x stations: every 4.5 cm, plus a quarter-round at each end, so nose and tail corners are rolled, not cut
+	var Re := 0.065; var xs_all := []; var ins := []
+	for k in 6:
+		var th := PI / 2.0 * (1.0 - float(k) / 5.0)
+		xs_all.append(-L2 + Re * (1.0 - cos(PI / 2.0 - th))); ins.append(Re * (1.0 - cos(th)))
+	var xst := -L2 + Re + 0.045
+	while xst < L2 - Re - 0.02: xs_all.append(xst); ins.append(0.0); xst += 0.045
+	for k in 6:
+		var th := PI / 2.0 * float(k) / 5.0
+		xs_all.append(L2 - Re * (1.0 - cos(PI / 2.0 - th))); ins.append(Re * (1.0 - cos(th)))
 	var x := -L2
-	while x <= L2 + 1e-6:
+	for xi in xs_all.size():
+		x = xs_all[xi]
 		var w: float = wOf.call(x); var wL: float = w + flare.call(x); var yB: float = yb.call(x); var yS: float = ys.call(x); var yT: float = yt.call(x)
 		var cr: float = crown.call(x); var arch: bool = inArch.call(x); var bay := x > bay0 and x < bay1
 		var yIn: float = yB if arch else 0.24; var lo := yB + 0.02; var hi := yS - 0.012
@@ -86,12 +97,24 @@ static func _build(sp: Dictionary) -> Dictionary:
 		for h in half: ring.append(Vector3(x, h[1], h[0]))
 		ring.append(Vector3(x, yBay if bay else yT + cr, 0))
 		for k in range(half.size() - 1, -1, -1): ring.append(Vector3(x, half[k][1], -half[k][0]))
+		var dI: float = ins[xi]
+		if dI > 0.0:
+			# roll the end in: every point moves in across the section (the bottom stays put, under the bumper)
+			var Kr := ring.size(); var cen := Vector2.ZERO
+			for p in ring: cen += Vector2(p.y, p.z) / Kr
+			var moved := []
+			for k in Kr:
+				var p0: Vector3 = ring[(k - 1 + Kr) % Kr]; var p1: Vector3 = ring[(k + 1) % Kr]; var pc: Vector3 = ring[k]
+				var t2 := Vector2(p1.y - p0.y, p1.z - p0.z).normalized(); var nI := Vector2(-t2.y, t2.x)
+				if nI.dot(cen - Vector2(pc.y, pc.z)) < 0: nI = -nI
+				var dk := dI * clampf((pc.y - 0.3) / 0.12, 0.0, 1.0)
+				moved.append(Vector3(pc.x, pc.y + nI.x * dk, pc.z + nI.y * dk))
+			ring = moved
 		var rr := []
 		for p in ring: rr.append(Vector3(lean.call(p.x, p.y), p.y, p.z))
 		rings.append(rr)
 		if not bay: solid.append(rr)
-		x += 0.062
-	B.add(Geo.loft(Geo.densify(rings, 0.16, func(k, K): return k == 0 or k == K - 1 or k == 1 or k == K - 2, solid)), paint, "p")
+	B.add(Geo.loft(Geo.densify(rings, 0.09, func(k, K): return k == 0 or k == K - 1 or k == 1 or k == K - 2, solid)), paint, "p")
 	# ---- glasshouse
 	var yTopG := func(x: float) -> float:
 		if x > xA: return yt.call(xws) + (yRoof - 0.01 - yt.call(xws)) * (xws - x) / (xws - xA)
@@ -130,6 +153,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var ws0 := Vector2(xws - 0.03, yt.call(xws) + 0.03); var ws1 := Vector2(xA + 0.05, yRoof - 0.04)
 	B.add(curvedGlass.call(ws0.x, ws0.y, ws1.x, ws1.y, W2 - 0.14, W2 - 0.23, 1.0, 0.008, 0.035), TRIM, "t")
 	B.add(curvedGlass.call(ws0.x, ws0.y, ws1.x, ws1.y, W2 - 0.14, W2 - 0.23, 1.0, 0.016, 0.0), GLASS, "w")
+	# wipers: two slim arms parked along the bottom of the windscreen, lying on the glass
+	for wsd: float in [-1.0, 1.0]:
+		var wpts := []
+		for k in 7:
+			var u := lerpf(-0.86, -0.06, float(k) / 6.0) if wsd < 0 else lerpf(0.04, 0.84, float(k) / 6.0)
+			wpts.append(glassPt.call(ws0.x, ws0.y, ws1.x, ws1.y, W2 - 0.14, W2 - 0.23, 1.0, 0.026, 0.0, u, 0.07 + 0.05 * absf(u)))
+		for k in wpts.size() - 1: B.add(Geo.cyl_between(wpts[k], wpts[k + 1], 0.0065, 0.0065, 5), TRIM, "t")
+		B.add(Geo.cyl_between(wpts[0] + Vector3(0.0, -0.004, 0.0), wpts[0] + Vector3(0.05, -0.02, 0.0), 0.011, 0.011, 6), TRIM, "t")
 	var rw0 := Vector2(xrw + 0.05, yt.call(xrw) + 0.03); var rw1 := Vector2(xC - 0.05, yRoof - 0.04)
 	B.add(curvedGlass.call(rw0.x, rw0.y, rw1.x, rw1.y, W2 - 0.14, W2 - 0.23, -1.0, 0.008, 0.035), TRIM, "t")
 	B.add(curvedGlass.call(rw0.x, rw0.y, rw1.x, rw1.y, W2 - 0.14, W2 - 0.23, -1.0, 0.016, 0.0), GLASS, "g")
@@ -192,6 +223,11 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var tilt := -atan(0.12)
 	var nose := func(y: float) -> float: return L2 + (y - 0.5) * 0.12
 	B.box(0.02, 0.2, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
+	# grille: slim horizontal bars across the middle of the panel, in a satin surround
+	var gz := W2 * 0.3
+	B.add(Geo.rbox(0.012, 0.15, gz * 2.0 + 0.03, 0.008), c("4a4952"), "s", Geo.M(nose.call(0.6) + 0.02, 0.6, 0, 0, 0, tilt))
+	B.add(Geo.rbox(0.014, 0.13, gz * 2.0, 0.006), c("17161b"), "t", Geo.M(nose.call(0.6) + 0.024, 0.6, 0, 0, 0, tilt))
+	for gk in 5: B.add(Geo.rbox(0.01, 0.009, gz * 2.0 - 0.02, 0.004), c("6d6c76"), "s", Geo.M(nose.call(0.548 + gk * 0.026) + 0.03, 0.548 + gk * 0.026, 0, 0, 0, tilt))
 	# ---- rear panel + boot shut line
 	B.box(0.02, 0.12, W2 * 0.62, -L2 - 0.004, 0.66, 0, TRIM, "t")
 	# ---- sides: shut lines, handles, repeaters, fuel cap, wipers, antenna, roof scoop
@@ -208,6 +244,10 @@ static func _build(sp: Dictionary) -> Dictionary:
 			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]; var m := (p0 + p1) / 2.0; var d := p1 - p0
 			B.box(d.length() + wd * 0.6, wd, 0.006, m.x, m.y, sd * (sideZ.call(m.x, m.y) + 0.0015), col, "t", 0, 0, atan2(d.y, d.x))
 	var GAP := c("3a3744")
+	# side repeaters: little amber lenses on the front wings, just behind the arches, sitting on the skin
+	for sd: float in [-1.0, 1.0]:
+		var rx := a - rA - 0.11; var ry := 0.6
+		B.add(Geo.rbox(0.055, 0.02, 0.012, 0.005), c("ff9a1e"), "t", Geo.M(rx, ry, sd * (sideZ.call(rx, ry) + 0.002)))
 	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.17; var xRw: float = xR   # the rear door ends in a straight upright cut just ahead of the rear arch flare
 	# shut lines are drawn by the car shader right on the paint (out.lines) - no strips or raised skins that float;
 	# no door handles or repeaters either (clean flanks)
@@ -259,6 +299,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 				for v in q: o.append(v)
 		B.add(o, paint, "p")
 	out.body = B.build(Vector3.ZERO, 62.0)   # soft: shading flows round the panels instead of breaking at every facet
+	out["handles"] = [xBd - 0.17, xR - 0.17, yt.call(xB) - 0.075]
+	out["fuel"] = [-b + rA * 0.2, yt.call(-b) - 0.1, 0.05]
 	out["lines"] = { "doors": [xFd, xBd, xR, 1.2], "bonnet": [99.0, 99.0, 0.0], "boot": [xrw - 0.06, -L2 + 0.025, wOf.call(-L2 + 0.4) - 0.085],
 		"bumpers": [99.0, -99.0, -1.0], "sill": ySk }
 	out.outline = Geo.outline_mesh(out.body, true)
@@ -331,14 +373,19 @@ static func _build(sp: Dictionary) -> Dictionary:
 	part.call("bumperF", Vector3(L2, 0.32, 0), func(gb):
 		bumper.call(true, gb)
 		gb.box(0.03, 0.085, W2 * 0.86, fz.call(0) - 0.006, 0.245, 0, TRIM, "t")
+		gb.add(Geo.rbox(0.012, 0.1, 0.46, 0.008), c("2a2c30"), "t", Geo.M(fz.call(0) + 0.004, 0.33, 0))
+		gb.add(Geo.rbox(0.012, 0.086, 0.444, 0.006), c("f3f1ea"), "t", Geo.M(fz.call(0) + 0.008, 0.33, 0))
 		for s: float in [-1.0, 1.0]:
 			var zd := s * W2 * 0.66; var zf := s * W2 * 0.47; var zi := s * W2 * 0.74
-			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 10), TRIM, "t", Geo.M(fz.call(zd) - 0.008, 0.245, zd, 0, 0, PI / 2))
-			gb.add(Geo.cylinder(0.046, 0.046, 0.02, 10), c("fff1c8"), "t", Geo.M(fz.call(zf) + 0.002, 0.345, zf, 0, 0, PI / 2))
+			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 14), TRIM, "t", Geo.M(fz.call(zd) - 0.008, 0.245, zd, 0, 0, PI / 2))
+			gb.add(Geo.torus(0.044, 0.008, 4, 16), TRIM, "t", Geo.M(fz.call(zf) + 0.002, 0.345, zf, 0, PI / 2, 0))
+			gb.add(Geo.xform(Geo.sphere(0.042, 14, 3, 0, TAU, 0, PI / 2), Geo.M(0, 0, 0, 0, 0, 0, 1, 0.3, 1)), c("f6eccb"), "s", Geo.M(fz.call(zf) - 0.002, 0.345, zf, 0, 0, -PI / 2))
 		)
 	part.call("bumperR", Vector3(-L2, 0.34, 0), func(gb):
 		bumper.call(false, gb)
 		gb.box(0.03, 0.06, W2 * 1.1, -fz.call(0) + 0.006, 0.225, 0, TRIM, "t")
+		gb.add(Geo.rbox(0.012, 0.1, 0.46, 0.008), c("2a2c30"), "t", Geo.M(-fz.call(0) - 0.004, 0.33, 0))
+		gb.add(Geo.rbox(0.012, 0.086, 0.444, 0.006), c("f6d23a"), "t", Geo.M(-fz.call(0) - 0.008, 0.33, 0))
 		for s: float in [-1.0, 1.0]: gb.box(0.012, 0.028, 0.12, -fz.call(s * W2 * 0.7) - 0.002, 0.36, s * W2 * 0.7, c("c0262b"), "t")
 		for z: float in [-W2 * 0.56]:
 			gb.add(Geo.cylinder(0.045, 0.045, 0.14, 12), CHROME, "c", Geo.M(-fz.call(z) + 0.02, 0.26, z, 0, 0, PI / 2))
@@ -405,8 +452,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 		# glass on its back face
 		var mz := s * (W2 - 0.05); var my: float = yt.call(xws) + 0.075; var mx := xws - 0.12
 		part.call("mirrorL" if s < 0 else "mirrorR", Vector3(mx, my, mz), func(gb):
-			gb.box(0.09, 0.07, 0.03, mx + 0.01, my - 0.03, mz - s * 0.005, TRIM, "t", 0, 0, -0.35)
-			gb.box(0.05, 0.03, 0.07, mx - 0.01, my - 0.005, mz + s * 0.04, TRIM, "t")
+			gb.add(Geo.rbox(0.09, 0.07, 0.03, 0.012), TRIM, "t", Geo.M(mx + 0.01, my - 0.03, mz - s * 0.005, 0, 0, -0.35))
+			gb.add(Geo.rbox(0.05, 0.03, 0.07, 0.01), TRIM, "t", Geo.M(mx - 0.01, my - 0.005, mz + s * 0.04))
 			var hz := mz + s * 0.105
 			var hr := []
 			for q in [[0.03, 0.0], [0.0, 0.02], [-0.045, 0.035], [-0.05, 0.0], [-0.045, -0.035], [0.0, -0.02]]:
@@ -420,22 +467,26 @@ static func _build(sp: Dictionary) -> Dictionary:
 			gb.add(Geo.loft(rings3), paint, "p")
 			gb.box(0.006, 0.058, 0.13, mx - 0.052, my + 0.01, hz, c("8fa2b4"), "c"))
 	# headlamps: chrome bezels + reflector bowls (part) and lens (lamp mesh)
-	var lampG := Geo.cylinder(0.072, 0.072, 0.02, 14)
+	var lampG := Geo.xform(Geo.sphere(0.072, 16, 4, 0, TAU, 0, PI / 2), Geo.M(0, 0, 0, 0, 0, 0, 1, 0.22, 1))   # a shallow domed lens
 	for s: float in [-1.0, 1.0]:
 		var key := "lightFL" if s < 0 else "lightFR"; var ly := 0.605; var lx: float = nose.call(ly) + 0.03
 		part.call(key, Vector3(lx, ly, s * W2 * 0.62), func(gb):
 			for zz: float in [0.47, 0.77]:
-				gb.add(Geo.torus(0.08, 0.016, 6, 18), TRIM, "t", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
+				gb.add(Geo.torus(0.079, 0.011, 6, 20), TRIM, "t", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
 				gb.add(Geo.sphere(0.075, 12, 3, 0, TAU, 0, PI / 2), CHROME, "c", Geo.M(lx - 0.012, ly, s * W2 * zz, 0, 0, PI / 2 + tilt, 1, 0.5, 1)))
 		var lb := Geo.Builder.new()
-		for zz: float in [0.47, 0.77]: lb.add(lampG, WHITE, "t", Geo.M(lx - 0.004, ly, s * W2 * zz, 0, 0, PI / 2 + tilt))
+		for zz: float in [0.47, 0.77]:
+			# a clear domed lens over the chrome bowl, with the bulb's bright cap in the middle
+			lb.add(lampG, c("dfe6ee"), "t", Geo.M(lx - 0.006, ly, s * W2 * zz, 0, 0, -PI / 2 + tilt))
+			lb.add(Geo.xform(Geo.sphere(0.022, 10, 3, 0, TAU, 0, PI / 2), Geo.M(0, 0, 0, 0, 0, 0, 1, 0.6, 1)), WHITE, "t", Geo.M(lx + 0.004, ly, s * W2 * zz, 0, 0, -PI / 2 + tilt))
 		out.lamps[key] = lb.build(Vector3(lx, ly, s * W2 * 0.62))
 	# tail lights (lamp meshes, vertex coloured)
 	for s: float in [-1.0, 1.0]:
 		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 - 0.009; var ty := 0.665
-		tb.box(0.035, 0.12, W2 * 0.44, tx, ty, s * W2 * 0.54, c("d8121c"), "t")
-		tb.box(0.035, 0.12, W2 * 0.12, tx + 0.004, ty, s * W2 * 0.82, c("ff8a1e"), "t")
-		tb.box(0.035, 0.12, W2 * 0.1, tx - 0.002, ty, s * W2 * 0.28, c("f4f4f4"), "t")
+		tb.add(Geo.rbox(0.03, 0.136, W2 * 0.8, 0.012), c("1d1c22"), "t", Geo.M(tx + 0.006, ty, s * W2 * 0.55))
+		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.44, 0.012), c("d8121c"), "t", Geo.M(tx, ty, s * W2 * 0.54))
+		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.12, 0.012), c("ff8a1e"), "t", Geo.M(tx + 0.004, ty, s * W2 * 0.82))
+		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.1, 0.012), c("f4f4f4"), "t", Geo.M(tx - 0.002, ty, s * W2 * 0.28))
 		for j in 3: tb.box(0.01, 0.007, W2 * 0.66, tx - 0.019, ty - 0.04 + j * 0.04, s * W2 * 0.58, c("6a0a0e"), "t")
 		var piv := Vector3(-L2 - 0.014, ty, s * W2 * 0.6)
 		out.lamps[key] = tb.build(piv); out.home[key] = piv
@@ -507,60 +558,128 @@ static func _build(sp: Dictionary) -> Dictionary:
 	out.mech = Mx.build()
 
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,
-	# mirrored by scaling for the left
-	var prof := []
-	# tyre section: a slightly bulging sidewall rolling round a big soft shoulder into the tread
-	var tp := [[0.67, -0.118], [0.72, -0.132], [0.77, -0.14]]
-	for k in 7:
-		var th := PI / 2.0 * k / 6.0
-		tp.append([0.79 + 0.21 * sin(th), -(0.04 + 0.1 * cos(th))])
-	var half_n := tp.size()
-	for k in range(half_n - 1, -1, -1): tp.append([tp[k][0], -tp[k][1]])
-	for p in tp: prof.append(Vector2(r * p[0], p[1]))
-	# phones (web) get a lighter wheel: at race-camera distance a wheel is a few pixels across
+	# mirrored by scaling for the left. Outer face is +z.
 	var lo := Q.low
-	var wb := Geo.Builder.new(); var s1 := 1.0
-	wb.add(Geo.lathe(prof, 14 if lo else 22), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
-	wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.22, 12 if lo else 18, true), c("7d838a"), "c", Geo.M(0, 0, 0, PI / 2))
-	if not lo: wb.add(Geo.cylinder(r * 0.66, r * 0.66, 0.01, 18), c("2b2e33"), "c", Geo.M(0, 0, s1 * 0.02, PI / 2))
-	wb.add(Geo.torus(r * 0.645, 0.02, 4, 14 if lo else 22), c("e8ebee"), "s", Geo.M(0, 0, s1 * 0.11))
-	# five chunky, softly rounded spokes and a domed centre (clean toy-like wheel, no fiddly lug nuts)
+	var SEG := 18 if lo else 30
+	var wb := Geo.Builder.new()
+	# tyre: a proper section - bead, a sidewall that bulges a touch, a rounded shoulder and a flat tread with two
+	# shallow circumferential grooves
+	var tw := 0.145; var rT := r; var rB := r * 0.675
+	var tp := [[rB, -tw + 0.012], [rB + 0.012, -tw], [rB + 0.035, -tw - 0.004], [r * 0.80, -tw - 0.006], [r * 0.88, -tw + 0.002]]
 	for k in 5:
-		var t := k * TAU / 5.0
-		wb.add(Geo.rbox(r * 0.52, 0.06, 0.04, 0.018), c("d6dade"), "s", Geo.M(cos(t) * r * 0.34, sin(t) * r * 0.34, s1 * 0.09, 0, 0, t))
-	wb.add(Geo.sphere(0.075, 10, 4, 0, TAU, 0, PI / 2), c("e6e9ec"), "c", Geo.M(0, 0, s1 * 0.09, -PI / 2 * s1, 0, 0, 1, 1, 0.6))
+		var th := PI / 2.0 * (k + 1) / 5.0
+		tp.append([r * 0.88 + (rT - r * 0.88) * sin(th), -(tw - 0.03) - 0.03 * cos(th) + 0.0])
+	tp.append_array([[rT, -0.07], [rT - 0.006, -0.064], [rT - 0.006, -0.05], [rT, -0.044], [rT, 0.044], [rT - 0.006, 0.05], [rT - 0.006, 0.064], [rT, 0.07]])
+	var tq := []
+	for k in range(4, -1, -1):
+		var th := PI / 2.0 * (k + 1) / 5.0
+		tq.append([r * 0.88 + (rT - r * 0.88) * sin(th), (tw - 0.03) + 0.03 * cos(th)])
+	tp.append_array(tq)
+	tp.append_array([[r * 0.88, tw - 0.002], [r * 0.80, tw + 0.006], [rB + 0.035, tw + 0.004], [rB + 0.012, tw], [rB, tw - 0.012]])
+	var prof := []
+	for q in tp: prof.append(Vector2(q[0], q[1]))
+	wb.add(Geo.lathe(prof, SEG), RUBBER, "r", Geo.M(0, 0, 0, PI / 2))
+	# rim: a polished stepped lip, a dark barrel behind the spokes, a bead seat at the back
+	var R := r * 0.665
+	var rp := [[R * 0.94, -0.115], [R, -0.112], [R * 1.012, -0.1], [R * 0.96, -0.09], [R * 0.9, -0.06], [R * 0.9, 0.05], [R * 0.93, 0.075],
+		[R * 0.975, 0.088], [R * 1.0, 0.1], [R * 1.035, 0.108], [R * 1.03, 0.118], [R * 0.985, 0.121], [R * 0.95, 0.117], [R * 0.925, 0.106]]
+	var barrel := []; var lip := []
+	for i in rp.size():
+		var v := Vector2(rp[i][0], rp[i][1])
+		if i <= 6: barrel.append(v)
+		if i >= 6: lip.append(v)
+	wb.add(Geo.lathe(barrel, SEG), c("2c2f35"), "t", Geo.M(0, 0, 0, PI / 2))
+	wb.add(Geo.lathe(lip, SEG), c("eef1f4"), "s", Geo.M(0, 0, 0, PI / 2))
+	# the face: the design depends on the car
+	var style_id: String = sp.get("rimstyle", {"kestrel": "five", "vale": "six", "strata": "multi", "halcyon": "mesh", "apex": "y5"}.get(sp.id, "five"))
+	var FACE := c("e4e8ec")
+	# a spoke: lofted from the hub out to the lip, tapering, rounded on top, dished (deeper at the hub)
+	var spoke := func(ang: float, r0: float, r1: float, w0: float, w1: float, th: float, z0: float, z1: float, twist := 0.0) -> PackedVector3Array:
+		var NR := 4 if lo else 6
+		var srings := []
+		for j in NR + 1:
+			var t := float(j) / NR
+			var rr0 := lerpf(r0, r1, t); var ww := lerpf(w0, w1, t) * 0.5; var zz := lerpf(z0, z1, pow(t, 0.7))
+			var a2 := ang + twist * t
+			var dr := Vector2(cos(a2), sin(a2)); var dt := Vector2(-sin(a2), cos(a2))
+			var cen := dr * rr0
+			var sec := [[-ww, -th], [ww, -th], [ww, -th * 0.2], [ww * 0.75, th * 0.6], [ww * 0.35, th], [-ww * 0.35, th], [-ww * 0.75, th * 0.6], [-ww, -th * 0.2]]
+			var sring := []
+			for q in sec:
+				var pp: Vector2 = cen + dt * float(q[0])
+				sring.append(Vector3(pp.x, pp.y, zz + float(q[1])))
+			srings.append(sring)
+		return Geo.loft(srings)
+	var hubR := R * 0.3
+	match style_id:
+		"five":
+			for k in 5: wb.add(spoke.call(k * TAU / 5.0, hubR * 0.8, R * 0.95, 0.075, 0.052, 0.016, 0.07, 0.102), FACE, "k")
+		"six":
+			# six split spokes: pairs either side of each line
+			for k in 6:
+				for sd in [-1.0, 1.0]: wb.add(spoke.call(k * TAU / 6.0 + sd * 0.07, hubR * 0.85, R * 0.93, 0.03, 0.026, 0.011, 0.07, 0.1, sd * 0.08), FACE, "k")
+		"multi":
+			for k in 10: wb.add(spoke.call(k * TAU / 10.0, hubR * 0.85, R * 0.93, 0.034, 0.024, 0.01, 0.074, 0.1), FACE, "k")
+		"mesh":
+			# cross-spoke mesh: two sets of thin spokes twisting opposite ways, over a flat outer ring
+			for k in 10:
+				for sd in [-1.0, 1.0]: wb.add(spoke.call(k * TAU / 10.0, hubR * 0.9, R * 0.93, 0.02, 0.018, 0.009, 0.078, 0.1, sd * 0.22), FACE, "k")
+			wb.add(Geo.torus(R * 0.62, 0.008, 4, SEG), FACE, "k", Geo.M(0, 0, 0.09))
+		"y5":
+			# five Y spokes: each forks in two toward the rim
+			for k in 5:
+				var a0 := k * TAU / 5.0
+				wb.add(spoke.call(a0, hubR * 0.8, R * 0.55, 0.06, 0.05, 0.012, 0.072, 0.088), FACE, "k")
+				for sd in [-1.0, 1.0]: wb.add(spoke.call(a0 + sd * 0.1, R * 0.5, R * 0.93, 0.03, 0.026, 0.011, 0.087, 0.1, sd * 0.12), FACE, "k")
+	# hub: a raised boss, five lug nuts on a ring, a centre cap with a coloured ring
+	# (a lathed boss: its face rounds over, so it catches the light like the spokes do)
+	var hp := [Vector2(hubR * 1.1, 0.064), Vector2(hubR * 1.06, 0.08), Vector2(hubR * 0.98, 0.088), Vector2(hubR * 0.85, 0.091), Vector2(hubR * 0.55, 0.092), Vector2(0.001, 0.092)]
+	wb.add(Geo.lathe(hp, SEG), FACE, "k", Geo.M(0, 0, 0, PI / 2))
+	for k in 5:
+		var t := k * TAU / 5.0 + PI / 5.0
+		wb.add(Geo.cylinder(0.0105, 0.0105, 0.016, 6), c("c9ced4"), "c", Geo.M(cos(t) * hubR * 0.66, sin(t) * hubR * 0.66, 0.094, PI / 2))
+		wb.add(Geo.cylinder(0.006, 0.006, 0.0172, 8), c("2a2c30"), "t", Geo.M(cos(t) * hubR * 0.66, sin(t) * hubR * 0.66, 0.094, PI / 2))
+	wb.add(Geo.sphere(hubR * 0.42, 12 if lo else 16, 4, 0, TAU, 0, PI / 2), c("e9ecef"), "k", Geo.M(0, 0, 0.09, PI / 2, 0, 0, 1, 1, 0.35))
+	wb.add(Geo.torus(hubR * 0.44, 0.004, 3, 16), c("c80adc"), "t", Geo.M(0, 0, 0.094))
+	# valve stem on the barrel's edge
+	wb.add(Geo.cylinder(0.004, 0.005, 0.02, 6), c("2a2c30"), "t", Geo.M(R * 0.87 * cos(0.3), R * 0.87 * sin(0.3), 0.1, PI / 2))
 	out.wheel = wb.build()
-	# white sidewall lettering: a textured disc on each sidewall (the inner one has mirrored UVs, so on the left-hand
-	# wheels, which are mirrored, it reads the right way round from outside)
-	var tP := []; var tU := []
-	# (the lettering sits on the flat of the sidewall, inside the rounded shoulder)
-	var NS := 28; var rr := r * 0.87
-	for face: float in [1.0, -1.0]:
-		var zf := face * 0.1425
-		for k in NS:
-			var a0 := k * TAU / NS; var a1 := (k + 1) * TAU / NS
-			for q in [[0.0, 0.0], [rr, a0], [rr, a1]]:
-				var v := Vector3(cos(q[1]) * q[0], sin(q[1]) * q[0], zf); tP.append(v)
-				var uu := 0.5 + v.x / (2.0 * rr); var vv := 0.5 - v.y / (2.0 * rr)
-				tU.append(Vector2(uu if face > 0 else 1.0 - uu, vv))
-	out.tyre_text = _uv_mesh(PackedVector3Array(tP), PackedVector2Array(tU))
+	# white sidewall lettering: a textured ring on each sidewall. The left-hand wheels are mirrored (scaled), so
+	# they get their own copy with the lettering flipped back (tyre_text_l): it reads the right way round from
+	# outside on every corner
+	var NS := 36; var rr := r * 0.87
+	for flip in [false, true]:
+		var tP := []; var tU := []
+		for face: float in [1.0, -1.0]:
+			var zf := face * (tw + 0.0072)
+			for k in NS:
+				var a0 := k * TAU / NS; var a1 := (k + 1) * TAU / NS
+				for q in [[0.0, 0.0], [rr, a0], [rr, a1]]:
+					var v := Vector3(cos(q[1]) * q[0], sin(q[1]) * q[0], zf); tP.append(v)
+					var uu := 0.5 + v.x / (2.0 * rr); var vv := 0.5 - v.y / (2.0 * rr)
+					var mirror: bool = (face < 0) != bool(flip)
+					tU.append(Vector2(1.0 - uu if mirror else uu, vv))
+		out["tyre_text_l" if flip else "tyre_text"] = _uv_mesh(PackedVector3Array(tP), PackedVector2Array(tU))
 	var bb := Geo.Builder.new()
 	# behind it all a dark dust shield and hub carrier, so the wheel never looks hollow
-	bb.add(Geo.cylinder(r * 0.64, r * 0.64, 0.01, 18), c("1b1d21"), "t", Geo.M(0, 0, s1 * -0.02, PI / 2))
-	bb.add(Geo.cylinder(r * 0.2, r * 0.26, 0.05, 12), c("2a2d32"), "t", Geo.M(0, 0, s1 * 0.0, PI / 2))
-	# vented disc: two plates with a dark vent gap, a polished friction ring and a dark hat in the middle
-	for zz: float in [0.022, 0.05]: bb.add(Geo.cylinder(r * 0.57, r * 0.57, 0.012, 22), c("8f959c"), "c", Geo.M(0, 0, s1 * zz, PI / 2))
-	bb.add(Geo.cylinder(r * 0.55, r * 0.55, 0.018, 22), c("2a2c30"), "t", Geo.M(0, 0, s1 * 0.036, PI / 2))
-	bb.add(Geo.torus(r * 0.45, 0.018, 3, 22), c("b9bfc6"), "c", Geo.M(0, 0, s1 * 0.057))
-	bb.add(Geo.cylinder(r * 0.27, r * 0.27, 0.03, 14), c("4b4f56"), "c", Geo.M(0, 0, s1 * 0.07, PI / 2))
-	for k in 5:
-		var t := k * TAU / 5.0
-		bb.add(Geo.cylinder(0.012, 0.012, 0.012, 6), c("2a2c30"), "t", Geo.M(cos(t) * r * 0.17, sin(t) * r * 0.17, s1 * 0.088, PI / 2))
-	# four-pot caliper hugging the top-rear of the disc
-	var ca := 0.75; var cr2 := r * 0.47
-	bb.box(0.17, 0.085, 0.085, cos(PI - ca) * cr2, sin(PI - ca) * cr2, s1 * 0.04, c("d23a2a"), "t", 0, 0, -ca + PI / 2)
-	bb.box(0.12, 0.03, 0.09, cos(PI - ca) * (cr2 + 0.05), sin(PI - ca) * (cr2 + 0.05), s1 * 0.04, c("b52a22"), "t", 0, 0, -ca + PI / 2)
-	bb.box(0.09, 0.018, 0.004, cos(PI - ca) * cr2, sin(PI - ca) * cr2, s1 * 0.084, c("f4f4f4"), "t", 0, 0, -ca + PI / 2)
+	bb.add(Geo.cylinder(R * 0.95, R * 0.95, 0.01, SEG), c("1b1d21"), "t", Geo.M(0, 0, -0.03, PI / 2))
+	bb.add(Geo.cylinder(r * 0.2, r * 0.26, 0.05, 12), c("2a2d32"), "t", Geo.M(0, 0, 0.0, PI / 2))
+	# vented, cross-drilled disc: two faces with a dark vent between, a machined friction ring, a dark hat
+	for zz: float in [0.022, 0.05]: bb.add(Geo.cylinder(R * 0.86, R * 0.86, 0.012, SEG), c("8f959c"), "c", Geo.M(0, 0, zz, PI / 2))
+	bb.add(Geo.cylinder(R * 0.83, R * 0.83, 0.018, SEG), c("2a2c30"), "t", Geo.M(0, 0, 0.036, PI / 2))
+	bb.add(Geo.torus(R * 0.68, 0.016, 3, SEG), c("b9bfc6"), "c", Geo.M(0, 0, 0.057))
+	if not lo:
+		for k in 24:
+			var t := k * TAU / 24.0; var rd := R * (0.58 if k % 2 == 0 else 0.74)
+			bb.add(Geo.cylinder(0.006, 0.006, 0.004, 6), c("2a2c30"), "t", Geo.M(cos(t) * rd, sin(t) * rd, 0.0565, PI / 2))
+	bb.add(Geo.cylinder(R * 0.4, R * 0.4, 0.03, 16), c("4b4f56"), "c", Geo.M(0, 0, 0.07, PI / 2))
+	# four-pot caliper hugging the top-rear of the disc: a rounded body with its bridge over the disc edge
+	var ca := 0.75; var cr2 := R * 0.7
+	var cpos := Vector2(cos(PI - ca), sin(PI - ca)) * cr2; var crot := -ca + PI / 2
+	bb.add(Geo.rbox(0.2, 0.075, 0.05, 0.02), c("d23a2a"), "t", Geo.M(cpos.x, cpos.y, 0.068, 0, 0, crot))
+	bb.add(Geo.rbox(0.2, 0.075, 0.035, 0.015), c("d23a2a"), "t", Geo.M(cpos.x, cpos.y, 0.0, 0, 0, crot))
+	bb.add(Geo.rbox(0.16, 0.04, 0.1, 0.015), c("b52a22"), "t", Geo.M(cpos.x + cos(PI - ca) * 0.045, cpos.y + sin(PI - ca) * 0.045, 0.035, 0, 0, crot))
+	bb.box(0.11, 0.016, 0.003, cpos.x, cpos.y, 0.094, c("f4f4f4"), "t", 0, 0, crot)
 	out.brake = bb.build()
 	# low-poly shadow proxy
 	var px := Geo.Builder.new()

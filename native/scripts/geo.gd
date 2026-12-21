@@ -5,7 +5,7 @@ extends RefCounted
 ## Per-vertex material channels: UV = (roughness, metalness), UV2.x = kind (0 generic, 1 paint, 2 glass, 3 windscreen).
 
 const TAG_RM := { "p": [0.2, 0.1, 1], "t": [0.55, 0.0, 0], "g": [0.04, 0.35, 2], "w": [0.04, 0.35, 3], "c": [0.16, 1.0, 0],
-	"r": [0.88, 0.0, 0], "m": [0.45, 0.6, 0], "s": [0.28, 0.35, 0] }
+	"r": [0.88, 0.0, 0], "m": [0.45, 0.6, 0], "s": [0.28, 0.35, 0], "k": [0.24, 0.36, 0] }   # k: wheel face (takes the rim colour)
 
 static func M(x := 0.0, y := 0.0, z := 0.0, rx := 0.0, ry := 0.0, rz := 0.0, sx := 1.0, sy := 1.0, sz := 1.0) -> Transform3D:
 	var b := Basis(Vector3.RIGHT, rx) * Basis(Vector3.UP, ry) * Basis(Vector3(0, 0, 1), rz) * Basis.from_scale(Vector3(sx, sy, sz))
