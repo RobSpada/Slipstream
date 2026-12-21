@@ -1226,7 +1226,12 @@ func _styleframe(spec: String) -> void:
 	if p.size() > 6: R.cam_mul = float(p[6])
 	var sfb := AIDriver.new(R.player, R.T, 0.95); R.ais.append(sfb)
 	if R.T.kind == "oval": sfb.set_pace(0.95, true)
-	while R.time < float(p[3]): R._update(1.0 / 60.0)
+	var pshot := -1
+	for a3 in argv: if a3.begins_with("--pitshot="): pshot = int(a3.substr(10))
+	if pshot >= 0 and R.pits != null:
+		R.player.pit_req = true; R.player.pit_svc = "4"
+		for k in 4: R.cars[(k * 3 + 1) % R.cars.size()].pit_req = true
+	while R.time < float(p[3]) or (pshot >= 0 and R.time < 400.0 and not (R.player.pit == pshot and (pshot != 2 or R.player.pit_t > 3.0))): R._update(1.0 / 60.0)
 	if argv.has("--progs"):
 		for c in R.order(): print("PROG %s prog=%d laps=%d idx=%d spd=%.0f fwd=%.0f hd=%.2f thd=%.2f" % [c.name, c.prog, c.laps, c.idx, c.speed, c.fwd_speed, c.hd, atan2(R.T.ty[c.idx], R.T.tx[c.idx])])
 	if p.size() > 5 and p[5] == "kerb":   # park the player on the tightest corner's apex, to look at the kerbs
@@ -1288,7 +1293,11 @@ func _packstat(trk: String) -> void:
 	var names := D.DRIVERS.duplicate(); var cols := D.AI_COLORS.duplicate()
 	for k in (0 if argv.has("--solo") else (1 if argv.has("--duo") else (3 if argv.has("--trio") else 19))): grid.append({ "name": names[k], "carId": "kestrel", "color": cols[k % cols.size()], "up": {}, "skill": 0.82 + (k % 10) * 0.015 })
 	grid.insert(0 if argv.has("--leader") else mini(9, grid.size()), { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
-	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 30, "grid": grid, "weather": "clear", "time": "day" })
+	var plaps := 30; var psecs := 90
+	for av in argv:
+		if av.begins_with("--plaps="): plaps = int(av.substr(8))
+		if av.begins_with("--psecs="): psecs = int(av.substr(8))
+	await main._on_start({ "mode": "quick", "trackId": trk, "laps": plaps, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	var pbot := AIDriver.new(R.player, R.T, 0.9)
 	if argv.has("--ovalinfo"):
@@ -1297,16 +1306,21 @@ func _packstat(trk: String) -> void:
 			var mn := 1e9
 			for v in (pbot.lane_prof[k] as PackedFloat32Array): mn = minf(mn, v)
 			ln += " %.1f:%.0f" % [Ls[k], mn * 3.6]
+		var mnw := 1e9; var mxw := 0.0
+		for i in R.T.N: mnw = minf(mnw, R.T.wall(i, R.T.turn_sg)); mxw = maxf(mxw, R.T.wall(i, R.T.turn_sg))
+		ln += " | inner wall %.1f..%.1f hw %.1f" % [mnw, mxw, R.T.hw]
 		print(ln); get_tree().quit(); return
 	if argv.has("--botpack"): R.ais.append(pbot)
 	else: R.test_gas = true
+	if argv.has("--pitsim") and R.pits != null: R.pits.auto_player = true
+	var stops := {}; var dry := {}; var minfuel := {}; var pstate := {}
 	var lanes := {}; var changes := 0; var draft_t := 0.0; var samples := 0; var hits0 := 0
 	for c in R.cars: hits0 += c.hits; lanes[c] = -1
 	var smart_t := 0.0; var smart_tgt := 0.0; var upd_us := 0; var first_pass := -1.0
 	var steps := 0; var flick := 0.0; var fl_dir := 1.0; var p_changes := 0; var last_pl := -1
 	var err_turn := 0.0; var n_turn := 0; var n_big := 0
 	var err_sum := 0.0; var err_n := 0; var err_max := 0.0; var ai_lane := {}; var ai_moves := 0
-	while steps < 60 * 90:
+	while steps < 60 * psecs:
 		var t := steps / 60.0
 		R.test_steer = 99.0
 		if argv.has("--spintest"):
@@ -1394,6 +1408,16 @@ func _packstat(trk: String) -> void:
 			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
 		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
+		if R.pits != null and steps % 600 == 0:
+			var Pp: Car = R.player
+			print("  t=%.0f YOU lap %d pit %d req %s r %.0f lat %.1f spd %.0f fuel %.2f wear %.2f" % [t, Pp.laps, Pp.pit, str(Pp.pit_req), R.pits.rel(Pp), Pp.lat_now, Pp.speed * 3.6, Pp.fuel, Pp.wear])
+			print("     box %.0f | " % Pp.pit_box, " ".join(R.cars.filter(func(q): return q.pit != 0).map(func(q): return "%s p%d r%.0f b%.0f lat%.1f v%.1f t%.1f/%.1f" % [q.name.substr(0, 4), q.pit, R.pits.rel(q), q.pit_box, q.lat_now, q.speed, q.pit_t, q.pit_need])))
+		if R.pits != null:
+			for c3: Car in R.cars:
+				if int(pstate.get(c3, 0)) != 2 and c3.pit == 2: stops[c3] = int(stops.get(c3, 0)) + 1; print("  t=%.0f PIT %s lap %d svc %s fuel %.2f wear %.2f stop %.1fs" % [t, c3.name, c3.laps, c3.pit_svc, c3.fuel, c3.wear, c3.pit_need])
+				pstate[c3] = c3.pit
+				minfuel[c3] = minf(float(minfuel.get(c3, 1.0)), c3.fuel)
+				if c3.fuel <= 0.0 and not dry.has(c3): dry[c3] = t; print("  t=%.0f DRY %s lap %d" % [t, c3.name, c3.laps])
 		if steps == 8 * 60:
 			hits0 = 0
 			for c in R.cars: hits0 += c.hits
@@ -1431,6 +1455,12 @@ func _packstat(trk: String) -> void:
 		hits += c.hits
 		if c.wrecked: wrecks += 1
 	print("PACK %s update %.2f ms per step" % [trk, upd_us / 1000.0 / maxf(1, steps)])
+	if R.pits != null:
+		var od := R.order(); var ln := "PITS %s:" % trk
+		for q in od.size():
+			var cq: Car = od[q]
+			ln += " %d.%s[%dst f%.2f w%.2f%s]" % [q + 1, cq.name.substr(0, 4), int(stops.get(cq, 0)), cq.fuel, cq.wear, " DRY" if dry.has(cq) else ""]
+		print(ln)
 	if has_meta("lead_n"): print("LEADER %s: in P1 %.0f%% of the time, average position %.1f, finished P%d" % [trk, 100.0 * int(get_meta("lead_p1", 0)) / maxf(1, int(get_meta("lead_n"))), float(get_meta("lead_pos")) / maxf(1, int(get_meta("lead_n"))), R.order().find(R.player) + 1])
 	print("PACK %s lane error avg %.2f (turns %.2f) max %.2f m, AI lane decisions %d" % [trk, err_sum / maxf(1, err_n), err_turn / maxf(1, n_turn), err_max, ai_moves])
 	print("PACK %s: in a draft %.0f%% of the time, lane changes %d (per car-minute %.2f), hits %d, wrecked %d, player lane moves %d laps %d pos %d spd %.0f" % [trk, 100.0 * draft_t / maxf(1, samples), changes, changes / (R.cars.size() * 82.0 / 60.0), hits - hits0, wrecks, p_changes, R.player.laps, R.order().find(R.player) + 1, R.player.speed * 3.6])

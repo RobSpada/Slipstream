@@ -94,6 +94,9 @@ func start(c: Dictionary, hud_node) -> void:
 		var pd := AIDriver.new(player, T, 0.9); p_prof = pd.lane_prof
 		player.ai_power = ap; player.ai_grip = ag
 	if player != null and not ais.is_empty(): pacer = Pacer.new(T, player, ais)
+	# oval races: fuel, tyres and pit stops (not in a time trial)
+	if T.kind == "oval" and not trial and not Q.flag("nopits"):
+		pits = Pits.new(self); pits.build(_road_mat, _dim)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q; mm.instance_count = cars.size()
@@ -541,6 +544,7 @@ func _build_track() -> void:
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
 	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
+	_road_mat = road
 	if not W.wet: flat_lit(road)
 	if W.wet:
 		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
@@ -548,6 +552,7 @@ func _build_track() -> void:
 	road.uv1_scale = Vector3(1, 1, 1)
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
 	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	_dim = dim
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
 	var verge_mat: Material = vc_mat(gtex, 0.95)
@@ -1811,6 +1816,8 @@ func _set_quality(l: int) -> void:
 ## cushioned - and you keep your line through the corner. It never stops a deliberate move: steering firmly
 ## toward the other car for a moment, or closing on it fast, and contact happens as normal.
 var test_gas := false
+var pits: Pits = null                       # oval races: fuel, tyres, pit road
+var _road_mat: Material; var _dim := 1.0
 var test_pedal := Vector2(-1, 0)   # tester: x = throttle, y = brake, set from outside each frame (x < 0: off)
 var p_prof: Array = []   # oval: the player's car's corner speed per groove, per sample
 var test_steer := 99.0          # tester: a fixed steering input instead of the touch controls (99 = off)
@@ -1824,7 +1831,7 @@ var assist_events := 0
 var test_noassist := false
 var p_lane := -1; var p_lane_lat := 0.0; var _lane_armed := true; var _lane_hold := 0.0
 func _lane_drive(P: Car, stick: float, dt: float) -> void:
-	if P.idx < 0 or P.wrecked or P.finished: return
+	if P.idx < 0 or P.wrecked or P.finished or P.pit != 0: return
 	var L := T.lanes(); var my_lat := T.lateral_at(P.idx, P.x, P.y)
 	var thd := atan2(T.ty[P.idx], T.tx[P.idx])
 	var lost: bool = P.spin_t > 0.0 or P.reverse or P.speed < 7.0 or absf(wrapf(P.hd - thd, -PI, PI)) > 0.9
@@ -1918,6 +1925,7 @@ func _update(dt: float) -> void:
 	# (after the pedals: the corner assist eases the throttle you're holding)
 	if oval: _lane_drive(P, P.steer_in, dt)
 	if test_pedal.x >= 0.0: P.throttle = test_pedal.x; P.brake = test_pedal.y
+	if pits != null and time >= 0: pits.frame(dt)
 	acc += dt
 	var steps := 0
 	var max_steps := 6 if Q.low else 10   # up to 50 ms of catch-up: a heavy crash frame no longer puts the race into slow motion
@@ -1931,6 +1939,9 @@ func _update(dt: float) -> void:
 			var ah := h * (2.0 if Q.low else 1.0)
 			for ai in ais: ai.update(ah, [ai.car] if stage else cars, time)
 			if go and not stage and not oval: _ai_give_room(ah)
+		if pits != null and go:
+			for c in cars:
+				if c.pit != 0: pits.control(c, h)
 		Q.add("ai", _t); _t = Q.t()
 		if go and not stage and (not Q.low or ai_tick % 2 == 0): _tow(h * (2.0 if Q.low else 1.0))
 		Q.add("tow", _t); _t = Q.t()
@@ -2511,6 +2522,20 @@ func _player_up(grid: Array) -> Dictionary:
 ## a ghost (time trial) keeps the parts it was recorded with
 func ghost_up(e: Dictionary) -> bool:
 	return e.get("ghost", false)
+
+## the PIT button: come in next time past the pit entry (or call it off)
+func pit_toggle() -> void:
+	if pits == null or player == null or player.pit != 0 or player.finished: return
+	player.pit_req = not player.pit_req
+	hud.toast(("Pit this lap - %s" % pit_svc_name(player.pit_svc)) if player.pit_req else "Pit stop called off", 0)
+
+func pit_set(svc: String) -> void:
+	if player == null: return
+	player.pit_svc = svc
+	if player.pit_req: hud.toast("Pit this lap - %s" % pit_svc_name(svc), 0)
+
+static func pit_svc_name(svc: String) -> String:
+	return { "4": "four tyres + fuel", "2": "two tyres + fuel", "f": "fuel only" }.get(svc, "")
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

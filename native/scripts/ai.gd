@@ -261,13 +261,14 @@ static func lane_steer(c: Car, T: Track, lat: float) -> float:
 
 func _update_oval(dt: float, cars: Array) -> void:
 	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
+	if c.pit != 0: return   # (on pit road the race drives the car)
 	var my_lat := T.lateral_at(i, c.x, c.y)
 	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.35, 0.35)
 	var a := lane_ahead(lane_k, cars)
 	# the slower of the lane we're in and the lane we're heading for
 	var lp: PackedFloat32Array = lane_prof[lane_k]; var lq: PackedFloat32Array = lane_prof[T.lane_near(my_lat)]
 	# (never past the grip limit in a turn: a rival over it just slides up into the wall)
-	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * minf(spd, 0.995) * sqrt(1.0 + 0.45 * c.aero_k)
+	var vt_free: float = minf(lp[(i + 2) % N], lq[(i + 2) % N]) * minf(spd, 0.995) * sqrt((1.0 + 0.45 * c.aero_k) * c.tyre_grip())
 	# straight-line pace follows the pacer too (on an oval it's flat out most of the way, so power decides):
 	# a rival can't simply outrun the player's car, the draft is what makes the difference
 	# (never quite the player's own clean-air top speed: a player alone can hang on to the pack, and in the draft
@@ -360,6 +361,15 @@ func _update_oval(dt: float, cars: Array) -> void:
 	risky_t -= dt
 	if not settled and risky_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5):
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
+	# coming in to pit: get down to the inside lane in good time for the pit entry
+	if c.pit_req:
+		var ik := 0 if T.turn_sg < 0 else L.size() - 1
+		if lane_k != ik:
+			var nk2 := lane_k + signi(ik - lane_k)
+			# close to the entry: squeeze down into any gap, and lift to drop in behind if there isn't one
+			var late := c.pit_ahead < 320.0
+			if lane_free(nk2, cars, -3.0 if late else -4.5, 3.0 if late else 4.5): lane_k = nk2
+			elif late: vt *= 0.93
 	lane_lat = move_toward(lane_lat, L[lane_k] + lane_jit, (5.0 if hz_d < 75.0 else 2.6) * dt)
 	c.lane_tgt = lane_lat
 	# door to door: give a car alongside its room

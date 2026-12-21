@@ -90,7 +90,7 @@ const TIERS := [
 const KINDS := [
 	{ "id": "road", "name": "Road", "icon": "road", "laps": [2, 3, 5], "def": 3, "unit": "laps", "blurb": "Circuit racing wheel to wheel: kerbs, gravel traps and eight rivals." },
 	{ "id": "rally", "name": "Rally", "icon": "rally", "laps": [1, 2, 3], "def": 2, "unit": "runs", "blurb": "Loose-surface stages against the clock. Rivals run as ghosts: follow the pace notes and beat their times." },
-	{ "id": "oval", "name": "Oval", "icon": "oval", "laps": [5, 10, 15], "def": 10, "unit": "laps", "blurb": "Pack racing on banked ovals. On your own you're slow: run in a draft line, the longer the faster. Steer to move across, but check the spotter first." },
+	{ "id": "oval", "name": "Oval", "icon": "oval", "laps": [5, 10, 15], "def": 10, "unit": "laps", "blurb": "Pack racing on banked ovals. Alone you're slow: run in a draft line, the longer the faster. A tank lasts about seven laps (longer in a draft) and tyres wear: longer races need a pit stop - tap PIT, then be on the inside at the pit entry." },
 ]
 func kind_info(id: String) -> Dictionary:
 	for k in KINDS:

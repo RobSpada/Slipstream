@@ -33,6 +33,24 @@ var loose := 0.0     # rally: how loose the surface is (0 tarmac .. 1 snow) - th
 var bank_gk := 1.0
 var bank_T: Track = null   # set on a banked oval: the car is drawn on the tilted surface
 var vis_y := 0.0; var vis_up := Vector3.UP
+# ---- oval race strategy: fuel and tyres (only when Race switches them on: oval races, not trials)
+var strat := false
+var fuel := 1.0          # tank, 0..1 (a full tank is FUEL_LAPS laps flat out on your own; drafting stretches it)
+var wear := 0.0          # tyres, 0 fresh .. 1 finished
+var pit_ahead := 1e9     # metres to the pit entry while coming in to pit (else huge)
+var fuel_rate := 0.0     # tank per metre at full throttle (set from the lap length)
+var wear_rate := 0.0     # wear per metre at a normal cornering load
+var pit := 0             # 0 racing, 1 on pit road heading for the box, 2 stopped in the box, 3 leaving
+var pit_req := false     # will come in next time past the pit entry
+var pit_svc := "4"       # what the crew does: "4" four tyres + fuel, "2" two tyres + fuel, "f" fuel only
+var pit_t := 0.0; var pit_need := 0.0   # time in the box so far, and how long this stop takes
+var pit_fuel_to := 1.0   # fill up to
+var pit_box := 0.0       # where this car's box is, metres past the pit entry
+var pit_lap := -9        # the lap it last decided about pitting on (AI)
+const FUEL_LAPS := 6.6
+## grip left in the tyres: fresh 1.0, worn out about 0.84
+func tyre_grip() -> float:
+	return 1.0 - 0.16 * pow(wear, 1.25) if strat else 1.0
 var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
@@ -115,7 +133,7 @@ func lat_mu(spd: float) -> float:
 	for wv in dmg.wheels:
 		if wv.off: off += 1
 		elif wv.punct: punct += 1
-	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip
+	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip * tyre_grip()
 
 ## flat-out speed on the level with no draft (engine power against drag and rolling resistance)
 func top_speed() -> float:
@@ -143,7 +161,7 @@ func step(dt: float, T: Track) -> void:
 	for W in wheels:
 		W.wx = x + c * W.px - s * W.py; W.wy = y + s * W.px + c * W.py
 		W.grass = false; W.gravel = false
-		if T != null and idx >= 0:
+		if T != null and idx >= 0 and pit == 0:   # (pit road is paved)
 			var la := T.lateral_at(idx, W.wx, W.wy); var al := absf(la)
 			if al > T.hw + 0.4:
 				var g0 := T.gravel_from(idx, signf(la))
@@ -164,6 +182,18 @@ func step(dt: float, T: Track) -> void:
 	if reverse: Feng = 0.0 if lvx < -9 else -thr * Fmax * 0.4 * power_mul
 	else: Feng = thr * minf(Fmax * ai_grip, power * 0.85 * power_mul * ai_power / maxf(spd, 3.0))
 	if dmg.engine < 0.35 and not reverse and randf() < (0.35 - dmg.engine) * 0.25: Feng *= 0.2
+	if strat:
+		# a full tank weighs a little (a few per cent of the pull); nearly dry the engine starts to cough; dry, it stops
+		Feng *= 1.0 - 0.035 * fuel
+		if fuel <= 0.0: Feng *= 0.18   # (running on fumes: enough to limp round to pit road)
+		elif fuel < 0.025 and randf() < 0.25: Feng *= 0.15
+		# burn: more on the throttle, much less tucked up in a draft line
+		var dist := spd * dt * (0.0 if finished else 1.0)   # (the cool-down lap is on the house)
+		fuel = maxf(0.0, fuel - dist * fuel_rate * (0.22 + 0.78 * thr) * (1.0 - 0.45 * clampf(aero_k / 0.46, 0.0, 1.0)))
+		# tyres: cornering load wears them, sliding wears them a lot
+		var lat_load := clampf(absf(lvx * w) / maxf(mu * G, 1.0), 0.0, 1.5)
+		var slide := clampf(absf(lvy) / maxf(spd, 5.0), 0.0, 1.0)
+		wear = minf(1.0, wear + dist * wear_rate * (0.35 + 0.9 * lat_load + 6.0 * slide + 0.3 * brk))
 	var offW := 0; var punW := 0
 	for wv in dmg.wheels:
 		if wv.off: offW += 1

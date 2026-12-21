@@ -59,6 +59,10 @@ func _zone(p: Vector2) -> String:
 	var s := _sz(); var u := s.y / 390.0
 	if p.distance_to(Vector2(s.x - 26 * u, 28 * u)) < 24 * u: return "pause"
 	if p.distance_to(Vector2(s.x - 26 * u, 72 * u)) < 22 * u: return "zoom"
+	if race != null and race.pits != null:
+		var pr := _pit_rects(s, u)
+		for k in pr:
+			if (pr[k] as Rect2).grow(5 * u).has_point(p): return k
 	if Save.S.opt.get("swap", false): p.x = s.x - p.x      # left-handed layout: pedals left, wheel right
 	if p.x > s.x - 128 * u and p.y > s.y * 0.42: return "gas"
 	if p.x > s.x - 260 * u and p.y > s.y * 0.5: return "brake"
@@ -75,6 +79,10 @@ func _gui_input(ev: InputEvent) -> void:
 			var z := _zone(ev.position)
 			if z == "pause":
 				Haptics.tick(8); Sound.click(); pause_pressed.emit(); return
+			if z == "pit":
+				Haptics.tick(10); Sound.click(); race.pit_toggle(); return
+			if z.begins_with("svc"):
+				Haptics.tick(8); Sound.click(); race.pit_set(z.substr(3)); return
 			if z == "zoom":
 				Haptics.tick(8); Sound.click(); race.zoom = (race.zoom + 1) % 3; Save.S.zoom = race.zoom; Save.save(); return
 			if z != "":
@@ -361,7 +369,8 @@ func _draw_hud() -> void:
 		var c := Color(0.9, 0.2, 0.2, 0.5) if wv.off else (_dmg_col(0.9) if wv.punct else (Color(1, 1, 1, 0.3) if wv.hp > 0.92 else _dmg_col(1.0 - wv.hp)))
 		_fill(Rect2(wx - 2 * u, wy, 4 * u, 8 * u), c)
 	if info.eng < 0.995:
-		_text(Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u), "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
+		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + 24 * u)
+		_text(ep, "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
 	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	var _mp := Q.t()
 	# --- top-right: minimap + pause / zoom ---
@@ -450,6 +459,7 @@ func _draw_hud() -> void:
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
 	Q.add("h_ctrl", _sw)
+	if race.pits != null: _draw_strategy(u, s, x0, y0)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
 	var ty := (74.0 if race.T.kind == "rally" else (124.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
 	if lights_vis:
@@ -572,6 +582,78 @@ func _track_s(c) -> float:
 	var T = race.T; var i: int = c.idx
 	var fr: float = (c.ix - T.x[i]) * T.tx[i] + (c.iy - T.y[i]) * T.ty[i]
 	return (float(c.laps) * T.N + i) * T.ds + fr
+
+## the PIT button above the gas pedal, and (while a stop is set) the three service choices beside it
+func _pit_rects(s: Vector2, u: float) -> Dictionary:
+	var swp: bool = Save.S.opt.get("swap", false)
+	var out := {}
+	var pb := Rect2(s.x - 86 * u, s.y - 162 * u, 72 * u, 40 * u)
+	out["pit"] = pb
+	var P = race.player
+	if P != null and P.pit_req and P.pit == 0:
+		var x := pb.position.x - 8 * u
+		for k in ["svcf", "svc2", "svc4"]:
+			x -= 62 * u
+			out[k] = Rect2(x, pb.position.y + 4 * u, 58 * u, 32 * u)
+	if swp:
+		for k in out:
+			var r: Rect2 = out[k]; r.position.x = s.x - r.end.x; out[k] = r
+	return out
+
+## fuel and tyres (under the position plate), the PIT button, and the pit stop panel
+func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
+	var P = race.player; var pt: Pits = race.pits
+	if P == null: return
+	var fl := pt.fuel_laps(P); var left := pt.laps_left(P)
+	var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 140.0)
+	var short := fl < left + 0.15 and fl < 1.2
+	# gauges
+	var gr := Rect2(x0 + 36 * u, y0 + 46 * u, 112 * u, 44 * u)
+	_panel(gr, Color(BAD, 0.35 + 0.3 * blink) if short else GLASS, 8 * u)
+	_text(gr.position + Vector2(8 * u, 15 * u), "FUEL", int(9 * u), MUTE, font_b)
+	var fcol := GOOD if fl > 2.5 else (YEL if fl > 1.2 else BAD)
+	var fb := Rect2(gr.position.x + 40 * u, gr.position.y + 8 * u, 34 * u, 7 * u)
+	_fill(fb, Color(1, 1, 1, 0.12)); _fill(Rect2(fb.position, Vector2(fb.size.x * clampf(P.fuel, 0, 1), fb.size.y)), fcol)
+	_text(Vector2(fb.end.x + 5 * u, gr.position.y + 15 * u), "%.1f laps" % fl, int(9 * u), Color.WHITE if not short else Color(1, 1, 1, 0.7 + 0.3 * blink), font_b)
+	_text(gr.position + Vector2(8 * u, 34 * u), "TYRES", int(9 * u), MUTE, font_b)
+	var tcol := GOOD.lerp(YEL, clampf(P.wear / 0.5, 0, 1)).lerp(BAD, clampf((P.wear - 0.5) / 0.4, 0, 1))
+	for k in 4:
+		var tx := gr.position.x + 42 * u + (k % 2) * 8 * u + (k / 2) * 0.0; var ty2 := gr.position.y + 25 * u + (k / 2) * 9 * u
+		_fill(Rect2(tx, ty2, 5 * u, 7 * u), tcol)
+	_text(Vector2(gr.position.x + 62 * u, gr.position.y + 34 * u), "%d%%" % int(round((1.0 - P.wear) * 100)), int(9 * u), Color.WHITE, font_b)
+	# PIT button and service choices
+	var pr := _pit_rects(s, u)
+	var pb: Rect2 = pr.pit
+	if P.pit == 0 and not P.finished:
+		var on: bool = P.pit_req
+		var col := Color(YEL, 0.92) if on else (Color(BAD, 0.5 + 0.4 * blink) if short else GLASS_HI)
+		_slant(pb, col, 0.14)
+		_text(pb.position + Vector2(0, 17 * u), "PIT", int(14 * u), Color("1f2236") if on else Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, pb.size.x)
+		_text(pb.position + Vector2(0, 31 * u), "THIS LAP" if on else "TAP TO SET", int(8 * u), Color("1f2236") if on else MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pb.size.x)
+		if on:
+			for k in [["svc4", "4 TYRES", "4"], ["svc2", "2 TYRES", "2"], ["svcf", "FUEL", "f"]]:
+				if not pr.has(k[0]): continue
+				var r: Rect2 = pr[k[0]]; var sel: bool = P.pit_svc == k[2]
+				_slant(r, Color(Color.WHITE, 0.92) if sel else GLASS, 0.14)
+				_text(r.position + Vector2(0, 20 * u), k[1], int(9 * u), Color("1f2236") if sel else Color.WHITE, font_b, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	# on pit road: what's happening
+	if P.pit != 0:
+		var pr2 := Rect2(s.x / 2 - 120 * u, s.y - 132 * u, 240 * u, 54 * u)
+		_panel(pr2, GLASS_HI, 10 * u)
+		if P.pit == 2:
+			var pg: Array = pt.progress(P)
+			_text(pr2.position + Vector2(12 * u, 17 * u), "IN THE BOX", int(11 * u), YEL, font_i)
+			_text(Vector2(pr2.position.x, pr2.position.y + 17 * u), "%.1fs" % pg[3], int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, pr2.size.x - 12 * u)
+			var bars := [["FUEL", pg[1], GOOD]]
+			if pg[2] >= 0.0: bars.append(["TYRES", pg[2], Color("7ec8ff")])
+			for k in bars.size():
+				var by := pr2.position.y + 28 * u + k * 12 * u
+				_text(Vector2(pr2.position.x + 12 * u, by + 7 * u), bars[k][0], int(8 * u), MUTE, font_b)
+				var bb := Rect2(pr2.position.x + 56 * u, by, pr2.size.x - 68 * u, 6 * u)
+				_fill(bb, Color(1, 1, 1, 0.12)); _fill(Rect2(bb.position, Vector2(bb.size.x * float(bars[k][1]), bb.size.y)), bars[k][2])
+		else:
+			_text(pr2.position + Vector2(0, 24 * u), "PIT ROAD" if P.pit == 1 else "PIT EXIT - GO!", int(15 * u), YEL if P.pit == 1 else GOOD, font_i, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+			_text(pr2.position + Vector2(0, 42 * u), "speed limit 80 km/h - the car's on the limiter", int(9 * u), MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
 
 const RADAR_M := 14.0   # metres from the centre to the rim
 
