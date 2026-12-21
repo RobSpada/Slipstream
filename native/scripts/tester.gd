@@ -1288,6 +1288,17 @@ func _packstat(trk: String) -> void:
 	while steps < 60 * 90:
 		var t := steps / 60.0
 		R.test_steer = 99.0
+		if argv.has("--spintest"):
+			var vic: Car = R.order()[6] if R.order().size() > 6 else R.player
+			if steps == 25 * 60:
+				vic.w += 2.2; vic.spin_t = 1.0; print("  SPIN kick %s spd %.0f" % [vic.name, vic.speed * 3.6])
+				set_meta("vic", vic); set_meta("h0", vic.hd); set_meta("hp", vic.hd); set_meta("rot", 0.0)
+			if has_meta("vic") and steps % 15 == 0:
+				var v2: Car = get_meta("vic")
+				set_meta("rot", float(get_meta("rot")) + wrapf(v2.hd - float(get_meta("hp")), -PI, PI)); set_meta("hp", v2.hd)
+				if steps < 25 * 60 + 60 * 40 and (steps < 25 * 60 + 60 * 8 or steps % 60 == 0):
+					var th := atan2(R.T.ty[v2.idx], R.T.tx[v2.idx])
+					print("  spin t=%.2f spd %.0f rot %.0f deg  vs-track %.0f  lost %s lat %.1f w %.2f" % [t, v2.speed * 3.6, rad_to_deg(float(get_meta("rot"))), rad_to_deg(wrapf(v2.hd - th, -PI, PI)), str(v2.lost), v2.lat_now, v2.w])
 		if argv.has("--leader") or argv.has("--human"):
 			# a decent driver: holds the gas, lifts/brakes for a turn it can't take flat at its height on the banking
 			var P3: Car = R.player

@@ -33,6 +33,7 @@ var loose := 0.0     # rally: how loose the surface is (0 tarmac .. 1 snow) - th
 var bank_gk := 1.0
 var bank_T: Track = null   # set on a banked oval: the car is drawn on the tilted surface
 var vis_y := 0.0; var vis_up := Vector3.UP
+var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
 var draft_k := 1.0    # how much drag the draft takes off (road: a big slingshot)
@@ -152,6 +153,7 @@ func step(dt: float, T: Track) -> void:
 	bank_gk = T.gk_at(idx, lat_now) if T != null and idx >= 0 else 1.0
 	# in a draft line through a turn the car's carried along by the pack's air: a little more speed holds
 	if oval_aero: bank_gk *= 1.0 + 0.45 * aero_k
+	if oval_aero and _lost_step(dt, T, spd, lvx, lvy): return
 	var thr := throttle; var brk := brake
 	if wrecked:
 		thr = 0.0; brk = maxf(brk, 0.15)
@@ -237,6 +239,50 @@ func step(dt: float, T: Track) -> void:
 		W.spin += lvx / r * dt
 		W.slip = (1.0 if spd > 2 else 0.0) if Dw.off else maxf(maxf(sl * 0.7 if W.front else sl, lock), 0.5 if (Dw.punct and spd > 8) else 0.0)
 	slip = maxf(sl, lock); scrape = scr
+
+## Out of control on an oval (a hooked rear corner, a big knock, a slide past saving): the tyres are sliding, so
+## the car keeps going where it was going (up the banking, toward the wall) while it rotates freely. Sliding
+## friction slows it along its path, the air turns it round to travel tail-first (a car on its own momentum is
+## stable backwards, not forwards: that's what carries a spin past 90 degrees and round), and as it slows the
+## banking pulls it back down the track. It's over when the car's nearly stopped or it's pointing where it's
+## going with the rotation gone.
+func _lost_step(dt: float, T: Track, spd: float, lvx: float, lvy: float) -> bool:
+	var beta := atan2(lvy, lvx)   # heading relative to travel: 0 straight, +-PI going backwards
+	if not lost:
+		if spin_t <= 0.0 or spd < 12.0: return false
+		# a knock that only nudged it stays a wobble; a real twist or slide gets away from the driver
+		if absf(w) < 0.9 and absf(beta) < 0.3: return false
+		lost = true
+	if spd < 5.0 or (absf(beta) < 0.22 and absf(w) < 0.45 and spin_t <= 0.0):
+		lost = false; spin_t = 0.0
+		return false
+	spin_t = maxf(spin_t, 0.05)   # (everyone else sees a spinning car)
+	var base_mu: float = grip * 1.18 * surf_mu * weather_grip
+	var vv := Vector2(vx, vy)
+	# sliding friction (brakes locked, tyres skating) against the direction of travel
+	var dec := base_mu * G * 0.62
+	var nv := maxf(0.0, spd - dec * dt)
+	vv = vv.normalized() * nv if spd > 0.01 else Vector2.ZERO
+	# the banking: with the grip gone, the slope pulls the car back toward the bottom of the track
+	if T != null and idx >= 0 and T.kind == "oval":
+		var b: float = T.bank[idx]
+		var inward := Vector2(T.nx[idx], T.ny[idx]) * float(T.turn_sg)
+		vv += inward * G * sin(b) * 0.55 * dt
+	vx = vv.x; vy = vv.y
+	# rotation: the air turns it to travel tail-first, tyre scrub slowly takes the spin out
+	var aero := 0.0011 * spd * spd
+	w -= aero * sin(beta) * dt   # (heading relative to travel is -beta: the push is toward tail-first)
+	w *= exp(-0.45 * dt)
+	w = clampf(w, -6.0, 6.0)
+	x += vx * dt; y += vy * dt; hd += w * dt
+	var c := cos(hd); var s := sin(hd)
+	axL = -dec; ayL = 0.0
+	for i in 4:
+		var W: Dictionary = wheels[i]
+		W.spin += (vx * c + vy * s) / r * dt
+		W.slip = 1.0 if spd > 4.0 else 0.0
+	slip = 1.0 if spd > 4.0 else 0.0; scrape = 0.0
+	return true
 
 func to_local(qx: float, qy: float) -> Vector2:
 	var c := cos(hd); var s := sin(hd); var dx := qx - x; var dy := qy - y
