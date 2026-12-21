@@ -659,38 +659,35 @@ func _draw_spotter(u: float, s: Vector2) -> void:
 	_panel(pill, Color("f2545b") if hot else Color(0.07, 0.07, 0.10, 0.6), 7.5 * u)
 	_text(Vector2(pill.position.x, pill.end.y - 4 * u), call, int(10 * u), Color.WHITE if hot else Color(GOOD, 0.9), font_i, HORIZONTAL_ALIGNMENT_CENTER, pill.size.x)
 
+## the radar car's outline and glass, built once per scale (in car-local units, nose up); each car is then drawn
+## through a transform instead of rebuilding and rotating ~30 points every frame
+var _rc_k := -1.0; var _rc_body := PackedVector2Array(); var _rc_glow := PackedVector2Array(); var _rc_loop := PackedVector2Array()
+var _rc_g1 := PackedVector2Array(); var _rc_g2 := PackedVector2Array()
+func _radar_shapes(k: float) -> void:
+	if absf(k - _rc_k) < 1e-4: return
+	_rc_k = k
+	var w := 1.9 * k; var l := 4.7 * k; var rr := w * 0.42
+	_rc_body = PackedVector2Array()
+	for cq in [[Vector2(-w / 2 + rr, -l / 2 + rr), PI], [Vector2(w / 2 - rr, -l / 2 + rr), -PI / 2.0], [Vector2(w / 2 - rr, l / 2 - rr), 0.0], [Vector2(-w / 2 + rr, l / 2 - rr), PI / 2.0]]:
+		for q in 5:
+			var t: float = float(cq[1]) + PI / 2.0 * q / 4.0
+			_rc_body.append((cq[0] as Vector2) + Vector2(cos(t), sin(t)) * rr)
+	_rc_glow = PackedVector2Array()
+	for v in _rc_body: _rc_glow.append(v * 1.35)
+	_rc_loop = _rc_body.duplicate(); _rc_loop.append(_rc_body[0])
+	_rc_g1 = PackedVector2Array([Vector2(-w * 0.36, -l * 0.20), Vector2(w * 0.36, -l * 0.20), Vector2(w * 0.30, -l * 0.05), Vector2(-w * 0.30, -l * 0.05)])
+	_rc_g2 = PackedVector2Array([Vector2(-w * 0.32, l * 0.20), Vector2(w * 0.32, l * 0.20), Vector2(w * 0.36, l * 0.32), Vector2(-w * 0.36, l * 0.32)])
+
 ## a car on the radar, true to size (1.9 x 4.7 m): body, rounded nose and tail, dark glass front and back
 func _radar_car(c: Vector2, ang: float, k: float, col: Color, a: float, me: bool) -> void:
-	var xf := Transform2D(ang, c)   # ang 0 = pointing up the track (up on the radar)
-	var w := 1.9 * k; var l := 4.7 * k
-	var body := PackedVector2Array()
-	var rr := w * 0.42
-	# rounded rectangle, as a polygon (pointing up: -y)
-	for q in 5:
-		var t := PI + PI / 2.0 * q / 4.0
-		body.append(Vector2(-w / 2 + rr, -l / 2 + rr) + Vector2(cos(t), sin(t)) * rr)
-	for q in 5:
-		var t := -PI / 2.0 + PI / 2.0 * q / 4.0
-		body.append(Vector2(w / 2 - rr, -l / 2 + rr) + Vector2(cos(t), sin(t)) * rr)
-	for q in 5:
-		var t := PI / 2.0 * q / 4.0
-		body.append(Vector2(w / 2 - rr, l / 2 - rr) + Vector2(cos(t), sin(t)) * rr)
-	for q in 5:
-		var t := PI / 2.0 + PI / 2.0 * q / 4.0
-		body.append(Vector2(-w / 2 + rr, l / 2 - rr) + Vector2(cos(t), sin(t)) * rr)
-	var tb := PackedVector2Array()
-	for v in body: tb.append(xf * v)
-	if me:
-		var glow := PackedVector2Array()
-		for v in body: glow.append(xf * (v * 1.35))
-		draw_colored_polygon(glow, Color(MAG, 0.55))
-	draw_colored_polygon(tb, Color(col, a))
+	_radar_shapes(k)
+	draw_set_transform_matrix(Transform2D(0.0, so) * Transform2D(ang, c))
+	if me: draw_colored_polygon(_rc_glow, Color(MAG, 0.55))
+	draw_colored_polygon(_rc_body, Color(col, a))
 	var dark := Color(0.08, 0.08, 0.12, 0.85 * a)
-	var g1 := PackedVector2Array([xf * Vector2(-w * 0.36, -l * 0.20), xf * Vector2(w * 0.36, -l * 0.20), xf * Vector2(w * 0.30, -l * 0.05), xf * Vector2(-w * 0.30, -l * 0.05)])
-	var g2 := PackedVector2Array([xf * Vector2(-w * 0.32, l * 0.20), xf * Vector2(w * 0.32, l * 0.20), xf * Vector2(w * 0.36, l * 0.32), xf * Vector2(-w * 0.36, l * 0.32)])
-	draw_colored_polygon(g1, dark); draw_colored_polygon(g2, dark)
-	if me:
-		tb.append(tb[0]); draw_polyline(tb, MAG, 1.3 * (k / 1.8), true)
+	draw_colored_polygon(_rc_g1, dark); draw_colored_polygon(_rc_g2, dark)
+	if me: draw_polyline(_rc_loop, MAG, 1.3 * (k / 1.8), true)
+	draw_set_transform(so)
 
 var menu_btns: Array = []
 func pause_menu(on: bool) -> void:
