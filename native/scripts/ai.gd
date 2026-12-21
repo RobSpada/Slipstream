@@ -15,6 +15,7 @@ var line_k := 1.0        # 1 = full ideal line, lower = tidier, more central lin
 var apex := 0            # samples: + late apex, - early apex
 var brake_k := 0.85      # braking effort used for the braking points
 var wander_a := 0.3; var wander_f := 0.08; var wander_ph := 0.0
+var risky_t := 0.0       # oval: a lane change on a car it hasn't cleared, and it isn't looking
 var bold := 1.0          # keenness to pass (speed margin it needs) and how tight it squeezes by
 # start: hold the grid lane, then drift onto the line over `settle` metres
 var lane := 0.0; var settle := 400.0; var start_prog := 0
@@ -226,7 +227,7 @@ func _gap_m(o: Car) -> float:
 func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
 	var L := T.lanes()
 	for o: Car in cars:
-		if o == car or o.wrecked: continue
+		if o == car or (o.wrecked and absf(o.lat_now) > T.hw + 1.0): continue   # (a wreck on the track is in the way)
 		var dd := _gap_m(o)
 		if dd < back or dd > fwd: continue
 		if absf(o.lat_now - L[k]) < 2.4 or absf(o.lane_tgt - L[k]) < 1.6: return false
@@ -236,7 +237,7 @@ func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
 func lane_ahead(k: int, cars: Array) -> Array:
 	var L := T.lanes(); var bd := 1e9; var bo = null
 	for o: Car in cars:
-		if o == car or o.wrecked: continue
+		if o == car or (o.wrecked and absf(o.lat_now) > T.hw + 1.0): continue   # (a wreck on the track is in the way)
 		var dd := _gap_m(o)
 		if dd <= 1.5 or dd > 80.0: continue
 		if absf(o.lat_now - L[k]) < 2.0 and dd < bd: bd = dd; bo = o
@@ -278,6 +279,25 @@ func _update_oval(dt: float, cars: Array) -> void:
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]
 		vt = minf(vt, o.speed + (float(a[0]) - DRAFT_GAP) * 0.6)
+	# trouble ahead: a car spinning, wrecked or suddenly slow, anywhere across the track - steer for the far side
+	# of it and, if it's in our path, stand on the brakes (the reason a crash in front of you is survivable)
+	var hz_d := 1e9; var hz_lat := 0.0; var hz_v := 0.0
+	for o: Car in cars:
+		if o == c: continue
+		var hd := _gap_m(o)
+		if hd < 1.0 or hd > 75.0 or hd > hz_d: continue
+		if absf(o.lat_now) > T.hw + 1.0: continue
+		if o.spin_t > 0.05 or o.wrecked or o.speed < c.speed * 0.72:
+			hz_d = hd; hz_lat = o.lat_now; hz_v = o.speed
+	if hz_d < 75.0:
+		var bestk := lane_k; var bestv := -1e9
+		for k2 in L.size():
+			var sc := absf(L[k2] - hz_lat) - 0.35 * absf(L[k2] - my_lat)
+			if not lane_free(k2, cars, -4.0, 5.0) and k2 != lane_k: sc -= 6.0
+			if sc > bestv: bestv = sc; bestk = k2
+		if bestk != lane_k: lane_k = bestk; lane_t = 2.5
+		if absf(my_lat - hz_lat) < 2.8 or absf(lane_lat - hz_lat) < 2.8:
+			vt = minf(vt, hz_v + sqrt(2.0 * 9.0 * maxf(0.0, hz_d - 7.0)))
 	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
 	lane_t -= dt
 	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
@@ -297,7 +317,10 @@ func _update_oval(dt: float, cars: Array) -> void:
 			for sd in sides:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
-				if not lane_free(nk, cars, -9.0, 7.0): continue
+				# (now and then a rival moves over on a car it hasn't quite cleared - that's how the big ones start)
+				var risky := randf() < 0.2 * (1.25 - skill) * bold
+				if not lane_free(nk, cars, -3.0 if risky else -9.0, 7.0): continue
+				if risky and not lane_free(nk, cars, -9.0, 7.0): risky_t = 1.6
 				var na := lane_ahead(nk, cars)
 				# worth it: open air, or a line that's further up the road or going quicker
 				var better: bool = na[1] == null
@@ -306,9 +329,10 @@ func _update_oval(dt: float, cars: Array) -> void:
 				if better:
 					lane_k = nk; break
 	# mid-move and somebody is suddenly there alongside: back to the lane we came from
-	if not settled and not lane_free(lane_k, cars, -5.0, 4.5):
+	risky_t -= dt
+	if not settled and risky_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5):
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
-	lane_lat = move_toward(lane_lat, L[lane_k] + lane_jit, 2.6 * dt)
+	lane_lat = move_toward(lane_lat, L[lane_k] + lane_jit, (5.0 if hz_d < 75.0 else 2.6) * dt)
 	c.lane_tgt = lane_lat
 	# door to door: give a car alongside its room
 	var aim := lane_lat
@@ -317,7 +341,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 		var dd := _gap_m(o)
 		if absf(dd) > 4.8: continue   # overlapping, side by side
 		var dl := o.lat_now - my_lat
-		if absf(dl) > 0.8 and absf(dl) < 3.4: aim -= signf(dl) * (3.4 - absf(dl)) * 0.85
+		if absf(dl) > 0.8 and absf(dl) < 3.4: aim -= signf(dl) * (3.4 - absf(dl)) * (0.25 if risky_t > 0.0 else 0.85)
 	noise_t -= dt
 	if noise_t < 0:
 		noise_t = 0.4 + randf(); noise = (randf() - 0.5) * (1.0 - skill) * 0.25
@@ -326,6 +350,6 @@ func _update_oval(dt: float, cars: Array) -> void:
 	if c.speed < vt:
 		c.throttle = thr_cap; c.brake = 0.0
 	elif c.speed > vt + 1.5:
-		c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 8.0, 0.1, 0.8)
+		c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 8.0, 0.1, 1.0 if hz_d < 75.0 else 0.8)
 	else:
 		c.throttle = 0.4; c.brake = 0.0

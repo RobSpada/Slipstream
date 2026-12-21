@@ -205,6 +205,10 @@ func step(dt: float, T: Track) -> void:
 	# the player rotates the car with the pedals: braking into a corner tucks the nose in, a little
 	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
 	if locked: wT *= 0.35
+	# on an oval, too fast for the turn: past a point the slide doesn't just drift you up the track, the rear lets go
+	if oval_aero and spd > 30.0 and absf(lvy) > maxf(5.0, 0.15 * spd) and spin_t <= 0.0:
+		spin_t = 0.45; w += signf(w) * 0.25
+		if Q.flag("logcontact"): print("BREAKAWAY %s spd %.0f lvy %.1f" % [name, spd * 3.6, lvy])
 	spin_t -= dt
 	var spinning := spin_t > 0
 	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
@@ -797,7 +801,11 @@ static func wall_collide(car: Car, T: Track, dt: float) -> void:
 		var jt := clampf(-vt / (1.0 / car.mass + rt * rt / car.I), -0.45 * j, 0.45 * j)
 		car.vx += jt * tx / car.mass; car.vy += jt * ty / car.mass; car.w += rt * jt / car.I
 		if -vn > 3: car.wall_hits += 1
-		if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn, "wall")
+		if car.oval_aero and -vn > 1.5 and car.speed > 25.0:
+			# brushing the outside wall at oval speed unsettles the car: grip goes for a moment, it can come
+			# off the wall sideways into the pack
+			car.spin_t = maxf(car.spin_t, clampf(-vn * 0.12, 0.0, 0.9))
+		if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn * (1.35 if car.oval_aero else 1.0), "wall")
 		elif absf(vt) > 3:
 			car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
 			# grinding along the barrier: a steady fountain of sparks thrown back along the wall
@@ -855,6 +863,15 @@ static func car_collide(A: Car, B: Car) -> void:
 	A.vx -= jt * tx / A.mass; A.vy -= jt * ty / A.mass; A.w -= rat * jt / A.I
 	B.vx += jt * tx / B.mass; B.vy += jt * ty / B.mass; B.w += rbt * jt / B.I
 	var sp := -vn
+	if A.oval_aero and (sp > 1.0 or absf(vt) > 2.5):
+		# at oval speeds a tap on a quarter panel is enough: the car's knocked round and the tyres let go for a
+		# moment - hook a rear corner and it spins, and the cars behind have to find a way through
+		var kick := clampf(sp + 0.35 * absf(vt), 0.0, 12.0)
+		A.w -= ran * j / A.I * 1.6; B.w += rbn * j / B.I * 1.6
+		var ta := clampf((kick - 1.8) * 0.22, 0.0, 1.3)   # (rubbing doors isn't enough; a proper knock is)
+		# (a hit from behind on the rear corner - rather than square on the bumper - is what hooks a car)
+		A.spin_t = maxf(A.spin_t, ta * (0.6 + 0.8 * clampf(absf(ran) / A.L2, 0.0, 1.0)))
+		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))
 	if Q.flag("logcontact") and sp > 1.0:
 		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
 		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s" % [d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player)])
@@ -862,6 +879,7 @@ static func car_collide(A: Car, B: Car) -> void:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged
 		var kf := 0.78 if (A.is_player or B.is_player) else 0.35
+		if A.oval_aero: kf = 1.0   # (on an oval everyone's knocks count: pack racing is meant to bite)
 		A.impact(pp.x, pp.y, -nx, -ny, sp * kf, "car"); B.impact(pp.x, pp.y, nx, ny, sp * kf, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)

@@ -2175,8 +2175,9 @@ func _trail() -> void:
 		var n := Vector2(tg.y, -tg.x)
 		var u := 1.0 - minf(S[k], ln) / ln
 		var l := pts[k] - n * wd * 0.5; var r := pts[k] + n * wd * 0.5
-		im.surface_set_uv(Vector2(u, 0.0)); im.surface_add_vertex(Vector3(l.x, 0.42, l.y))
-		im.surface_set_uv(Vector2(u, 1.0)); im.surface_add_vertex(Vector3(r.x, 0.42, r.y))
+		# (on the surface: through a banked turn the track is metres up, and a flat ribbon would be under it)
+		im.surface_set_uv(Vector2(u, 0.0)); im.surface_add_vertex(Vector3(l.x, T.h_at(l.x, l.y) + 0.42, l.y))
+		im.surface_set_uv(Vector2(u, 1.0)); im.surface_add_vertex(Vector3(r.x, T.h_at(r.x, r.y) + 0.42, r.y))
 	im.surface_end()
 	trail.transform = Transform3D.IDENTITY
 	var mat: ShaderMaterial = trail.material_override
