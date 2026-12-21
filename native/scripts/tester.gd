@@ -203,6 +203,14 @@ func _shot_menu(which: String) -> void:
 	match which:
 		"garage": main.ui.garage()
 		"quick": main.ui.quick()
+		"style_paint": main.ui.st_tab = "paint"; main.ui.style_screen()
+		"style_liv":
+			main.ui.st_tab = "livery"; main.ui.style_screen(); await _frames(5)
+			main.ui._st_preview({ "key": "liv", "val": 19, "name": "Shards", "it": Progress.item("l_shards") })
+		"style_spon": main.ui.st_tab = "sponsors"; main.ui.style_screen()
+		"style_wheels":
+			main.ui.st_tab = "wheels"; main.ui.style_screen(); await _frames(5)
+			main.ui._st_preview({ "key": "rim", "val": "ffc23a", "name": "Gold", "it": Progress.item("r_gold") })
 		"quick_rally": main.ui.q.kind = "rally"; main.ui.q.track = "rally_forest"; main.ui.q.laps = 2; main.ui.quick()
 		"quick_oval": main.ui.q.kind = "oval"; main.ui.q.track = "oval_speedway"; main.ui.q.laps = 10; main.ui.quick()
 		"career_rally": main.ui.ckind = "rally"; main.ui.screen_kind_fresh = false; main.ui.career()

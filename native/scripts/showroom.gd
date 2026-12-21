@@ -31,13 +31,18 @@ func _ready() -> void:
 func activate() -> void:
 	cam.make_current(); refresh(true)
 
+## Paint & style preview: options being tried on (paint, or style keys), drawn on the car but not saved
+var pv := {}
+
 func refresh(force := false) -> void:
 	var id: String = Save.S.current; var c: Dictionary = Save.S.cars[id]
-	var key := id + JSON.stringify(c.dmg) + str(c.paint) + JSON.stringify(c.get("style"))
+	var key := id + JSON.stringify(c.dmg) + str(c.paint) + JSON.stringify(c.get("style")) + JSON.stringify(pv)
 	if not force and key == shown: return
 	shown = key
 	if car: car.free_visual()
-	car = Car.new(D.car_by_id(id), { "name": "You", "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(c) })
+	var sty := Progress.style_of(c)
+	for k in pv: if k != "paint": sty[k] = pv[k]
+	car = Car.new(D.car_by_id(id), { "name": "You", "color": pv.get("paint", c.paint), "up": c.up, "dmg": c.dmg, "style": sty })
 	car.build_visual(self, load("res://tex/scratch.png"), load("res://tex/crack.png"), load("res://tex/num_1.png"), load("res://tex/banner.png"))
 	car.mech.visible = car.mech.visible
 	car.render(1.0)

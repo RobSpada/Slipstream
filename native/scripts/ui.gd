@@ -190,16 +190,21 @@ func segbar(v: float, col := MAG, segs := 20, hgt := 12.0) -> Control:
 var pinbox: VBoxContainer; var nav: HBoxContainer; var nav_lbl: Label; var nav_prev: Button; var nav_next: Button
 var pages: Array = []; var page_i := 0; var _layout_id := 0; var _last_screen := ""
 var page_of := {}
+var top_extra: Control = null   # something placed above the paged body (Paint & style's tabs)
 
 func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	clear_screen()
 	if main_ref: main_ref.showroom.menu_side = true; main_ref.showroom.podium(0)
-	if screen != _last_screen: page_of[screen] = 0
+	var fresh := screen != _last_screen
+	top_extra = null
+	if fresh: page_of[screen] = 0
+	if screen != "style_screen": _st_clear_preview()
 	_last_screen = screen; _layout_id += 1
 	_veil(0.4)
 	var root := MarginContainer.new(); _fill_parent(root)
 	for m in ["left", "right", "top", "bottom"]: root.add_theme_constant_override("margin_" + m, 18)
-	add_child(root); _enter(root)
+	add_child(root)
+	if fresh: _enter(root)
 	var row := hbox(18); root.add_child(row)
 	var left := VBoxContainer.new(); left.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(left)
 	var top := hbox(14); left.add_child(top)
@@ -286,6 +291,7 @@ func _paginate(id: int) -> void:
 	var sb := panel.get_theme_stylebox("panel")
 	var avail := size.y - 36.0 - (sb.get_minimum_size().y if sb else 0.0) - 20.0
 	if pinbox.get_child_count() > 0: avail -= pinbox.get_combined_minimum_size().y + 10.0
+	if is_instance_valid(top_extra) and top_extra.is_inside_tree(): avail -= top_extra.get_combined_minimum_size().y + 10.0
 	var items := body.get_children()
 	var total := 0.0
 	for c in items: total += (c as Control).get_combined_minimum_size().y + 10.0
@@ -541,46 +547,168 @@ func _try_item(it: Dictionary, apply: Callable) -> void:
 		return
 	style_screen()
 
+## ---------------- Paint & style ----------------
+## Tabs along the top (Paint, Livery, Sponsors, Wheels, Extras). Tapping anything tries it on the car straight away -
+## owned or not - so nothing is ever bought blind. The bar at the bottom says what you're looking at and what it
+## takes: Equip, Buy & equip (with the price), or what unlocks it. "Back to my look" drops the preview.
+var st_tab := "paint"
+var st_pv := {}   # what's being tried on: { "key": "paint" or a style key, "val": ..., "it": cosmetic item or {} }
+
+func _st_entries(tab: String) -> Array:
+	# every option on a tab, as { key, val, name, it (cosmetic item or {}), col (swatch) or spon (sponsor index) }
+	var out := []
+	match tab:
+		"paint":
+			for p in D.PAINTS: out.append({ "key": "paint", "val": p, "name": "Paint", "it": {}, "col": p })
+			for it in Progress.COS.filter(func(x): return x.cat == "paint"): out.append({ "key": "paint", "val": it.val, "name": it.name, "it": it, "col": it.val })
+		"livery":
+			for it in Progress.COS.filter(func(x): return x.cat == "livery"): out.append({ "key": "liv", "val": it.val, "name": it.name, "it": it })
+		"p2":
+			for p in D.PAINTS: out.append({ "key": "p2", "val": p, "name": "Livery colour", "it": {}, "col": p })
+			for it in Progress.COS.filter(func(x): return x.cat == "paint"): out.append({ "key": "p2", "val": it.val, "name": it.name, "it": it, "col": it.val })
+		"sh", "ss":
+			for k in range(-1, Progress.SPONSORS.size()): out.append({ "key": tab, "val": k, "name": "None" if k < 0 else Progress.SPONSORS[k], "it": {}, "spon": k })
+		"rims", "lettering", "glow":
+			var key: String = { "rims": "rim", "lettering": "txt", "glow": "glow" }[tab]
+			for it in Progress.COS.filter(func(x): return x.cat == tab): out.append({ "key": key, "val": it.val, "name": it.name, "it": it, "col": it.val })
+	return out
+
+## the look as saved, and the look with the preview on top
+func _st_saved(key: String):
+	var c: Dictionary = Save.S.cars[Save.S.current]
+	return c.paint if key == "paint" else Progress.style_of(c).get(key)
+
+func _st_owned(e: Dictionary) -> bool:
+	return (e.it as Dictionary).is_empty() or Progress.owned(e.it.id)
+
+func _st_preview(e: Dictionary) -> void:
+	st_pv = e
+	var sr = main_ref.showroom
+	sr.pv = {} if _st_saved(e.key) == e.val else { e.key: e.val }
+	sr.refresh(); style_screen()
+
+func _st_clear_preview() -> void:
+	st_pv = {}
+	if main_ref and main_ref.showroom.pv.size() > 0: main_ref.showroom.pv = {}; main_ref.showroom.refresh()
+
+func _st_apply(e: Dictionary) -> void:
+	var c: Dictionary = Save.S.cars[Save.S.current]
+	if e.key == "paint": c.paint = e.val
+	else:
+		var sty := Progress.style_of(c); sty[e.key] = e.val; c.style = sty
+	Save.save(); main_ref.showroom.pv = {}; main_ref.refresh_show()
+	style_screen()
+
+## a card: a swatch (or sponsor sticker, or livery colours), the name, and a tag saying what it is to you
+func _st_card(e: Dictionary, w: float) -> Button:
+	var equipped: bool = _st_saved(e.key) == e.val
+	var trying: bool = not st_pv.is_empty() and st_pv.key == e.key and st_pv.val == e.val
+	var owned := _st_owned(e)
+	var b := Button.new(); b.custom_minimum_size = Vector2(w, 62); b.focus_mode = Control.FOCUS_NONE
+	var sb := _sb(CARD_HI if trying else CARD, 12, 8)
+	if trying: sb.border_color = Color.WHITE; sb.set_border_width_all(3)
+	elif equipped: sb.border_color = MAG; sb.set_border_width_all(3)
+	for stn in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(stn, sb)
+	b.pressed.connect(func(): Haptics.tick(8); Sound.click(); _st_preview(e))
+	var v := VBoxContainer.new(); _fill_parent(v); v.offset_left = 7; v.offset_right = -7; v.offset_top = 7; v.offset_bottom = -5
+	v.add_theme_constant_override("separation", 3); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(v)
+	# the picture
+	var pic := Control.new(); pic.custom_minimum_size = Vector2(0, 24); pic.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(pic)
+	var c: Dictionary = Save.S.cars[Save.S.current]
+	pic.draw.connect(func():
+		var r := Rect2(Vector2.ZERO, pic.size)
+		if e.has("spon"):
+			if int(e.spon) < 0:
+				pic.draw_rect(r.grow(-6), Color(1, 1, 1, 0.08)); pic.draw_string(fb, Vector2(0, r.size.y * 0.66), "None", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, MUTED)
+			else:
+				var tex: Texture2D = load("res://tex/sponsors.png"); var k := int(e.spon)
+				var src := Rect2((k % 2) * 512 + 10, (k / 2) * 128 + 10, 492, 108)
+				var hh := minf(r.size.y, r.size.x / 4.55); pic.draw_texture_rect_region(tex, Rect2(0, (r.size.y - hh) / 2, r.size.x, hh), src)
+		elif e.key == "liv":
+			# the paint with the livery's colour sweeping across, so the colours you'd get are on the card
+			var pc := Color.html(c.paint); var p2 := Color.html(Progress.style_of(c).p2)
+			pic.draw_rect(r, pc)
+			if int(e.val) != 0:
+				pic.draw_colored_polygon(PackedVector2Array([Vector2(r.size.x * 0.45, 0), Vector2(r.size.x * 0.75, 0), Vector2(r.size.x * 0.55, r.size.y), Vector2(r.size.x * 0.25, r.size.y)]), p2)
+		elif e.has("col"):
+			if str(e.col) == "": pic.draw_rect(r.grow(-6), Color(1, 1, 1, 0.08)); pic.draw_string(fb, Vector2(0, r.size.y * 0.66), "Off", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, MUTED)
+			else:
+				var col := Color.html(e.col)
+				var sw := StyleBoxFlat.new(); sw.bg_color = col; sw.set_corner_radius_all(8); sw.anti_aliasing = true
+				pic.draw_style_box(sw, r))
+	# name and tag
+	var row := hbox(6); row.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(row)
+	var nm := lbl(e.name if e.key != "paint" and e.key != "p2" or not (e.it as Dictionary).is_empty() else "", 13, INK, fb); nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true; nm.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(nm)
+	var tag := ""; var tc := MUTED
+	if equipped: tag = "ON"; tc = MAG
+	elif owned: tag = ""
+	elif e.it.src == "shop": tag = D.money(e.it.price); tc = YEL
+	elif e.it.src == "lvl": tag = "Lv %d" % e.it.lvl
+	else: tag = "Weekly"
+	if tag != "":
+		var tl := lbl(tag, 12, tc, fb); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(tl)
+	return b
+
 func style_screen() -> void:
-	screen = "style_screen"; layout("Style", "garage")
+	screen = "style_screen"; layout("Paint & style", "garage")
 	var c: Dictionary = Save.S.cars[Save.S.current]; var sty := Progress.style_of(c)
-	var save_sty := func(k: String, v) -> void:
-		sty[k] = v; c.style = sty; Save.save(); main_ref.refresh_show(); style_screen()
-	if style_msg != "": body.add_child(lbl(style_msg, 15, WARN, fb, true))
-	var flow := func() -> HFlowContainer:
-		var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f); return f
-	h4("Paint")
-	var f: HFlowContainer = flow.call()
-	for p in D.PAINTS:
-		f.add_child(_swatch(p, p == c.paint, "", func():
-			style_msg = ""; c.paint = p; Save.save(); main_ref.refresh_show(); style_screen()))
-	for it in Progress.COS.filter(func(x): return x.cat == "paint"):
-		f.add_child(_swatch(it.val, it.val == c.paint, _lock_txt(it), func(): _try_item(it, func():
-			c.paint = it.val; Save.save(); main_ref.refresh_show(); style_screen())))
-	h4("Livery")
-	f = flow.call()
-	for it in Progress.COS.filter(func(x): return x.cat == "livery"):
-		var lt := _lock_txt(it)
-		f.add_child(btn(it.name + ("  ·  " + lt if lt != "" else ""), func(): _try_item(it, func(): save_sty.call("liv", it.val)),
-			"primary" if int(sty.liv) == it.val else "", false, 15))
-	if int(sty.liv) != 0:
-		h4("Livery colour")
-		f = flow.call()
-		for p in Progress.paints():
-			f.add_child(_swatch(p, p == sty.p2, "", func(): style_msg = ""; save_sty.call("p2", p)))
-	for e2 in [["sh", "Bonnet sponsor"], ["ss", "Side sponsor"]]:
-		h4(e2[1])
-		f = flow.call()
-		for k in range(-1, Progress.SPONSORS.size()):
-			var key: String = e2[0]; var kv := k
-			f.add_child(btn("None" if k < 0 else Progress.SPONSORS[k], func(): style_msg = ""; save_sty.call(key, kv),
-				"primary" if int(sty.get(key, -1)) == k else "", false, 15))
-	for e in [["rims", "Wheels", "rim"], ["lettering", "Tyre lettering", "txt"], ["glow", "Underglow", "glow"]]:
-		h4(e[1])
-		f = flow.call()
-		for it in Progress.COS.filter(func(x): return x.cat == e[0]):
-			f.add_child(_swatch(it.val, it.val == sty[e[2]], _lock_txt(it), func(): _try_item(it, func(): save_sty.call(e[2], it.val))))
-	body.add_child(lbl("Lv = unlocks at that level · $ = buy · WK = weekly challenge reward", 13, MUTED, null, true))
+	# tabs
+	var tabs := [["paint", "Paint"], ["livery", "Livery"], ["sponsors", "Sponsors"], ["wheels", "Wheels"], ["extras", "Extras"]]
+	var tb := hbox(8); var pv_box: Node = body.get_parent(); pv_box.add_child(tb); pv_box.move_child(tb, 0); top_extra = tb
+	for t in tabs:
+		var on: bool = st_tab == t[0]; var tid: String = t[0]
+		var bt := btn(t[1], func(): st_tab = tid; _st_clear_preview(); style_screen(), "primary" if on else "dark", false, 15)
+		bt.custom_minimum_size = Vector2(0, 44); bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; tb.add_child(bt)
+	var cols := 4; var cw := (580.0 - 40.0 - (cols - 1) * 8.0) / cols
+	var grid_of := func(title: String, tab_id: String) -> void:
+		h4(title)
+		var row: HBoxContainer = null; var n := 0
+		for e in _st_entries(tab_id):
+			if n % cols == 0: row = hbox(8); body.add_child(row)
+			row.add_child(_st_card(e, cw)); n += 1
+	match st_tab:
+		"paint": grid_of.call("Body colour", "paint")
+		"livery":
+			grid_of.call("Design", "livery")
+			var liv_now := int(main_ref.showroom.pv.get("liv", sty.liv))
+			if liv_now != 0: grid_of.call("Livery colour", "p2")
+		"sponsors":
+			grid_of.call("Bonnet sponsor", "sh")
+			grid_of.call("Side and boot sponsor", "ss")
+		"wheels": grid_of.call("Wheel colour", "rims")
+		"extras":
+			grid_of.call("Tyre lettering", "lettering")
+			grid_of.call("Underglow", "glow")
+	# the bar: what you're trying, and what it takes
+	var bar := PanelContainer.new(); bar.add_theme_stylebox_override("panel", _sb(Color(0.08, 0.09, 0.15, 0.95), 12, 12)); body.add_child(pin(bar))
+	var bh := hbox(12); bar.add_child(bh)
+	var info := VBoxContainer.new(); info.size_flags_horizontal = Control.SIZE_EXPAND_FILL; info.add_theme_constant_override("separation", 0); bh.add_child(info)
+	if st_pv.is_empty():
+		info.add_child(lbl("Tap anything to try it on your car", 16, INK, fb))
+		info.add_child(lbl("Nothing is bought or changed until you choose to.", 13, MUTED, null, true))
+	else:
+		var e := st_pv; var equipped: bool = _st_saved(e.key) == e.val; var owned := _st_owned(e)
+		var what: String = { "paint": "Paint", "liv": "Livery", "p2": "Livery colour", "sh": "Bonnet sponsor", "ss": "Side sponsor", "rim": "Wheels", "txt": "Tyre lettering", "glow": "Underglow" }.get(e.key, "")
+		info.add_child(lbl(("%s · %s" % [what, e.name]) if e.name != what else what, 16, INK, fb))
+		var act: Button
+		if equipped:
+			info.add_child(lbl("On your car now.", 13, GOOD))
+		elif owned:
+			info.add_child(lbl("Yours - previewing on the car.", 13, MUTED))
+			act = btn("Equip", func(): _st_apply(e), "primary", false, 17)
+		elif e.it.src == "shop":
+			var can: bool = Save.S.money >= int(e.it.price)
+			info.add_child(lbl("Previewing - costs %s%s" % [D.money(e.it.price), "" if can else " (you have %s)" % D.money(Save.S.money)], 13, YEL if can else WARN, null, true))
+			act = btn("Buy & equip  %s" % D.money(e.it.price), func():
+				confirm("Buy %s (%s) for %s?" % [e.name, what, D.money(e.it.price)], func():
+					Save.S.money -= int(e.it.price); Sound.buy(); Progress.grant(e.it.id); _st_apply(e), "Buy"), "primary", not can, 17)
+		elif e.it.src == "lvl":
+			info.add_child(lbl("Previewing - unlocks at level %d (you're level %d)." % [e.it.lvl, Progress.level()], 13, WARN, null, true))
+		else:
+			info.add_child(lbl("Previewing - earn it from a weekly challenge.", 13, WARN, null, true))
+		if act: act.custom_minimum_size = Vector2(190, 52); bh.add_child(act)
+		var rb := btn("Back to my look", func(): _st_clear_preview(); style_screen(), "dark", false, 14); rb.custom_minimum_size = Vector2(0, 52); bh.add_child(rb)
 
 func challenges() -> void:
 	screen = "challenges"; layout("Challenges", "title")
@@ -622,6 +750,7 @@ func garage() -> void:
 	h4("Performance")
 	for st in Save.car_stats(id, c.up): body.add_child(meter(st[0], st[1]))
 	h4("Upgrades")
+	body.add_child(lbl("Rivals fit the same parts as you, so every race stays a fair fight.", 13, MUTED, null, true))
 	for u in D.UPGRADES:
 		var lv: int = c.up[u.id]; var cost := Save.up_cost(id, lv); var mx := lv >= D.MAX_UP
 		var row := hbox(10); body.add_child(row)

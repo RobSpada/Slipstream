@@ -1648,7 +1648,9 @@ func _build_cars() -> void:
 			var livs := [12, 13, 14, 15, 16, 17, 18, 19, 12, 13, 14, 17, 1, 2, 5, 10]
 			var sh := R.randi_range(0, 7); var ss := (sh + R.randi_range(1, 7)) % 8
 			sty = { "liv": livs[R.randi_range(0, livs.size() - 1)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "", "sh": sh, "ss": ss }
-		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": e.get("up", {}), "dmg": e.get("dmg"), "num": k + 1, "style": sty })
+		# rivals run the same parts as you: every upgrade you fit, the whole field has too, so it stays a fair fight
+		var up_k: Dictionary = e.get("up", {}) if e.get("isPlayer", false) or ghost_up(e) else _player_up(grid)
+		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": up_k, "dmg": e.get("dmg"), "num": k + 1, "style": sty })
 		car.weather_grip = W.grip * T.surf_grip()
 		# ovals: a gentle draft (a few per cent, worth having, never a catapult) and everyone planted
 		if T.kind == "oval": car.draft_k = 0.42; car.tow_pull = 0.0; car.crisp = true; car.oval_aero = true
@@ -2499,6 +2501,16 @@ func _tow(h: float) -> void:
 		# its leader included, and carries more through the turns - two cars working together beat one)
 		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1)
 		c.aero_k = move_toward(c.aero_k, minf(0.46, a), h * 0.8)
+
+## the player's fitted parts (what every rival in the race gets too)
+func _player_up(grid: Array) -> Dictionary:
+	for e in grid:
+		if e.get("isPlayer", false): return (e.get("up", {}) as Dictionary).duplicate()
+	return {}
+
+## a ghost (time trial) keeps the parts it was recorded with
+func ghost_up(e: Dictionary) -> bool:
+	return e.get("ghost", false)
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5
