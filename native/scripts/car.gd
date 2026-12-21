@@ -208,16 +208,16 @@ func step(dt: float, T: Track) -> void:
 	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
 	if locked: wT *= 0.35
 	# on an oval, too fast for the turn: past a point the slide doesn't just drift you up the track, the rear lets go
-	if oval_aero and spd > 30.0 and absf(lvy) > maxf(5.0, 0.15 * spd) and spin_t <= 0.0:
+	if oval_aero and spd > 30.0 and absf(lvy) > maxf(6.5, 0.2 * spd) and spin_t <= 0.0:
 		spin_t = 0.45; w += signf(w) * 0.25
 		if Q.flag("logcontact"): print("BREAKAWAY %s spd %.0f lvy %.1f" % [name, spd * 3.6, lvy])
 	spin_t -= dt
 	var spinning := spin_t > 0
 	# the player's car answers the wheel quicker (about 55 ms to settle instead of 90): the delay between thumb and
 	# car is what makes steering feel heavy and laggy on a touch screen
-	w += (wT - w) * minf(1.0, dt * (1.2 if spinning else (18.0 if ph else 11.0)))
+	w += (wT - w) * minf(1.0, dt * ((2.8 if oval_aero else 1.2) if spinning else (18.0 if ph else 11.0)))
 	# on a loose stage the tyres take longer to bite: the car hangs in a slide you steer with the throttle
-	var grip_rate := 1.0 if spinning else ((lerpf(6.5, 3.0, loose) if ph else 1.7) if drifting else (2.2 if locked else (lerpf(12.0, 5.5, loose) if ph else 6.0)))
+	var grip_rate := (3.0 if oval_aero else 1.0) if spinning else ((lerpf(6.5, 3.0, loose) if ph else 1.7) if drifting else (2.2 if locked else (lerpf(12.0, 5.5, loose) if ph else 6.0)))
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
 	var lim := mu * G * dt * (lerpf(1.8, 1.45, loose) if ph else 1.1)
@@ -251,16 +251,18 @@ func _lost_step(dt: float, T: Track, spd: float, lvx: float, lvy: float) -> bool
 	if not lost:
 		if spin_t <= 0.0 or spd < 12.0: return false
 		# a knock that only nudged it stays a wobble; a real twist or slide gets away from the driver
-		if absf(w) < 0.9 and absf(beta) < 0.3: return false
+		if absf(w) < 1.7 and absf(beta) < 0.5: return false
 		lost = true
-	if spd < 5.0 or (absf(beta) < 0.22 and absf(w) < 0.45 and spin_t <= 0.0):
+	# the tyres catch it if it's still nearly pointing where it's going and the rotation is small
+	if spd < 5.0 or (absf(beta) < 0.4 and absf(w) < 0.9):
 		lost = false; spin_t = 0.0
 		return false
 	spin_t = maxf(spin_t, 0.05)   # (everyone else sees a spinning car)
 	var base_mu: float = grip * 1.18 * surf_mu * weather_grip
 	var vv := Vector2(vx, vy)
 	# sliding friction (brakes locked, tyres skating) against the direction of travel
-	var dec := base_mu * G * 0.62
+	# (sideways the tyres scrub hard, over a g; travelling backwards or forwards they skate more)
+	var dec := base_mu * G * (0.45 + 0.55 * absf(sin(beta)))
 	var nv := maxf(0.0, spd - dec * dt)
 	vv = vv.normalized() * nv if spd > 0.01 else Vector2.ZERO
 	# the banking: with the grip gone, the slope pulls the car back toward the bottom of the track
@@ -270,9 +272,10 @@ func _lost_step(dt: float, T: Track, spd: float, lvx: float, lvy: float) -> bool
 		vv += inward * G * sin(b) * 0.55 * dt
 	vx = vv.x; vy = vv.y
 	# rotation: the air turns it to travel tail-first, tyre scrub slowly takes the spin out
-	var aero := 0.0011 * spd * spd
+	var aero := 0.0006 * spd * spd
 	w -= aero * sin(beta) * dt   # (heading relative to travel is -beta: the push is toward tail-first)
-	w *= exp(-0.45 * dt)
+	# the tyres fight the rotation, hardest while the car's still only a little out of line
+	w *= exp(-(2.4 if absf(beta) < 0.7 else 0.9) * dt)
 	w = clampf(w, -6.0, 6.0)
 	x += vx * dt; y += vy * dt; hd += w * dt
 	var c := cos(hd); var s := sin(hd)
@@ -913,8 +916,8 @@ static func car_collide(A: Car, B: Car) -> void:
 		# at oval speeds a tap on a quarter panel is enough: the car's knocked round and the tyres let go for a
 		# moment - hook a rear corner and it spins, and the cars behind have to find a way through
 		var kick := clampf(sp + 0.35 * absf(vt), 0.0, 12.0)
-		A.w -= ran * j / A.I * 1.6; B.w += rbn * j / B.I * 1.6
-		var ta := clampf((kick - 1.8) * 0.22, 0.0, 1.3)   # (rubbing doors isn't enough; a proper knock is)
+		A.w -= ran * j / A.I * 1.0; B.w += rbn * j / B.I * 1.0
+		var ta := clampf((kick - 2.6) * 0.18, 0.0, 1.2)   # (rubbing doors isn't enough; a proper knock is)
 		# (a hit from behind on the rear corner - rather than square on the bumper - is what hooks a car)
 		A.spin_t = maxf(A.spin_t, ta * (0.6 + 0.8 * clampf(absf(ran) / A.L2, 0.0, 1.0)))
 		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))

@@ -350,6 +350,6 @@ func _update_oval(dt: float, cars: Array) -> void:
 	if c.speed < vt:
 		c.throttle = thr_cap; c.brake = 0.0
 	elif c.speed > vt + 1.5:
-		c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 8.0, 0.1, 1.0 if hz_d < 75.0 else 0.8)
+		c.throttle = 0.0; c.brake = clampf((c.speed - vt) / (4.0 if (a[1] != null and float(a[0]) < 16.0) else 8.0), 0.1, 1.0 if hz_d < 75.0 else 0.8)
 	else:
 		c.throttle = 0.4; c.brake = 0.0

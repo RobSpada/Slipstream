@@ -65,12 +65,13 @@ def oval(segs, ease=60.0):
     P -= np.outer(np.linspace(0, 1, len(P)), e)   # close it
     return resample(P, 2.0)
 
-def out(name, P, start_top=False):
+def out(name, P, start_top=False, start_i=None):
     P6, L = resample(P, 6.0)
     P6 -= P6[0]
     # start on a straight-ish bit: rotate the list to the point of least curvature
     k = np.abs(curv(P6)); i0 = int(np.argmin(np.convolve(np.r_[k, k[:8]], np.ones(8), 'valid')[:len(k)]))
     if start_top: i0 = int(np.argmin(P6[:, 1]))   # tri-oval: the line is on the dogleg
+    if start_i is not None: i0 = start_i
     P6 = np.roll(P6, -i0, 0); P6 -= P6[0]
     # first direction along +x like the others
     a = np.arctan2(P6[1, 1]-P6[0, 1], P6[1, 0]-P6[0, 0]); c, s = np.cos(-a), np.sin(-a)
@@ -85,10 +86,12 @@ for name, seed, L, R0, harm, wig in [("rally_forest", 11, 3000, 330, 5, 7), ("ra
 # ovals: short track, tri-oval speedway, superspeedway
 for name, segs, ease in [
     ("oval_bowl", [(150, 0), (230, 1/73), (150, 0), (230, 1/73)], 45),
-    ("oval_speedway", [(340, 0), (480, 1/152), (150, 0), (40, 1/400), (150, 0), (480, 1/152)], 90),
+    # a three-cornered "tricky triangle" (Pocono-like): long front straight, a tight, steep turn 1, the long
+    # back straight, the flatter tunnel turn, a short straight and a wide, sweeping, flattest turn 3
+    ("oval_speedway", [(700, 0), (262, 1/120), (580, 0), (240, 1/145), (255, 0), (464, 1/190)], 80),
     ("oval_super", [(620, 0), (820, 1/262), (620, 0), (820, 1/262)], 140)]:
     P, Ln = oval(segs, ease)
     P = P * np.array([1.0, -1.0])   # mirrored: on screen the field turns left, as on a real oval
-    pts, L6 = out(name, P, name == "oval_speedway"); res[name] = pts
+    pts, L6 = out(name, P, False, 55 if name == "oval_speedway" else None); res[name] = pts
     print(name, "len %.0f n %d minR %.0f" % (L6, len(pts), 1/np.abs(curv(resample(P,2.0)[0])).max()), file=sys.stderr)
 json.dump(res, open("/tmp/newtracks.json", "w"))

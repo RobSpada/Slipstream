@@ -1070,7 +1070,7 @@ func _oval_stands(R: RandomNumberGenerator, crowd: Array, far_ok: Callable) -> v
 	while not straight.call(fb + 1 + lt) and lt < N / 2: lt += 1
 	var mid := (fa + fb) / 2   # middle of the front stretch (signed index)
 	var tid := String(T.def.get("id", "")); var bowl := tid == "oval_bowl"; var superspd := tid == "oval_super"
-	var wrap := 0.7 if not superspd else 0.1
+	var wrap := 0.15   # (front-stretch stands, a little way into the turns at each end)
 	var ca := fa - int(wrap * lt); var cb := fb + int(wrap * lt)   # covered stretch (signed indices)
 	var full := bowl
 	var tex: Texture2D = load("res://tex/crowd.png")

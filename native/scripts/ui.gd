@@ -927,10 +927,15 @@ func chips(opts: Array, cur, cb: Callable) -> void:
 	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
 	for o in opts:
 		var on: bool = o[0] == cur
-		var b := btn(("    " if o.size() > 2 else "") + o[1], func(): cb.call(o[0]), "primary" if on else "", false, 15)
+		var b := btn("" if o.size() > 2 else o[1], func(): cb.call(o[0]), "primary" if on else "", false, 15)
 		b.custom_minimum_size = Vector2(0, 44)
 		if o.size() > 2:
-			var ic := Icon.make(o[2], Color.WHITE if on else YEL, 18); ic.position = Vector2(16, 13); b.add_child(ic)
+			# icon and name side by side, laid out (not an icon dropped on top of centred text)
+			var cc := CenterContainer.new(); _fill_parent(cc); cc.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(cc)
+			var hb := hbox(8); hb.mouse_filter = Control.MOUSE_FILTER_IGNORE; cc.add_child(hb)
+			hb.add_child(Icon.make(o[2], Color.WHITE if on else YEL, 18))
+			var tl := lbl(o[1], 15, Color.WHITE if on else Color(1, 1, 1, 0.92), fb); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; hb.add_child(tl)
+			b.custom_minimum_size.x = 18 + 8 + fb.get_string_size(o[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 44
 		f.add_child(b)
 
 ## a circuit as a card: its outline, its name, an optional badge (medals); selected = magenta frame
