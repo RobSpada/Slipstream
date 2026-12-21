@@ -274,7 +274,9 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# can catch it - rivals gain on each other through the draft and their line choice, not raw speed)
 	# ... but a line working together in the draft does reel in a car on its own out front
 	# with the speed the air lets this car carry (its draft, its train): a long line does go faster
-	vt_free = minf(vt_free, oval_vtop * clampf(0.955 + 0.03 * (slot + 0.5) + 0.06 * nudge, 0.93, 0.99) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
+	# (the same engine as yours: a rival on its own is as quick as you on your own, give or take a per cent -
+	# the draft is all the difference, and a line of them is a lot quicker than one car)
+	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.03 * nudge, 0.975, 1.01) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]
@@ -299,6 +301,8 @@ func _update_oval(dt: float, cars: Array) -> void:
 		if absf(my_lat - hz_lat) < 2.8 or absf(lane_lat - hz_lat) < 2.8:
 			vt = minf(vt, hz_v + sqrt(2.0 * 9.0 * maxf(0.0, hz_d - 7.0)))
 	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
+	# nobody pushes the player along out front: stuck behind you, a rival goes for a way round
+	if a[1] != null and (a[1] as Car).is_player and float(a[0]) < 30.0: held = true
 	lane_t -= dt
 	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
 	# --- working together: a draft line moves as one. The car ahead in my line pulls out to pass - go with it,

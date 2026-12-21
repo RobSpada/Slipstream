@@ -2375,15 +2375,21 @@ func _tow_oval(h: float) -> void:
 		ok[i] = 1 if (c.idx >= 0 and not c.wrecked) else 0
 		if ok[i] == 1: A[i] = c.idx * T.ds + (c.x - T.x[c.idx]) * T.tx[c.idx] + (c.y - T.y[c.idx]) * T.ty[c.idx]; LT[i] = c.lat_now
 		c.push_k = move_toward(c.push_k, 0.0, h * 2.0); c.aero_brake = 0.0
+	var sdr := PackedFloat32Array(); sdr.resize(n)
 	for i in n:
 		if ok[i] == 0: continue
 		var ci: Car = cars[i]
 		for j in range(i + 1, n):
 			if ok[j] == 0: continue
 			var d := wrapf(A[j] - A[i], -lapm / 2.0, lapm / 2.0)
-			if absf(d) > 62.0 or absf(d) < 3.0: continue
+			if absf(d) > 62.0: continue
 			var lat := absf(LT[j] - LT[i])
-			if lat > 3.0: continue
+			# side by side (overlapping, a groove apart): the air between the two cars is disturbed and both
+			# lose speed - the side draft. Running alone up front with a line coming alongside costs you
+			if absf(d) < 5.0 and lat > 1.6 and lat < 5.0:
+				var k2 := (1.0 - absf(d) / 5.0) * (1.0 - (lat - 1.6) / 3.4)
+				sdr[i] = maxf(sdr[i], k2); sdr[j] = maxf(sdr[j], k2)
+			if absf(d) < 3.0 or lat > 3.0: continue
 			var cj: Car = cars[j]
 			# c = the car behind, o = the one ahead
 			var bi := i if d > 0.0 else j; var oi := j if d > 0.0 else i
@@ -2422,8 +2428,9 @@ func _tow_oval(h: float) -> void:
 		c.train_head = cars[head[i]]; var L := size[head[i]]; c.train_n = L
 		# (a car on its own is properly slow: a line of five is ~10% quicker down the straights than a lone car,
 		# its leader included, and carries more through the turns - two cars working together beat one)
-		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1)
-		c.aero_k = move_toward(c.aero_k, minf(0.46, a), h * 0.8)
+		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1) - 0.12 * sdr[i]
+		# (builds quickly, goes slowly: pull out of a line and you carry its speed for a moment - the slingshot)
+		c.aero_k = move_toward(c.aero_k, clampf(a, -0.08, 0.46), h * (1.2 if a > c.aero_k else 0.45))
 
 func _tow(h: float) -> void:
 	if T.kind == "oval": _tow_oval(h); return

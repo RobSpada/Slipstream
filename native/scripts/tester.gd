@@ -1319,6 +1319,16 @@ func _packstat(trk: String) -> void:
 				var jj := (P3.idx + 3) % R.T.N
 				var lim: float = (pbot.lane_prof[R.T.lane_near(P3.lat_now)] as PackedFloat32Array)[jj] * sqrt(1.0 + 0.45 * P3.aero_k) * 1.01
 				R.test_pedal = Vector2(1.0, 0.0) if P3.speed < lim else (Vector2(0.0, 0.0) if P3.speed < lim + 2.0 else Vector2(0.0, 0.5))
+		if argv.has("--block") and steps % 6 == 0 and t > 6.0:
+			# a human defending: back to the inside, but move over on whoever's coming up alongside behind
+			var P4: Car = R.player; var Ls2 := R.T.lanes(); var want := Ls2[0] if R.T.turn_sg < 0 else Ls2[Ls2.size() - 1]
+			var lapm2 := R.T.N * R.T.ds
+			for o: Car in R.cars:
+				if o == P4 or o.wrecked: continue
+				var dd := wrapf((o.prog - P4.prog) * R.T.ds, -lapm2 / 2.0, lapm2 / 2.0)
+				if dd < -3.0 and dd > -18.0 and o.speed > P4.speed + 0.5 and absf(o.lat_now - P4.lat_now) > 2.0 and absf(o.lat_now - P4.lat_now) < 7.0:
+					want = clampf(o.lat_now, -R.T.hw + 1.4, R.T.hw - 1.4); break
+			R.p_lane_lat = move_toward(R.p_lane_lat, want, 6.5 * 0.1)
 		if argv.has("--leader"):
 			if steps % 300 == 0:
 				var od := R.order(); var ln := "  leader t=%.0f pos %d spd %.0f lat %.1f ak %.2f |" % [t, od.find(R.player) + 1, R.player.speed * 3.6, R.player.lat_now, R.player.aero_k]
@@ -1327,6 +1337,10 @@ func _packstat(trk: String) -> void:
 					ln += " %s gap%.0f lat%.1f v%.0f ak%.2f tn%d;" % [("P" if cq.is_player else str(q + 1)), (R.player.prog - cq.prog) * R.T.ds, cq.lat_now, cq.speed * 3.6, cq.aero_k, cq.train_n]
 				print(ln)
 			if first_pass < 0 and t > 8.0 and R.order().find(R.player) > 0: first_pass = t; print("  leader passed at t=%.1f" % t)
+			if t > 8.0:
+				set_meta("lead_n", int(get_meta("lead_n", 0)) + 1)
+				if R.order().find(R.player) == 0: set_meta("lead_p1", int(get_meta("lead_p1", 0)) + 1)
+				set_meta("lead_pos", int(get_meta("lead_pos", 0)) + R.order().find(R.player) + 1)
 		# the player: a flick held 0.2 s every 5 s, alternating
 		var st := 0.0
 		if argv.has("--smart") and t > 6.0:
@@ -1409,6 +1423,7 @@ func _packstat(trk: String) -> void:
 		hits += c.hits
 		if c.wrecked: wrecks += 1
 	print("PACK %s update %.2f ms per step" % [trk, upd_us / 1000.0 / maxf(1, steps)])
+	if has_meta("lead_n"): print("LEADER %s: in P1 %.0f%% of the time, average position %.1f, finished P%d" % [trk, 100.0 * int(get_meta("lead_p1", 0)) / maxf(1, int(get_meta("lead_n"))), float(get_meta("lead_pos")) / maxf(1, int(get_meta("lead_n"))), R.order().find(R.player) + 1])
 	print("PACK %s lane error avg %.2f (turns %.2f) max %.2f m, AI lane decisions %d" % [trk, err_sum / maxf(1, err_n), err_turn / maxf(1, n_turn), err_max, ai_moves])
 	print("PACK %s: in a draft %.0f%% of the time, lane changes %d (per car-minute %.2f), hits %d, wrecked %d, player lane moves %d laps %d pos %d spd %.0f" % [trk, 100.0 * draft_t / maxf(1, samples), changes, changes / (R.cars.size() * 82.0 / 60.0), hits - hits0, wrecks, p_changes, R.player.laps, R.order().find(R.player) + 1, R.player.speed * 3.6])
 	main._cleanup(); main._back_to_menu()

@@ -28,7 +28,7 @@ const CELL := 24.0
 
 func _init(d: Dictionary) -> void:
 	def = d
-	kind = d.get("kind", "road"); hw = float(d.get("hw", hw)); ogrip = float(d.get("ogrip", 1.0))
+	kind = d.get("kind", "road"); hw = float(d.get("hw", hw)); ogrip = float(d.get("ogrip", 1.0)); oprog = float(d.get("oprog", 0.45))
 	var P: Array = d.pts
 	var n := P.size()
 	var raw: Array[Vector2] = []
@@ -340,10 +340,11 @@ func gk(i: int) -> float:
 ## the banking gets steeper toward the top of the track (progressive banking), so the high groove carries more
 ## speed through the turns than the bottom one: the long way round is no longer simply the slow way round, and a
 ## line up high can come past a car hugging the inside
+var oprog := 0.45   # how much steeper the banking gets toward the top (def "oprog"): on the short track the high groove is the quick one
 var ogrip := 1.0   # per-oval grip trim (def "ogrip"): the superspeedway is made so that it isn't flat out everywhere
 func gk_at(i: int, lat: float) -> float:
 	if kind != "oval": return 1.0
-	return (1.0 + 1.15 * bank[i] * (1.0 + 0.45 * clampf(out_lat(lat) / hw, -1.0, 1.0))) * ogrip
+	return (1.0 + 1.15 * bank[i] * (1.0 + oprog * clampf(out_lat(lat) / hw, -1.0, 1.0))) * ogrip
 
 ## the loose surface of a rally stage: grip (with the right tyres) and how loose it is
 const SURF := { "gravel": [0.8, 0.6], "dirt": [0.76, 0.65], "snow": [0.62, 0.85] }
