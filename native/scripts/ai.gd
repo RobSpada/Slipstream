@@ -301,17 +301,41 @@ func _update_oval(dt: float, cars: Array) -> void:
 	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
 	lane_t -= dt
 	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
+	# --- working together: a draft line moves as one. The car ahead in my line pulls out to pass - go with it,
+	# right on its bumper (a line that splits up when it pulls out loses the run it built)
+	if settled and hz_d >= 75.0 and a[1] != null and float(a[0]) < 16.0:
+		var lead: Car = a[1]
+		var lk := T.lane_near(lead.lane_tgt) if absf(lead.lane_tgt) < 50.0 else lane_k
+		if lk != lane_k and absf(lead.lane_tgt - L[lane_k]) > 2.0 and lane_free(lk, cars, -6.0, float(a[0]) - 4.0) and randf() < dt * 6.0 * (0.6 + 0.4 * bold):
+			lane_k = lk; lane_t = randf_range(1.5, 3.0)
+	# --- blocking: leading my line and a quicker run is coming up the next lane - move over and shut the door
+	if settled and hz_d >= 75.0 and (a[1] == null or float(a[0]) > 26.0) and lane_t < 1.2:
+		for sd in [-1, 1]:
+			var nk: int = lane_k + sd
+			if nk < 0 or nk >= L.size(): continue
+			var threat = null; var tgap := 0.0
+			for o: Car in cars:
+				if o == c or o.wrecked: continue
+				var dd := _gap_m(o)
+				if dd > -26.0 and dd < -7.0 and absf(o.lat_now - L[nk]) < 1.6 and o.speed > c.speed + 1.5 and o.train_n >= 2:
+					threat = o; tgap = -dd
+			if threat != null and lane_free(nk, cars, -5.5, 6.0) and randf() < dt * 1.2 * bold:
+				lane_k = nk; lane_t = randf_range(2.0, 3.5); break
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
-		lane_t = randf_range(1.2, 3.5) / bold
-		var want_move := (held and randf() < 0.55 * bold) or randf() < 0.05
+		lane_t = randf_range(0.8, 2.6) / bold
+		var want_move := (held and randf() < 0.85 * bold) or randf() < 0.06
 		# in clean air with a car just up the road in the next lane: tuck in behind it and ride its draft
-		if not want_move and (a[1] == null or float(a[0]) > 30.0) and randf() < 0.7:
+		# (and on my own: go and find a line - the longest one in reach)
+		if not want_move and (a[1] == null or float(a[0]) > 30.0) and randf() < 0.85:
+			var best_k := -1; var best_n := 0
 			for sd in [-1, 1]:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
 				var na := lane_ahead(nk, cars)
-				if na[1] != null and float(na[0]) > 6.0 and float(na[0]) < 28.0 and lane_free(nk, cars, -9.0, float(na[0]) - 5.5):
-					lane_k = nk; break
+				if na[1] != null and float(na[0]) > 6.0 and float(na[0]) < 45.0 and lane_free(nk, cars, -9.0, float(na[0]) - 5.5):
+					var tn: int = (na[1] as Car).train_n
+					if tn > best_n: best_n = tn; best_k = nk
+			if best_k >= 0: lane_k = best_k
 		if want_move:
 			var sides := [-1, 1] if randf() < 0.5 else [1, -1]
 			for sd in sides:
@@ -341,7 +365,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 		var dd := _gap_m(o)
 		if absf(dd) > 4.8: continue   # overlapping, side by side
 		var dl := o.lat_now - my_lat
-		if absf(dl) > 0.8 and absf(dl) < 3.4: aim -= signf(dl) * (3.4 - absf(dl)) * (0.25 if risky_t > 0.0 else 0.85)
+		if absf(dl) > 0.8 and absf(dl) < 3.4: aim -= signf(dl) * (3.4 - absf(dl)) * (0.25 if risky_t > 0.0 else lerpf(0.95, 0.6, clampf((bold - 0.6) / 0.8, 0.0, 1.0)))
 	noise_t -= dt
 	if noise_t < 0:
 		noise_t = 0.4 + randf(); noise = (randf() - 0.5) * (1.0 - skill) * 0.25

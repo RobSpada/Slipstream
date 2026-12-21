@@ -170,7 +170,7 @@ func _build_environment() -> void:
 	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not W.night   # sun shadows on every daytime track, every phone (none by moonlight)
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
 	sun.shadow_opacity = 0.92 if W.wx == "clear" else 0.85; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
@@ -187,7 +187,7 @@ func _build_environment() -> void:
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
 
-	Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
+	if not Q.flag("noink"): Ink.attach(camera, W.night, tn, gr[1] * 0.6, cloud_k)
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP
 	var al := AudioListener3D.new(); camera.add_child(al); al.make_current()
 	add_mat_bb = _add_mat(tx_("glow"), true); add_mat_flat = _add_mat(tx_("glow"), false)
@@ -1191,6 +1191,8 @@ func _oval_stands(R: RandomNumberGenerator, crowd: Array, far_ok: Callable) -> v
 	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new(); mi.mesh = am
 	var m := vc_mat(tex, 0.85); mi.material_override = m; add_child(mi)
+	# (a stand this size in the shadow pass costs a lot on a phone, and its shadow falls behind it, away from the track)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## an oval's catch fence on top of the outside wall: posts every few metres and three cables, all one mesh
 ## rally fans: little groups standing behind the banks on the outside of the slow corners
@@ -1920,7 +1922,8 @@ func _update(dt: float) -> void:
 			for ai in ais: ai.update(ah, [ai.car] if stage else cars, time)
 			if go and not stage and not oval: _ai_give_room(ah)
 		Q.add("ai", _t); _t = Q.t()
-		if go and not stage: _tow(h)
+		if go and not stage and (not Q.low or ai_tick % 2 == 0): _tow(h * (2.0 if Q.low else 1.0))
+		Q.add("tow", _t); _t = Q.t()
 		for c in cars:
 			c.px = c.x; c.py = c.y; c.phd = c.hd
 			if not go:
@@ -2279,7 +2282,11 @@ func _draw(dt: float) -> void:
 	if _warm > 0: _prewarm()
 	var alpha := 1.0 if paused else clampf(acc / (1.0 / 120.0), 0, 1)
 	var _tr := Q.t()
-	for c in cars: c.render(alpha)
+	# cars out of the camera's view only get moved (lamps, wheels, body roll and damage catch up when they're seen)
+	var cam3 := get_viewport().get_camera_3d()
+	for c in cars:
+		c.lite = cam3 != null and not c.is_player and not cam3.is_position_in_frustum(Vector3(c.x, c.vis_y + 0.6, c.y)) and Vector2(c.x - player.x, c.y - player.y).length() > 25.0
+		c.render(alpha)
 	if blobs:
 		var mm := blobs.multimesh
 		for i in cars.size():
@@ -2345,7 +2352,73 @@ func _rel(c: Car, o: Car) -> Vector2:
 	var f := Vector2(cos(c.hd), sin(c.hd)); var d := Vector2(o.x - c.x, o.y - c.y)
 	return Vector2(d.dot(f), absf(d.cross(f)))
 
+## the oval version, in one pass over the pairs: every pair's gap along the track and across it is worked out
+## once and used both ways (who's in whose wake, who's pushing whom, who's held off whom, who's in whose line)
+func _tow_oval(h: float) -> void:
+	var n := cars.size(); var lapm := T.N * T.ds
+	var A := PackedFloat32Array(); A.resize(n); var LT := PackedFloat32Array(); LT.resize(n)
+	var ok := PackedByteArray(); ok.resize(n)
+	var tg := PackedFloat32Array(); tg.resize(n); var srci := PackedInt32Array(); srci.resize(n)
+	var ab := PackedFloat32Array(); ab.resize(n)
+	var aheadi := PackedInt32Array(); aheadi.resize(n); var aheadd := PackedFloat32Array(); aheadd.resize(n)
+	for i in n:
+		var c: Car = cars[i]
+		srci[i] = -1; aheadi[i] = -1; aheadd[i] = 1e9
+		ok[i] = 1 if (c.idx >= 0 and not c.wrecked) else 0
+		if ok[i] == 1: A[i] = c.idx * T.ds + (c.x - T.x[c.idx]) * T.tx[c.idx] + (c.y - T.y[c.idx]) * T.ty[c.idx]; LT[i] = c.lat_now
+		c.push_k = move_toward(c.push_k, 0.0, h * 2.0); c.aero_brake = 0.0
+	for i in n:
+		if ok[i] == 0: continue
+		var ci: Car = cars[i]
+		for j in range(i + 1, n):
+			if ok[j] == 0: continue
+			var d := wrapf(A[j] - A[i], -lapm / 2.0, lapm / 2.0)
+			if absf(d) > 62.0 or absf(d) < 3.0: continue
+			var lat := absf(LT[j] - LT[i])
+			if lat > 3.0: continue
+			var cj: Car = cars[j]
+			# c = the car behind, o = the one ahead
+			var bi := i if d > 0.0 else j; var oi := j if d > 0.0 else i
+			var c: Car = ci if d > 0.0 else cj; var o: Car = cj if d > 0.0 else ci
+			var along := absf(d)
+			# wake (tow)
+			if not c.finished and c.speed > 14.0 and o.speed >= 12.0:
+				var wake := 1.7 + along * 0.015
+				if lat <= wake:
+					var v := (1.0 - smoothstep(14.0, 62.0, along)) * (1.0 - smoothstep(0.6 * wake, wake, lat))
+					if v > tg[bi]: tg[bi] = v; srci[bi] = oi
+			if along > 32.0 or lat > 2.1 or c.finished or c.speed < 10.0: continue
+			# push for the car ahead; the car behind held off it by the air (not you: that's yours to judge)
+			if along < 10.0: o.push_k = minf(1.0, o.push_k + h * 6.0)
+			if c != player:
+				var closing := c.fwd_speed - o.fwd_speed
+				var okv := sqrt(2.0 * 3.0 * maxf(0.0, along - 5.2))
+				if closing > okv: ab[bi] = maxf(ab[bi], clampf((closing - okv) * 2.5, 0.0, 7.0))
+			# nose to tail in one line
+			if along <= 14.0 and lat <= 1.8 and c.speed >= 14.0 and not o.finished and along < aheadd[bi]:
+				aheadd[bi] = along; aheadi[bi] = oi
+	var size := PackedInt32Array(); size.resize(n)
+	for i in n: size[i] = 1
+	var head := PackedInt32Array(); head.resize(n)
+	for i in n:
+		var hd := i; var k := 0
+		while aheadi[hd] >= 0 and k < n: hd = aheadi[hd]; k += 1
+		head[i] = hd
+		if hd != i: size[hd] += 1
+	for i in n:
+		var c: Car = cars[i]
+		c.tow = move_toward(c.tow, tg[i], h * (3.0 if tg[i] > c.tow else 1.6))
+		if srci[i] >= 0: c.tow_src = cars[srci[i]]
+		elif c.tow <= 0.0: c.tow_src = null
+		c.aero_brake = ab[i]
+		c.train_head = cars[head[i]]; var L := size[head[i]]; c.train_n = L
+		# (a car on its own is properly slow: a line of five is ~10% quicker down the straights than a lone car,
+		# its leader included, and carries more through the turns - two cars working together beat one)
+		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1)
+		c.aero_k = move_toward(c.aero_k, minf(0.46, a), h * 0.8)
+
 func _tow(h: float) -> void:
+	if T.kind == "oval": _tow_oval(h); return
 	_arc.clear()
 	if T.kind == "oval":
 		for c: Car in cars:

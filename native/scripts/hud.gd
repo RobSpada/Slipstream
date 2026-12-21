@@ -278,7 +278,7 @@ func _draw() -> void:
 	_safe(); draw_set_transform(so)
 	_tq.clear()
 	_draw_hud()
-	_flush_text()
+	var _ft := Q.t(); _flush_text(); Q.add("h_text", _ft)
 	if _warm_glyphs > 0: _warm_fonts()
 	Q.add("hud", _pt)
 	last_us = Q.t() - _pt
@@ -345,7 +345,8 @@ func _draw_hud() -> void:
 		_text(gc.position + Vector2(14 * u, 15 * u), "AHEAD", int(10 * u), MUTE, font_b)
 		_text(gc.position + Vector2(12 * u, 33 * u), "+%.1fs" % gap_s, int(15 * u), YEL if gap_s < 1.0 else Color.WHITE, font_i)
 	if race.T.kind == "rally": _draw_notes(u, s)
-	elif race.T.kind == "oval": _draw_spotter(u, s)
+	elif race.T.kind == "oval":
+		var _sp := Q.t(); _draw_spotter(u, s); Q.add("h_spot", _sp)
 	# --- damage glyph (only the parts that are hurt light up) ---
 	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
 	var dg := Rect2(x0, y0 + 46 * u, 30 * u, 44 * u)
@@ -362,6 +363,7 @@ func _draw_hud() -> void:
 	if info.eng < 0.995:
 		_text(Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u), "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
 	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
+	var _mp := Q.t()
 	# --- top-right: minimap + pause / zoom ---
 	var mr := Rect2(s.x - 150 * u, 10 * u, 96 * u, 70 * u)
 	_panel(mr, Color(0.17, 0.16, 0.21, 0.55), 10 * u)
@@ -387,6 +389,8 @@ func _draw_hud() -> void:
 		else:
 			draw_arc(bc + Vector2(-1.5, -1.5) * u, 6 * u, 0, TAU, 20, Color.WHITE, 2 * u, true)
 			draw_line(bc + Vector2(3, 3) * u, bc + Vector2(7.5, 7.5) * u, Color.WHITE, 2.4 * u, true)
+	Q.add("h_map", _mp)
+	var _sw := Q.t()
 	# --- speed: a big italic number straight on the scene, a segmented bar under it ---
 	var mph: bool = Save.S.opt.get("mph", false)
 	var spd_s := str(int(round(info.spd * 0.6214)) if mph else info.spd)
@@ -445,6 +449,7 @@ func _draw_hud() -> void:
 	var chev := gr.position + Vector2(gr.size.x / 2, gr.size.y / 2 - 8 * u)
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
+	Q.add("h_ctrl", _sw)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
 	var ty := (74.0 if race.T.kind == "rally" else (124.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
 	if lights_vis:

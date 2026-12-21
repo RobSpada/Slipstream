@@ -33,6 +33,7 @@ var loose := 0.0     # rally: how loose the surface is (0 tarmac .. 1 snow) - th
 var bank_gk := 1.0
 var bank_T: Track = null   # set on a banked oval: the car is drawn on the tilted surface
 var vis_y := 0.0; var vis_up := Vector3.UP
+var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
@@ -760,6 +761,7 @@ func render(alpha: float) -> void:
 		var ty := bank_T.surf_h(idx, lat); var tu := bank_T.surf_up(idx, lat)
 		vis_y = lerpf(vis_y, ty, 0.5); vis_up = vis_up.slerp(tu, 0.35).normalized()
 		root.transform = Transform3D(Basis(Quaternion(Vector3.UP, vis_up)) * Basis(Vector3.UP, -h), Vector3(ix, vis_y, iy))
+	if lite: return
 	var P: Dictionary = dmg.parts
 	var braking := (brake > 0.15 and speed > 0.4 and not wrecked) or Q.flag("brakeglow"); var on := lights_on and not wrecked
 	# lamp brightness/tint: only sent to the GPU when it changes
