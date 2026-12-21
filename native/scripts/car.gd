@@ -37,6 +37,7 @@ var vis_y := 0.0; var vis_up := Vector3.UP
 var strat := false
 var fuel := 1.0          # tank, 0..1 (a full tank is FUEL_LAPS laps flat out on your own; drafting stretches it)
 var wear := 0.0          # tyres, 0 fresh .. 1 finished
+var towed := false      # a wreck taken away under caution (gone from the track)
 var pit_ahead := 1e9     # metres to the pit entry while coming in to pit (else huge)
 var fuel_rate := 0.0     # tank per metre at full throttle (set from the lap length)
 var wear_rate := 0.0     # wear per metre at a normal cornering load
@@ -108,7 +109,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	for wd in [[a, -t, true], [a, t, true], [-b, -t, false], [-b, t, false]]:
 		var front: bool = wd[2]
 		var drive: float = (0.2 if front else 0.3) if dr == "A" else ((0.5 if front else 0.0) if dr == "F" else (0.0 if front else 0.5))
-		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null })
+		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null, "skid_a": null, "skid_on": false })
 	recompute()
 
 # ---------- derived effects of damage ----------
@@ -291,11 +292,28 @@ func _lost_step(dt: float, T: Track, spd: float, lvx: float, lvy: float) -> bool
 	spin_t = maxf(spin_t, 0.05)   # (everyone else sees a spinning car)
 	var base_mu: float = grip * 1.18 * surf_mu * weather_grip
 	var vv := Vector2(vx, vy)
-	# sliding friction (brakes locked, tyres skating) against the direction of travel
-	# (sideways the tyres scrub hard, over a g; travelling backwards or forwards they skate more)
-	var dec := base_mu * G * (0.45 + 0.55 * absf(sin(beta)))
-	var nv := maxf(0.0, spd - dec * dt)
-	vv = vv.normalized() * nv if spd > 0.01 else Vector2.ZERO
+	var c0 := cos(hd); var s0 := sin(hd)
+	var fwd := Vector2(c0, s0); var side := Vector2(-s0, c0)
+	var vf := vv.dot(fwd); var vl := vv.dot(side)
+	var lock := clampf(brake * 1.4, 0.0, 1.0)
+	var dec := 0.0
+	if lock > 0.5:
+		# brakes locked: the whole car skates, against the direction of travel
+		# (sideways the tyres scrub hard, over a g; travelling backwards or forwards they skate more)
+		dec = base_mu * G * (0.45 + 0.55 * absf(sin(beta)))
+		var nv := maxf(0.0, spd - dec * dt)
+		vv = vv.normalized() * nv if spd > 0.01 else Vector2.ZERO
+	else:
+		# wheels rolling: the tyres scrub the sideways speed off, the car keeps running along where it's pointing -
+		# so it can be caught (the throttle helps once it's pointing roughly the right way)
+		var lat_dec := base_mu * G * 0.85
+		vl = move_toward(vl, 0.0, lat_dec * dt)
+		var roll := G * (0.06 + 0.6 * lock) * signf(vf)
+		vf -= roll * dt if absf(vf) > absf(roll * dt) else vf
+		if throttle > 0.05 and absf(beta) < 1.6:
+			vf += throttle * clampf(power * power_mul * 0.85 / (mass * maxf(absf(vf), 5.0)), 0.0, base_mu * G * 0.5) * dt
+		vv = fwd * vf + side * vl
+		dec = lat_dec * absf(sin(beta))
 	# the banking: with the grip gone, the slope pulls the car back toward the bottom of the track
 	if T != null and idx >= 0 and T.kind == "oval":
 		var b: float = T.bank[idx]
@@ -307,6 +325,14 @@ func _lost_step(dt: float, T: Track, spd: float, lvx: float, lvy: float) -> bool
 	w -= aero * sin(beta) * dt   # (heading relative to travel is -beta: the push is toward tail-first)
 	# the tyres fight the rotation, hardest while the car's still only a little out of line
 	w *= exp(-(2.4 if absf(beta) < 0.7 else 0.9) * dt)
+	# the wheel still counts: steering into the slide (or against the spin) turns the car - the front tyres bite
+	# while they're still leading, weaker and the other way round going backwards. Rivals catch it too, less well.
+	var st := steer_in
+	if not is_player: st = clampf(beta * 1.1 - w * 0.25, -1.0, 1.0) * (0.35 if absf(beta) < 1.2 else 0.0)
+	var bite := cos(beta) * clampf(spd / 22.0, 0.15, 1.0) * (1.0 - 0.7 * lock)
+	w += st * 4.2 * bite * dt
+	# rolling (not locked) and still mostly pointing the right way: the rear tyres pull the heading back toward travel
+	if absf(beta) < 1.3: w += 0.7 * sin(beta) * (1.0 - lock) * clampf(spd / 20.0, 0.0, 1.0) * dt
 	w = clampf(w, -6.0, 6.0)
 	x += vx * dt; y += vy * dt; hd += w * dt
 	var c := cos(hd); var s := sin(hd)

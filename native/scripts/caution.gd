@@ -1,0 +1,488 @@
+class_name Caution
+extends RefCounted
+## Oval cautions: the safety car.
+##
+## A car wrecked, or stopped on the racing surface, brings out the yellow. The field slows at once and holds
+## position (no passing under yellow): every car, yours included, is driven for you until the restart. The pace
+## car waits at the end of pit lane; it pulls out as the field comes round and the cars line up two by two
+## behind it, the faster ones closing up from behind. Pit road opens once it's out. Wrecks are towed away as soon
+## as nobody's near them (a car just stalled is put back at the tail of the line), and when the track is clear
+## and the field is lined up the lights on the pace car go out: "pace car in this lap". It peels off into pit
+## road, the leader holds the pace to the restart point and the green flag drops - a rolling start. A race never
+## ends under yellow: if a caution runs into the last laps, the distance is extended for a two-lap dash.
+
+const ROWG := 11.0             # metres between rows
+const PC_GAP := 24.0           # the front row, behind the pace car
+const GREEN_BEFORE := 45.0     # the green flag: this far before the start line
+const TAKE := 2.5              # seconds after the yellow before the cars are driven for you (first: get through the wreck)
+
+var R: Race; var T: Track; var pits: Pits
+var lapm := 0.0; var isg := 1.0
+var phase := 0                 # 0 green · 1 yellow (pace car not out yet) · 2 behind the pace car · 3 pace car in this lap · 4 restart
+var t := 0.0                   # seconds in this caution
+var t_phase := 0.0
+var count := 0                 # cautions so far
+var cool := -1.0               # (no new caution for a moment after a restart)
+var lap_dirty := false         # the player's current lap ran under yellow (the pacer ignores it)
+var V := 28.0                  # pace speed
+var ref := 0.0                 # the formation's front point (arc metres, unwrapped) - the pace car once it's out
+var lanes := [[], []]          # the two lines: inside, outside
+var lat_of := PackedFloat32Array([0.0, 0.0])   # their lateral positions
+var stop_t := {}               # car -> seconds stopped on the track
+var tow_t := {}                # wreck -> seconds since the caution came out for it
+var called := {}               # car -> the caution it's already made its pit call in
+var stuck := {}                # car -> seconds going nowhere under yellow
+var hold := {}                 # car -> its steered line (eases across, never jumps)
+var lined_t := 0.0
+var extended := false
+var green_t := -1.0            # seconds since the last green (for the HUD flash)
+var sc_speed := {}             # car -> smoothed target speed
+var prof := PackedFloat32Array()
+
+# the pace car: a car of the field's own make, driven along a path (it's never in a collision)
+var pc: Car
+var pc_state := 0              # 0 parked · 1 pulling out · 2 on track · 3 heading in · 4 parked again
+var pc_r := 0.0                # metres past the pit entry while it's on pit road
+var pc_v := 0.0
+var park_r := 0.0
+var bar: Array = []            # light-bar materials (left, right)
+
+func _init(race: Race) -> void:
+	R = race; T = race.T; pits = race.pits
+	lapm = T.N * T.ds; isg = float(T.turn_sg)
+	var vtop := R.player.top_speed()
+	V = clampf(vtop * 0.55, 24.0, 44.0)
+	var inner := isg * minf(T.hw * 0.42, T.hw - 2.6)
+	lat_of = PackedFloat32Array([inner, inner - isg * 4.1])
+	# a speed the cars can hold anywhere round the lap without sliding (tighter turns cap it)
+	prof.resize(T.N)
+	for i in T.N:
+		var rr := T.lineR[i]; var s := 30.0
+		for it in 4: s = minf(95.0, sqrt(R.player.lat_mu(s) * T.gk(i) * D.G * rr))
+		prof[i] = s * 0.8
+	park_r = pits.lane_len - 6.0 if pits != null else 0.0
+	_build_pace_car()
+
+# ---------------------------------------------------------------- the pace car
+func _build_pace_car() -> void:
+	var spec := D.car_by_id(R.player.spec.id)
+	var sty := { "liv": 14, "p2": "ffd23a", "rim": "2a2a30", "txt": "1b1d24", "glow": "", "sh": -1, "ss": -1 }
+	pc = Car.new(spec, { "name": "Pace car", "isPlayer": false, "color": "f4f4f4", "up": {}, "dmg": null, "num": 0, "style": sty })
+	pc.build_visual(R, R.tx_("scratch"), R.tx_("crack"), R.tx_("num_pace"), R.tx_("banner"))
+	if T.banked(): pc.bank_T = T
+	pc.lights_on = R.W.lights; pc.night = R.W.night; pc.dark = R.W.dark
+	# the light bar across the roof: amber either side of a white centre, flashing under yellow
+	var B := Geo.Builder.new()
+	B.add(Geo.rbox(0.42, 0.14, pc.W2 * 1.56, 0.05), Color(0.12, 0.12, 0.14), "t", Geo.M(-pc.L2 * 0.1, pc.top_y + 0.08, 0))
+	var base := MeshInstance3D.new(); base.mesh = B.build(); base.material_override = R.vc_mat(null, 0.6); pc.body.add_child(base)
+	for k in 2:
+		var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color(0.45, 0.3, 0.05)
+		var lb := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.36, 0.17, pc.W2 * 0.7)
+		lb.mesh = bm; lb.material_override = m; lb.position = Vector3(-pc.L2 * 0.1, pc.top_y + 0.21, (pc.W2 * 0.37) * (1.0 if k == 0 else -1.0))
+		lb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pc.body.add_child(lb); bar.append(m)
+	_place_pc(park_r, true)
+
+## put the pace car r metres past the pit entry on pit road (or anywhere: the arc is unwrapped elsewhere)
+func _place_pc(r: float, snap := false) -> void:
+	var a := pits.S0 + r if pits != null else ref
+	var lat := isg * pits.BOX if r <= pits.lane_len - 4.0 else isg * pits.path_lat(r)
+	if pc_state == 1:
+		# pulling out of its spot: box lane across to the exit ramp's line
+		lat = isg * lerpf(pits.BOX, pits.path_lat(r), smoothstep(park_r, park_r + 22.0, r))
+	elif pc_state == 3:
+		lat = isg * pits.path_lat(r) if r < pits.lane_len - 30.0 else isg * lerpf(pits.FAST, pits.BOX, smoothstep(pits.lane_len - 30.0, park_r, r))
+	_pc_at(a, lat, snap)
+
+func _pc_at(a: float, lat: float, snap := false) -> void:
+	var fi := wrapf(a, 0.0, lapm) / T.ds; var i := int(fi) % T.N; var j := (i + 1) % T.N; var f := fi - floorf(fi)
+	var p := T.P(i, lat).lerp(T.P(j, lat), f)
+	var nh := atan2(T.ty[i], T.tx[i])
+	pc.px = p.x if snap else pc.x; pc.py = p.y if snap else pc.y; pc.phd = nh if snap else pc.hd
+	# heading: along the path it's driving (so it turns into and out of pit road)
+	var mv := Vector2(p.x - pc.x, p.y - pc.y)
+	pc.x = p.x; pc.y = p.y; pc.idx = i
+	pc.hd = atan2(mv.y, mv.x) if (not snap and mv.length() > 0.02) else nh
+	pc.speed = pc_v; pc.vx = cos(pc.hd) * pc_v; pc.vy = sin(pc.hd) * pc_v
+	for W in pc.wheels: W.spin += pc_v * (1.0 / 120.0) / 0.33
+
+func _ref_pos() -> Vector2:
+	var fi := wrapf(ref, 0.0, lapm) / T.ds; var i := int(fi) % T.N
+	return T.P(i, (lat_of[0] + lat_of[1]) * 0.5)
+
+# ---------------------------------------------------------------- per frame
+func is_on() -> bool: return phase != 0
+
+## the race drives this car this step (it's in the formation)
+func controls(c: Car) -> bool:
+	return phase != 0 and t > TAKE and c.pit == 0 and _active(c)
+
+func _active(c: Car) -> bool:
+	return not (c.finished or c.wrecked or c.retired or c.towed) and c.idx >= 0
+
+func arc(c: Car) -> float:
+	return pits.arc(c) if pits != null else c.idx * T.ds
+
+## metres behind the front of the formation (0 .. a lap)
+func behind(c: Car) -> float:
+	return wrapf(ref - arc(c), 0.0, lapm)
+
+func frame(dt: float) -> void:
+	if green_t >= 0.0: green_t += dt
+	var flash := int(Time.get_ticks_msec() / 260) % 2
+	for k in bar.size():
+		var lit := pc_state in [1, 2] and phase in [1, 2]
+		(bar[k] as StandardMaterial3D).albedo_color = (Color(1.0, 0.72, 0.12) * 1.6 if (lit and flash == k) else Color(0.45, 0.3, 0.05))
+	if phase == 0:
+		cool -= dt
+		_watch(dt)
+		return
+	var t0 := t
+	t += dt; t_phase += dt
+	if t0 <= TAKE and t > TAKE: _form()
+	_tow(dt)
+	if t > TAKE: _line_up()
+	_extend()
+	_pit_calls()
+	match phase:
+		1, 2:
+			if phase == 1 and pc_state == 2: _phase(2)
+			var clear := true
+			for c: Car in R.cars:
+				if c.wrecked and not c.towed: clear = false
+			var lined := _lined()
+			lined_t = lined_t + dt if lined else 0.0
+			if phase == 2 and clear and t > 15.0 and (lined_t > 2.0 or t_phase > 32.0):
+				_phase(3)
+				R.hud.toast("Pace car in this lap", 1)
+		3:
+			if pc_state >= 3: _phase(4); R.hud.toast("Restart coming - green at the line", 1)
+		4:
+			var lead := _front()
+			if lead != null:
+				var gr := wrapf(-GREEN_BEFORE - pits.S0, 0.0, lapm)
+				if gr < pits.RIN + 60.0: gr = pits.RIN + 60.0
+				var r := pits.rel(lead)
+				if r >= gr and r < gr + 80.0: _green()
+
+func _phase(p: int) -> void:
+	phase = p; t_phase = 0.0
+
+## look out for trouble: a wreck, or a car stopped on the racing surface
+func _watch(dt: float) -> void:
+	if R.time < 4.0 or cool > 0.0 or R.player.wrecked: return
+	for c: Car in R.cars:
+		if c.finished: return   # (the race is over: no cautions in the cool-down lap)
+	var why: Car = null
+	for c: Car in R.cars:
+		if c.towed or c.finished or c.retired: continue
+		if c.wrecked and c.pit == 0:
+			why = c; break
+		if c.pit == 0 and c.speed < 2.0 and absf(c.lat_now) < T.hw + 1.0:
+			stop_t[c] = float(stop_t.get(c, 0.0)) + dt
+			if stop_t[c] > 2.5: why = c; break
+		else: stop_t[c] = 0.0
+	if why != null: _caution(why)
+
+func _caution(why: Car) -> void:
+	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear()
+	tow_t.clear()
+	# the formation's front: just ahead of the car at the front of the field (after the biggest gap round the lap)
+	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
+	var arcs := cs.map(func(c): return wrapf(arc(c), 0.0, lapm))
+	arcs.sort()
+	var front := 0.0; var gmax := -1.0
+	for k in arcs.size():
+		var a0: float = arcs[k]; var a1: float = arcs[(k + 1) % arcs.size()] + (lapm if k == arcs.size() - 1 else 0.0)
+		if a1 - a0 > gmax: gmax = a1 - a0; front = a0
+	ref = front + 30.0
+	lanes = [[], []]   # (filled when the cars are taken over, from where they are then)
+	var nm: String = why.name if not why.is_player else "You"
+	R.hud.toast("CAUTION - %s %s. Safety car" % [nm, "wrecked" if why.wrecked else "stopped on track"], 2)
+	R.hud.flash("CAUTION", Color("ffd84a"))
+	Haptics.pulse(2, 30)
+	if pits != null: pc_state = 0
+
+## the two lines, from where the cars are: each takes the line it's nearer, the front car of the field first
+func _form() -> void:
+	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
+	cs.sort_custom(func(a, b): return behind(a) < behind(b))
+	lanes = [[], []]
+	for c: Car in cs:
+		var k := 0 if absf(c.lat_now - lat_of[0]) <= absf(c.lat_now - lat_of[1]) else 1
+		lanes[k].append(c); hold[c] = c.lat_now; sc_speed[c] = c.speed
+
+## no green-flag finish? push the distance out: always two laps after the restart
+func _extend() -> void:
+	var o := R.order()
+	if o.is_empty(): return
+	var lead: Car = o[0]
+	if lead.laps + 3 > R.cfg.laps:
+		R.cfg.laps = lead.laps + 3
+		if not extended:
+			extended = true; R.hud.toast("Overtime - two laps after the restart", 1)
+
+## keep the two lines in order (by where the cars really are), the newcomers slotted in, and balanced
+func _line_up() -> void:
+	for k in 2:
+		lanes[k] = lanes[k].filter(func(c): return _active(c) and c.pit == 0)
+	var inl: Array = lanes[0] + lanes[1]
+	for c: Car in R.cars:
+		if _active(c) and c.pit == 0 and not inl.has(c):
+			# back from pit road (or back on the move): the line it's nearest to, or the shorter one
+			var k := 0 if absf(c.lat_now - lat_of[0]) < absf(c.lat_now - lat_of[1]) else 1
+			if lanes[k].size() > lanes[1 - k].size() + 1: k = 1 - k
+			lanes[k].append(c); hold[c] = c.lat_now
+	for k in 2:
+		lanes[k].sort_custom(func(a, b): return behind(a) < behind(b))
+	# balance from the tail: the last car of the longer line moves across
+	for k in 2:
+		if lanes[k].size() > lanes[1 - k].size() + 1:
+			var c: Car = lanes[k].pop_back(); lanes[1 - k].append(c)
+
+func _front() -> Car:
+	var best: Car = null; var bb := 1e9
+	for k in 2:
+		if lanes[k].size() > 0 and behind(lanes[k][0]) < bb: bb = behind(lanes[k][0]); best = lanes[k][0]
+	return best
+
+func _lined() -> bool:
+	var n := 0; var ok := 0
+	for k in 2:
+		for i in lanes[k].size():
+			var c: Car = lanes[k][i]
+			n += 1
+			if absf(behind(c) - (PC_GAP + i * ROWG)) < 14.0 and absf(c.lat_now - lat_of[k]) < 2.0: ok += 1
+	return n == 0 or ok >= int(n * 0.85)
+
+## wrecks are towed once nobody's close to them - out of sight if possible
+func _tow(dt: float) -> void:
+	var P := R.player
+	for c: Car in R.cars:
+		if not c.wrecked or c.towed or c.is_player: continue
+		tow_t[c] = float(tow_t.get(c, 0.0)) + dt
+		if tow_t[c] < 3.0: continue
+		var near := false
+		for o: Car in R.cars:
+			if o != c and _active(o) and Vector2(o.x - c.x, o.y - c.y).length() < 40.0: near = true; break
+		var seen := Vector2(P.x - c.x, P.y - c.y).length() < 70.0
+		# (away from everyone; or out of sight after a while; or, at the very latest, regardless)
+		if (near or seen) and not (tow_t[c] > 8.0 and not seen) and tow_t[c] < 16.0: continue
+		_tow_away(c)
+
+func _tow_away(c: Car) -> void:
+	c.towed = true; c.vx = 0.0; c.vy = 0.0; c.w = 0.0; c.speed = 0.0
+	if c.root != null: c.root.visible = false
+	if c.collider != null: c.collider.process_mode = Node.PROCESS_MODE_DISABLED
+
+## rivals come in under yellow: tyres if they've done some laps on them, fuel if there's room to put some in
+func _pit_calls() -> void:
+	if pits == null or not (phase == 2 or phase == 3): return
+	for c: Car in R.cars:
+		if c.is_player and not pits.auto_player: continue
+		if not _active(c) or c.pit != 0 or c.pit_req or int(called.get(c, -1)) == count: continue
+		var ahead := wrapf(pits.S0 - arc(c), 0.0, lapm)
+		if ahead < 160.0 or ahead > 600.0: continue
+		called[c] = count
+		var left := pits.laps_left(c)
+		if left < 1.6: continue
+		var tyres := c.wear > 0.2; var fuel := c.fuel < 0.72
+		if not (tyres or fuel): continue
+		if hash(c.name + str(count)) % 10 < 2: continue   # (a few stay out for track position)
+		c.pit_req = true
+		c.pit_svc = ("4" if c.wear > 0.32 else "2") if tyres else "f"
+
+## the restart: back to racing
+func _green() -> void:
+	phase = 0; cool = 4.0; green_t = 0.0; extended = false
+	for ai in R.ais: ai.lane_k = -1
+	R.p_lane = -1
+	R.hud.toast("Green flag - go go go!", 1)
+	R.hud.flash("GREEN FLAG", Color("7fe0a0"))
+	Haptics.pulse(2, 25)
+	Sound.click()
+
+# ---------------------------------------------------------------- per physics step
+func step(h: float) -> void:
+	if phase == 0:
+		if pc_state == 4: pc_state = 0
+		if pits != null and pc_state == 0: pc_v = 0.0; _place_pc(park_r)
+		return
+	# the formation's front point moves at the pace
+	var lead_v := V * (1.2 if phase == 3 else 1.0)   # (pace car in this lap: it brings the field round a touch quicker)
+	if phase == 4:
+		var f := _front()
+		if f != null: lead_v = minf(V, prof[f.idx])
+	ref += lead_v * h
+	if phase == 1 and pc_state == 0:
+		# (no pace car yet: the front point stays ahead of whoever's at the front, however fast they're still going)
+		for c: Car in R.cars:
+			if not _active(c) or c.pit != 0: continue
+			var d := wrapf(arc(c) - ref, -lapm * 0.5, lapm * 0.5)
+			if d > -PC_GAP and d < lapm * 0.25: ref += d + PC_GAP
+	_pace_car(h)
+	if t <= TAKE:
+		# the first moments: everyone (you too) still drives through whatever's happened, but off the throttle
+		for c: Car in R.cars:
+			if _active(c) and c.pit == 0 and c.speed > V: c.throttle = 0.0
+		return
+	for k in 2:
+		for i in lanes[k].size():
+			var c: Car = lanes[k][i]
+			if c.pit != 0: continue
+			_drive(c, k, i, h)
+
+func _pace_car(h: float) -> void:
+	if pits == null: return
+	match pc_state:
+		0:
+			# waits at the end of pit lane until the field's front comes round, then pulls out to meet it
+			pc_v = 0.0; _place_pc(park_r)
+			if phase >= 3: return
+			var d := wrapf((pits.S0 + park_r) - ref, 0.0, lapm)   # metres the front point has still to come
+			if d < V * V / (2.0 * 5.0) + 1.0 and d > 0.5:
+				pc_state = 1; pc_r = park_r; pc_v = 0.0
+			elif d > V * 15.0 and t > TAKE:
+				# the field's a long way from pit exit: the pace car's already out there, waiting - it joins at the
+				# front point (out of sight of you; if you're up front it comes out of pit lane instead)
+				var q := _ref_pos()
+				if Vector2(R.player.x - q.x, R.player.y - q.y).length() > 95.0:
+					pc_state = 2; pc_v = V
+					pc_r = wrapf(ref - pits.S0, 0.0, lapm)
+					if pc_r < pits.total + 1.0: pc_r += lapm   # (past the exit ramp: on the track proper)
+					_pc_at(ref, (lat_of[0] + lat_of[1]) * 0.5, true)
+		1:
+			# (accelerating at 5 m/s^2 meets the front point exactly at the pace)
+			pc_v = minf(V, pc_v + 5.0 * h); pc_r += pc_v * h
+			_place_pc(pc_r)
+			if pc_v >= V - 0.01: ref = pits.S0 + pc_r
+			if pc_r >= pits.total: pc_state = 2; ref = pits.S0 + pc_r
+		2:
+			# leading the field round, between the two lines
+			pc_v = V * (1.2 if phase == 3 else 1.0)
+			var lat := (lat_of[0] + lat_of[1]) * 0.5
+			if pc_r < pits.total + 60.0 and pc_r >= pits.total:
+				lat = lerpf(isg * pits.path_lat(pits.total), lat, smoothstep(pits.total, pits.total + 60.0, pc_r))
+			pc_r += pc_v * h
+			if phase >= 3 and t_phase > 6.0 and wrapf(pc_r, 0.0, lapm) < 40.0 and pc_r > pits.total + 100.0:
+				# in this lap: dives into pit road (the field carries on at the pace)
+				pc_state = 3; pc_r = wrapf(pc_r, 0.0, lapm)
+				_place_pc(pc_r); return
+			_pc_at(pits.S0 + pc_r, lat)
+			ref = pits.S0 + pc_r
+		3:
+			var vt := pits.LIMIT if pc_r > pits.RIN * 0.6 else V
+			if pc_r > park_r - 30.0: vt = minf(vt, sqrt(2.0 * 4.0 * maxf(0.0, park_r - pc_r)) + 0.3)
+			pc_v = move_toward(pc_v, vt, 7.0 * h)
+			pc_r += pc_v * h
+			if pc_r >= park_r: pc_r = park_r; pc_v = 0.0; pc_state = 4
+			_place_pc(pc_r)
+		4:
+			pc_v = 0.0; _place_pc(park_r)
+
+## one car in the formation: hold its slot in its line, at the pace, off the cars around it
+func _drive(c: Car, k: int, i: int, h: float) -> void:
+	var tgt_b := PC_GAP + i * ROWG + (0.0 if k == 0 else 1.0)
+	var b := behind(c)
+	var err := b - tgt_b                               # > 0: behind its slot
+	var lv := V * (1.2 if phase == 3 else 1.0) if phase != 4 else minf(V, prof[c.idx])
+	var vt := lv + clampf(err * 0.45, -lv * 0.6, 18.0)
+	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, 14.0)   # (no pace car yet: close up gently)
+	vt = minf(vt, prof[c.idx])
+	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6: vt = minf(vt, c.speed - 2.0)   # (sliding off its line: ease off)
+	# the car in front in this line
+	if i > 0:
+		var o: Car = lanes[k][i - 1]
+		var d := b - behind(o)
+		vt = minf(vt, o.speed + (d - 10.0) * 0.9)
+	# anything else close in front and in the way (a car swapping lines, someone slow)
+	for o: Car in R.cars:
+		if o == c or o.towed or o.pit != 0 or o.wrecked: continue   # (wrecks: steered round, below)
+		var d := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
+		if d > 0.0 and d < 14.0 and absf(o.lat_now - c.lat_now) < 2.3:
+			vt = minf(vt, o.speed + (d - 7.0) * 0.8)
+	# something slow or stopped up the road in this car's path (a spun car, a wreck not yet towed): brake in time
+	var cur0: float = hold.get(c, c.lat_now)
+	for o: Car in R.cars:
+		if o == c or o.towed or o.pit != 0: continue
+		if o.speed > c.speed - 6.0 and not o.wrecked: continue
+		var d := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
+		if d < 0.0 or d > 140.0 or absf(o.lat_now - cur0) > 2.8: continue
+		vt = minf(vt, o.speed + sqrt(2.0 * 5.0 * maxf(0.0, d - 9.0)))
+	# the line to steer: its lane, eased across, only when the space beside is clear
+	var want: float = lat_of[k]
+	if c.pit_req and c.pit_ahead < 320.0: want = isg * minf(T.hw * 0.6, T.hw - 2.2)
+	# a wreck ahead: go round it
+	for o: Car in R.cars:
+		if not o.wrecked or o.towed: continue
+		var d := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
+		if d > -6.0 and d < 110.0 and absf(o.lat_now - want) < 3.8:
+			var up := o.lat_now + 4.4; var dn := o.lat_now - 4.4
+			want = up if absf(up) < T.hw - 1.2 and (absf(dn) >= T.hw - 1.2 or absf(up - want) < absf(dn - want)) else dn
+			vt = minf(vt, 16.0)
+			# still lined up with it close in: creep by, never into it
+			if d > 0.0 and d < 12.0 and absf(o.lat_now - c.lat_now) < 2.4: vt = minf(vt, 3.0)
+	var cur: float = hold.get(c, c.lat_now)
+	var dirn := signf(want - cur)
+	var free := true
+	if absf(want - cur) > 0.3:
+		for o: Car in R.cars:
+			if o == c or o.towed: continue
+			var d := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
+			var dl := (o.lat_now - c.lat_now) * dirn
+			if absf(d) < 6.5 and dl > 0.0 and dl < 3.4: free = false; break
+	if free: cur = move_toward(cur, want, 2.6 * h)
+	if absf(cur - c.lat_now) > 3.0: cur = move_toward(c.lat_now, cur, 3.0)   # (pushed off it: the line comes back to the car)
+	hold[c] = cur
+	# spun round or stopped: stand still, and after a while it's put back at the tail of the field
+	var thd := atan2(T.ty[c.idx], T.tx[c.idx])
+	var facing := absf(wrapf(c.hd - thd, -PI, PI))
+	if c.speed < 1.5 or facing > 1.0:
+		stuck[c] = float(stuck.get(c, 0.0)) + h
+		var seen := Vector2(R.player.x - c.x, R.player.y - c.y).length() < 60.0 and not c.is_player
+		if stuck[c] > 3.0 and (not seen or stuck[c] > 9.0): _to_tail(c, k)
+	else: stuck[c] = 0.0
+	var sv: float = sc_speed.get(c, c.speed)
+	sv = move_toward(sv, vt, (7.0 if vt < sv else 5.0) * h)   # (no sudden stops)
+	sc_speed[c] = sv
+	vt = minf(sv, vt + 0.5) if vt < sv - 3.0 else sv
+	c.reverse = false
+	if facing > 1.2:
+		c.throttle = 0.0; c.brake = 1.0; c.steer_in = 0.0; return
+	c.steer_in = AIDriver.lane_steer(c, T, cur)
+	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0
+	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 5.0, 0.1, 1.0)
+	else: c.throttle = 0.35; c.brake = 0.0
+
+## a car that's stuck (backwards, against the wall) is put back on its way at the tail of the line
+func _to_tail(c: Car, k: int) -> void:
+	var back := 0.0
+	for kk in 2:
+		for o: Car in lanes[kk]:
+			if o != c: back = maxf(back, behind(o))
+	var a := ref - (back + ROWG + 4.0)
+	var fi := wrapf(a, 0.0, lapm) / T.ds; var i := int(fi) % T.N
+	var p := T.P(i, lat_of[k])
+	c.x = p.x; c.y = p.y; c.px = p.x; c.py = p.y; c.hd = atan2(T.ty[i], T.tx[i]); c.phd = c.hd
+	c.vx = cos(c.hd) * V * 0.8; c.vy = sin(c.hd) * V * 0.8; c.w = 0.0; c.spin_t = 0.0; c.lost = false
+	c.idx = i; c.lat_now = lat_of[k]; hold[c] = lat_of[k]; stuck[c] = 0.0; sc_speed[c] = V * 0.8
+	lanes[k].erase(c); lanes[k].append(c)
+	if c.is_player: R.hud.toast("Back on your way - at the tail of the field", 1)
+
+## for the HUD: the line of the caution panel
+func status() -> String:
+	match phase:
+		1: return "Hold position - your car is driven for you"
+		2:
+			if R.player.pit_req: return "Pits are open - coming in this lap"
+			return "Line up behind the pace car · pits open"
+		3: return "Pace car in this lap"
+		4:
+			var lead := _front()
+			if lead == null: return "Restart"
+			var gr := wrapf(-GREEN_BEFORE - pits.S0, 0.0, lapm)
+			if gr < pits.RIN + 60.0: gr = pits.RIN + 60.0
+			var d := wrapf(gr - pits.rel(lead), 0.0, lapm)
+			return "Restart - green in %d m: be on the gas" % int(d)
+	return ""

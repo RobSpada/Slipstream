@@ -86,10 +86,10 @@ func frame(dt: float) -> void:
 				if ahead > 220.0 and ahead < 520.0:
 					c.pit_lap = c.laps
 					_ai_call(c)
-			if c.pit_req and r < 25.0 and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
-				var inside := T.out_lat(c.lat_now) < 0.15 * T.hw
+			if c.pit_req and r < (32.0 if c.is_player else 25.0) and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
+				var inside := T.out_lat(c.lat_now) < (0.3 if c.is_player else 0.15) * T.hw
 				if inside: _enter(c)
-				elif r < 18.0: pass   # (still time to dive in)
+				elif r < (24.0 if c.is_player else 18.0): pass   # (still time to dive in)
 				elif not c.is_player:
 					if Q.flag("pitsim") and not warned.has("m" + c.name + str(c.laps)): warned["m" + c.name + str(c.laps)] = true; print("  MISS %s lap %d lat %.1f fuel %.2f" % [c.name, c.laps, c.lat_now, c.fuel])
 				elif not warned.has("miss%d" % c.laps):
@@ -97,6 +97,7 @@ func frame(dt: float) -> void:
 		elif c.pit == 2:
 			_service(c, dt)
 	_crews(dt)
+	_guide(dt)
 	if R.player != null: _player_calls()
 
 func _player_calls() -> void:
@@ -146,7 +147,12 @@ func control(c: Car, h: float) -> void:
 			# boxed in somehow (a car stopped right in the way)? stop where it is and get serviced there
 			c.pit_t = c.pit_t + h if c.speed < 0.6 and r > bx - 14.0 else 0.0
 			vt = sqrt(LIMIT * LIMIT + 2.0 * 8.5 * maxf(0.0, RIN - 10.0 - r)) if r < RIN - 10.0 else LIMIT
-			if r > bx - 30.0: vt = minf(vt, sqrt(2.0 * 4.5 * maxf(0.0, bx - r - 0.4)) + 0.25)
+			if r > bx - 40.0: vt = minf(vt, sqrt(2.0 * 3.2 * maxf(0.0, bx - r - 0.4)) + 0.25)
+			# into the box square: the last few metres are placed, not left to the steering
+			if r > bx - 10.0 and c.idx >= 0:
+				var lnow := T.lateral_at(c.idx, c.x, c.y); var lwant := isg * lat
+				var dl := clampf(lwant - lnow, -3.0 * h, 3.0 * h)
+				c.x += T.nx[c.idx] * dl; c.y += T.ny[c.idx] * dl
 			if (r >= bx - 0.9 and c.speed < 2.5) or r > bx + 4.0 or c.pit_t > 2.5:
 				c.pit = 2; c.pit_t = 0.0; _start_service(c)
 		2:
@@ -167,11 +173,23 @@ func control(c: Car, h: float) -> void:
 				return
 	# give way to whoever's in front on pit road
 	for o: Car in R.cars:
-		if o == c or o.pit == 0 or o.pit == 2: continue   # (parked cars are in their boxes, off the lane)
+		if o == c or o.pit == 0: continue
+		if o.pit == 2 and absf(T.lateral_at(o.idx, o.x, o.y) - isg * lat) > 2.6: continue   # (parked in its box, off the lane)
 		var d := rel(o) - r
-		if d > 0.0 and d < 16.0 and absf(T.lateral_at(o.idx, o.x, o.y) - isg * lat) < 2.4:
+		if d > lapm * 0.5: d -= lapm
+		# single file on the way in (two cars arriving side by side: the one a nose behind lets the other go)
+		var file := r < RIN + 10.0 and o.pit == 1 and rel(o) < RIN + 30.0
+		if d > 0.0 and d < 16.0 and (file or absf(T.lateral_at(o.idx, o.x, o.y) - isg * lat) < 2.4):
 			vt = minf(vt, o.speed + maxf(0.0, d - 7.0) * 0.8)
-	c.steer_in = AIDriver.lane_steer(c, T, isg * lat)
+	# back onto the track: give way to anyone coming along it (a gap, not a nudge into their side)
+	if c.pit == 3 and r > lane_len + ROUT * 0.35:
+		var myl := T.lateral_at(c.idx, c.x, c.y)
+		for o: Car in R.cars:
+			if o == c or o.pit != 0 or o.towed or o.idx < 0: continue
+			var d2 := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
+			if absf(o.lat_now - myl) > 3.4: continue
+			if d2 > 0.0 and d2 < 12.0: vt = minf(vt, o.speed + (d2 - 7.0) * 0.6)
+			elif d2 <= 0.0 and d2 > -60.0 and (-d2 < 7.0 or -d2 / maxf(0.5, o.speed - c.speed) < 1.3): vt = minf(vt, 3.0)
 	if c.speed < vt - 0.6: c.throttle = clampf((vt - c.speed) / 4.0, 0.25, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 4.0, 0.15, 1.0)
 	else: c.throttle = 0.3; c.brake = 0.0
@@ -471,6 +489,28 @@ func build(road_mat: Material, dim: float) -> void:
 		B.box(p0.distance_to(p1) + 0.05, 0.12, 0.44, mid.x, 1.0, mid.y, cap, "t", 0, -yaw, 0)
 		rr2 += 6.0
 	var mi := MeshInstance3D.new(); mi.mesh = B.build(); mi.material_override = R.vc_mat(null, 0.85); R.add_child(mi)
+	# the way in, painted on the track: PIT and an arrow on the inside lane before the entry, and a dashed line
+	# where pit road splits off
+	var dash := Geo.Builder.new()
+	var rr3 := -45.0
+	while rr3 < RIN * 0.7:
+		var lt := (path_lat(maxf(rr3, 0.0)) if rr3 >= 0.0 else T.hw - 1.8) - 3.0
+		var i0 := int(wrapf(S0 + rr3, 0.0, lapm) / T.ds) % T.N; var i1 := (i0 + maxi(1, int(3.0 / T.ds))) % T.N
+		var p0 := T.P(i0, isg * lt); var p1 := T.P(i1, isg * ((path_lat(maxf(rr3 + 3.0, 0.0)) if rr3 >= -3.0 else T.hw - 1.8) - 3.0)); var mid := (p0 + p1) * 0.5
+		var hh := T.surf_h(float(i0), isg * lt) + 0.035
+		dash.box(p0.distance_to(p1), 0.01, 0.22, mid.x, hh, mid.y, white, "t", 0, -atan2(p1.y - p0.y, p1.x - p0.x), 0)
+		rr3 += 6.0
+	var dmi := MeshInstance3D.new(); dmi.mesh = dash.build(); dmi.material_override = R.vc_mat(null, 0.9); dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; R.add_child(dmi)
+	for e in [[-95.0, "PIT"], [-62.0, ">>"]]:
+		var i := int(wrapf(S0 + float(e[0]), 0.0, lapm) / T.ds) % T.N
+		var la := isg * (T.hw * 0.55)
+		var p := T.P(i, la)
+		var lb := Label3D.new(); lb.text = e[1]; lb.font_size = 200; lb.pixel_size = 0.014; lb.modulate = Color(0.98, 0.85, 0.3, 0.9) * dim
+		lb.outline_size = 0; lb.position = Vector3(p.x, T.surf_h(float(i), la) + 0.06, p.y)
+		lb.rotation = Vector3(-PI / 2, -atan2(T.ty[i], T.tx[i]), 0)
+		lb.shaded = false; lb.double_sided = true
+		R.add_child(lb)
+	_build_guide()
 	# PIT IN / PIT OUT painted on the road
 	for e in [[RIN * 0.55, "PIT IN"], [lane_len + ROUT * 0.45, "PIT OUT"]]:
 		var i := int(wrapf(S0 + float(e[0]), 0.0, lapm) / T.ds) % T.N
@@ -480,3 +520,59 @@ func build(road_mat: Material, dim: float) -> void:
 		lb.rotation = Vector3(-PI / 2, -atan2(T.ty[i], T.tx[i]), 0)   # (reads along the way you drive)
 		lb.shaded = false; lb.double_sided = true
 		R.add_child(lb)
+
+# ---------------- the way in, lit up while you're coming in ----------------
+var guide: MeshInstance3D
+var guide_mat: ShaderMaterial
+const GUIDE_SH := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+uniform float t;
+uniform float a = 1.0;
+void fragment() {
+	// a chase of light running in toward pit road
+	float k = fract(UV.x * 0.5 - t * 1.6);
+	float pulse = smoothstep(0.7, 1.0, k);
+	ALBEDO = mix(vec3(0.2, 0.92, 0.4), vec3(0.9, 1.0, 0.9), pulse * 0.6);
+	ALPHA = a * (0.62 + 0.38 * pulse) * COLOR.a;
+}
+"""
+
+## chevrons along the line to take: down to the inside, then into pit road (shown once you've asked to pit)
+func _build_guide() -> void:
+	var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray()
+	var d := -250.0; var n := 0
+	while d < RIN * 0.75:
+		var lat := lerpf(T.hw * 0.5, T.hw - 2.2, smoothstep(-200.0, -40.0, d)) if d < 0.0 else path_lat(d)
+		var fi := wrapf(S0 + d, 0.0, lapm) / T.ds; var i := int(fi) % T.N
+		var f := Vector2(T.tx[i], T.ty[i]); var nn := Vector2(T.nx[i], T.ny[i]) * isg
+		# heading along the path (it bends in toward pit road)
+		var lat2 := lerpf(T.hw * 0.5, T.hw - 2.2, smoothstep(-200.0, -40.0, d + 2.0)) if d + 2.0 < 0.0 else path_lat(d + 2.0)
+		var dir := (f * 2.0 + nn * (lat2 - lat)).normalized(); var side := Vector2(-dir.y, dir.x)
+		var c := T.P(i, isg * lat)
+		var y := T.surf_h(fi, isg * lat) + 0.07
+		var w := 1.9; var dep := 1.8; var th := 0.8
+		# a chevron: two bars meeting at the tip, pointing the way
+		for sg: float in [-1.0, 1.0]:
+			var tip: Vector2 = c + dir * dep * 0.5
+			var back: Vector2 = c - dir * dep * 0.5 + side * sg * w
+			var q := [tip, tip - dir * th, back - dir * th, back]
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				for k in tri:
+					var pv: Vector2 = q[k]
+					V.append(Vector3(pv.x, y, pv.y)); U.append(Vector2(float(n), 0.0)); C.append(Color(1, 1, 1, 0.9))
+		n += 1
+		d += 9.0
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = C
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	guide_mat = ShaderMaterial.new(); var sh := Shader.new(); sh.code = GUIDE_SH; guide_mat.shader = sh
+	guide = MeshInstance3D.new(); guide.mesh = m; guide.material_override = guide_mat
+	guide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; guide.visible = false
+	R.add_child(guide)
+
+func _guide(dt: float) -> void:
+	if guide == null: return
+	var P := R.player
+	var on := P != null and P.pit_req and P.pit == 0 and not P.finished and P.pit_ahead < 700.0
+	guide.visible = on
+	if on: guide_mat.set_shader_parameter("t", R.time)

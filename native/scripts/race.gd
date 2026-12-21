@@ -13,7 +13,7 @@ var T: Track
 var TH: Dictionary   # the circuit's look (D.THEMES)
 var _keep := []      # [x, y, r]: no props here (pit building, grandstands)
 var W: Dictionary
-var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer
+var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer; var caution: Caution
 ## time starts at -4.8: 1.6 s of 'this is you' on the grid, then the start lights from -3.2
 var time := -4.8; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
 # reward stats: places gained in passes, clean laps (no real contact, all wheels on track), best lap of the field
@@ -97,6 +97,7 @@ func start(c: Dictionary, hud_node) -> void:
 	# oval races: fuel, tyres and pit stops (not in a time trial)
 	if T.kind == "oval" and not trial and not Q.flag("nopits"):
 		pits = Pits.new(self); pits.build(_road_mat, _dim)
+		if not Q.flag("nocaution"): caution = Caution.new(self)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q; mm.instance_count = cars.size()
@@ -1846,10 +1847,27 @@ func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	p_lane_lat = clampf(p_lane_lat + st * 6.5 * dt, -lim_l, lim_l)
 	# if the car is pushed off its line (contact, a slide) the line comes to where the car is
 	if absf(p_lane_lat - my_lat) > 2.5: p_lane_lat = move_toward(p_lane_lat, my_lat, 4.0 * dt)
+	# coming in to pit: the car works its way down to the inside for the entry by itself (a push the other way
+	# overrides it, and it won't move down onto a car that's alongside)
+	if pits != null and P.pit_req and P.pit_ahead < 300.0:
+		var want := float(T.turn_sg) * (T.hw * 0.5 if P.pit_ahead > 80.0 else T.hw - 2.4)
+		var dir := signf(want - p_lane_lat)
+		if absf(want - p_lane_lat) > 0.15 and st * dir > -0.2 and _side_clear(P, my_lat, dir):
+			p_lane_lat = move_toward(p_lane_lat, want, 3.4 * dt)
 	p_lane = T.lane_near(p_lane_lat); P.lane_tgt = p_lane_lat
 	# (no corner assist: carrying too much speed for your height on the banking slides you up the track - it's
 	# your throttle and brake that keep you in your groove)
 	P.steer_in = AIDriver.lane_steer(P, T, p_lane_lat)
+
+## nobody alongside on that side (within a car's width of room)
+func _side_clear(P: Car, my_lat: float, dir: float) -> bool:
+	var f := Vector2(T.tx[P.idx], T.ty[P.idx])
+	for o in cars:
+		if o == P or o.towed or o.pit != 0 or o.idx < 0: continue
+		var al := Vector2(o.x - P.x, o.y - P.y).dot(f)
+		var dl: float = (o.lat_now - my_lat) * dir
+		if absf(al) < 6.0 and dl > 0.5 and dl < 3.6: return false
+	return true
 
 func _side_assist(P: Car, dt: float) -> void:
 	assist_on = 0.0
@@ -1926,6 +1944,7 @@ func _update(dt: float) -> void:
 	if oval: _lane_drive(P, P.steer_in, dt)
 	if test_pedal.x >= 0.0: P.throttle = test_pedal.x; P.brake = test_pedal.y
 	if pits != null and time >= 0: pits.frame(dt)
+	if caution != null and time >= 0: caution.frame(dt)
 	acc += dt
 	var steps := 0
 	var max_steps := 6 if Q.low else 10   # up to 50 ms of catch-up: a heavy crash frame no longer puts the race into slow motion
@@ -1937,8 +1956,10 @@ func _update(dt: float) -> void:
 		if go and (not Q.low or ai_tick % 2 == 0):
 			# browser build: AI drivers think at 60 Hz (physics still runs at 120 Hz)
 			var ah := h * (2.0 if Q.low else 1.0)
-			for ai in ais: ai.update(ah, [ai.car] if stage else cars, time)
+			for ai in ais:
+				if caution == null or not caution.controls(ai.car): ai.update(ah, [ai.car] if stage else cars, time)
 			if go and not stage and not oval: _ai_give_room(ah)
+		if caution != null and go: caution.step(h)
 		if pits != null and go:
 			for c in cars:
 				if c.pit != 0: pits.control(c, h)
@@ -1949,23 +1970,29 @@ func _update(dt: float) -> void:
 			c.px = c.x; c.py = c.y; c.phd = c.hd
 			if not go:
 				c.vx = 0; c.vy = 0; c.w = 0; continue
+			if c.towed: continue
 			c.step(h, T)
 		Q.add("phys", _t); _t = Q.t()
 		if go:
 			for c in cars: c.cache_corners()
 			if not stage:
 				for a in cars.size():
-					for b in range(a + 1, cars.size()): Car.car_collide(cars[a], cars[b])
-			for c in cars: Car.wall_collide(c, T, h)
-			if pacer != null: pacer.step(h, time, cars)
+					if cars[a].towed: continue
+					for b in range(a + 1, cars.size()):
+						if not cars[b].towed: Car.car_collide(cars[a], cars[b])
+			for c in cars:
+				if not c.towed: Car.wall_collide(c, T, h)
+			if pacer != null and (caution == null or (not caution.is_on() and caution.cool < 0.0)): pacer.step(h, time, cars)
 			_stats(h)
-			for c in cars: _track(c)
+			for c in cars:
+				if not c.towed: _track(c)
 			if trial: _ghost_sample()
 		Q.add("coll", _t)
 	if steps >= max_steps: acc = 0
 	var _te := Q.t()
 	# effects
 	for c in cars:
+		if c.towed: continue
 		if c.ghost:
 			if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
 			continue
@@ -1985,10 +2012,12 @@ func _update(dt: float) -> void:
 			var Wh: Dictionary = c.wheels[i]; var Dw: Dictionary = c.dmg.wheels[i]
 			if Wh.grass and c.speed > 6 and randf() < dt * (26.0 if fx.dust_heavy else 9.0): fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, fx.dust_heavy)
 			elif Wh.gravel and c.speed > 3 and randf() < dt * 30: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, c.speed > 14)
-			if Wh.slip > 0.45 and c.speed > 5:
-				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off)
+			# (a mark starts at a real slide and carries on until the tyre has properly gripped again: no dashes)
+			Wh.skid_on = c.speed > 5 and (Wh.slip > (0.32 if Wh.skid_on else 0.45))
+			if Wh.skid_on:
+				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off, Wh.slip)
 				if Wh.slip > 0.75 and randf() < dt * 14: fx.puff(Wh.wx, Wh.wy, 0.4, false, c.vx, c.vy)
-			else: Wh.last_skid = null
+			else: Wh.last_skid = null; Wh.skid_a = null
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
 	# riding the kerbs: a fast buzz through the camera and a tick in the hand
@@ -2048,7 +2077,10 @@ func _track_inner(c: Car) -> void:
 		c.laps += 1
 		if c.is_player and c.laps >= 1:
 			Sound.lap(); var lt := time - lap_start; lap_times.append(lt)
-			if pacer != null: pacer.lap_done(lt)
+			# (a lap run under yellow says nothing about the player's pace)
+			var dirty: bool = caution != null and caution.lap_dirty
+			if caution != null: caution.lap_dirty = caution.is_on()
+			if pacer != null and not dirty: pacer.lap_done(lt)
 			if P_clean(c): clean_laps += 1
 			_lap_hits = c.hits; _lap_off = 0.0
 			if best == null or lt < best: best = lt
@@ -2305,6 +2337,8 @@ func _draw(dt: float) -> void:
 	var _tr := Q.t()
 	# cars out of the camera's view only get moved (lamps, wheels, body roll and damage catch up when they're seen)
 	var cam3 := get_viewport().get_camera_3d()
+	if caution != null and caution.pc != null:
+		caution.pc.lite = false; caution.pc.render(alpha)
 	for c in cars:
 		c.lite = cam3 != null and not c.is_player and not cam3.is_position_in_frustum(Vector3(c.x, c.vis_y + 0.6, c.y)) and Vector2(c.x - player.x, c.y - player.y).length() > 25.0
 		c.render(alpha)
@@ -2313,7 +2347,7 @@ func _draw(dt: float) -> void:
 		for i in cars.size():
 			var c: Car = cars[i]
 			var h: float = c.phd + wrapf(c.hd - c.phd, -PI, PI) * alpha
-			mm.set_instance_transform(i, Transform3D(Basis(Quaternion(Vector3.UP, c.vis_up)) * Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y) * (0.0 if c.ghost else 1.0)), Vector3(c.ix, 0.04 + c.vis_y, c.iy)))
+			mm.set_instance_transform(i, Transform3D(Basis(Quaternion(Vector3.UP, c.vis_up)) * Basis(Vector3.UP, -h) * Basis.from_scale(Vector3(c.blob_size.x, 1, c.blob_size.y) * (0.0 if c.ghost or c.towed else 1.0)), Vector3(c.ix, 0.04 + c.vis_y, c.iy)))
 	Q.add("carrender", _tr)
 	var P := player
 	# the camera pulls back as the speed builds (more road ahead, and the ground rushes by faster)

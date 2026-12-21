@@ -21,6 +21,7 @@ var W: Dictionary
 var now := 0.0
 var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray: PSys; var confetti_s: PSys; var fireworks: PSys
 var skids: MultiMesh; var skid_k := 0
+const SKIDS := 3600
 var debris_list: Array = []
 var shake := 0.0
 var rumble_k := 0.0   # fine, fast camera buzz: kerbs, scraping a wall, rubbing doors (decays in a few frames)
@@ -48,10 +49,10 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	# skid marks
 	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
 	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; skids.mesh = q
-	skids.instance_count = 1600; skids.visible_instance_count = 1
+	skids.instance_count = SKIDS; skids.visible_instance_count = 1
 	skids.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), Vector3(0, -50, 0))); skids.set_instance_color(0, Color(0, 0, 0, 0))
 	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.vertex_color_use_as_albedo = true
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.albedo_color = Color(1, 1, 1, 0.45); sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.albedo_color = Color(1, 1, 1, 0.6); sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var smi := MultiMeshInstance3D.new(); smi.multimesh = skids; smi.material_override = sm; smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	smi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5)); add_child(smi)
 	if conditions.wet: _make_rain(conditions)
@@ -277,20 +278,44 @@ func flame(car: Car) -> void:
 		flames.emit(Vector3(x, 0.26 + randf() * 0.06, y), Vector3(car.vx - c * sp + (randf() - 0.5), 0.4 + randf() * 0.6, car.vy - s * sp + (randf() - 0.5)), 0.06 + randf() * 0.1,
 			Color(1.2, 1.6, 5) if hot < 0.3 else Color(5, 1.9, 0.35), 1.0, now)
 
-func skid(Wd: Dictionary, x: float, y: float, gouge: bool) -> void:
+## A tyre mark: a smooth curve through the wheel's path (each new point bends the line through the one before, cut
+## into short pieces so a spin draws an arc, not a chain of sticks), soft grey rubber that darkens with how hard the
+## tyre is sliding - never pitch black.
+func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0) -> void:
+	var cur := Vector2(x, y)
 	if Wd.last_skid == null:
-		Wd.last_skid = Vector2(x, y); return
-	var p: Vector2 = Wd.last_skid; var d := Vector2(x, y) - p; var l := d.length()
-	if l < 0.5: return
-	if l > 3:
-		Wd.last_skid = Vector2(x, y); return
-	var k := skid_k; skid_k = (skid_k + 1) % 1600; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
-	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.24))
-	var sh := bank_T.h_at((x + p.x) / 2, (y + p.y) / 2) if bank_T != null else 0.0
+		Wd.last_skid = cur; Wd.skid_a = null; return
+	var p: Vector2 = Wd.last_skid
+	var l := cur.distance_to(p)
+	if l < 0.35: return
+	if l > 4.0:
+		Wd.last_skid = cur; Wd.skid_a = null; return
+	var a: Vector2 = Wd.skid_a if Wd.skid_a != null else p
+	# a quadratic through the midpoints: from mid(a, p) to mid(p, cur), bending at p
+	var m0 := (a + p) * 0.5 if Wd.skid_a != null else p
+	var m1 := (p + cur) * 0.5
+	var k := clampf((slip - 0.3) / 0.6, 0.0, 1.0)
+	var col := Color(0.6, 0.6, 0.6, 1.0) if gouge else (Color(0.05, 0.052, 0.058, 0.55 + 0.45 * k) if W.wet else Color(0.05, 0.05, 0.055, 0.4 + 0.4 * k))
+	var n := clampi(int(ceil(m0.distance_to(m1) / 0.6)), 1, 3)
+	var prev := m0
+	for q in n:
+		var t := float(q + 1) / n
+		var pt := m0 * (1.0 - t) * (1.0 - t) + p * 2.0 * (1.0 - t) * t + m1 * t * t
+		_skid_piece(prev, pt, gouge, col)
+		prev = pt
+	Wd.skid_a = p
+	Wd.last_skid = cur
+
+func _skid_piece(p0: Vector2, p1: Vector2, gouge: bool, col: Color) -> void:
+	var d := p1 - p0; var l := d.length()
+	if l < 0.01: return
+	var k := skid_k; skid_k = (skid_k + 1) % SKIDS; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
+	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.22))
+	var mx := (p0.x + p1.x) / 2; var my := (p0.y + p1.y) / 2
+	var sh := bank_T.h_at(mx, my) if bank_T != null else 0.0
 	if sh > 0.02: sh += 0.05
-	skids.set_instance_transform(k, Transform3D(b, Vector3((x + p.x) / 2, 0.025 + sh, (y + p.y) / 2)))
-	skids.set_instance_color(k, Color(0.6, 0.6, 0.6) if gouge else (Color(0.02, 0.022, 0.025) if W.wet else Color(0.006, 0.006, 0.006)))
-	Wd.last_skid = Vector2(x, y)
+	skids.set_instance_transform(k, Transform3D(b, Vector3(mx, 0.025 + sh, my)))
+	skids.set_instance_color(k, col)
 
 func crash(sev: float, car: Car) -> void:
 	Sound.crash(sev, car)

@@ -128,6 +128,11 @@ func toast(msg: String, lvl: int) -> void:
 func banner(txt: String) -> void:
 	banner_txt = txt; banner_t = 0.0
 
+## a big call in the middle of the screen for a moment (the yellow, the green), then gone
+var flash_txt := ""; var flash_t := 9.0; var flash_col := Color.WHITE
+func flash(txt: String, col: Color) -> void:
+	flash_txt = txt; flash_t = 0.0; flash_col = col
+
 func update_hud(r, dt: float) -> void:
 	var P = r.player
 	if r.time < 0:
@@ -369,7 +374,7 @@ func _draw_hud() -> void:
 		var c := Color(0.9, 0.2, 0.2, 0.5) if wv.off else (_dmg_col(0.9) if wv.punct else (Color(1, 1, 1, 0.3) if wv.hp > 0.92 else _dmg_col(1.0 - wv.hp)))
 		_fill(Rect2(wx - 2 * u, wy, 4 * u, 8 * u), c)
 	if info.eng < 0.995:
-		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + 24 * u)
+		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + (70 if race.caution != null and (race.caution.is_on() or race.caution.green_t < 2.5 and race.caution.green_t >= 0.0) else 24) * u)
 		_text(ep, "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
 	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	var _mp := Q.t()
@@ -385,9 +390,16 @@ func _draw_hud() -> void:
 			map_cache.append(map_cache[0])
 		draw_polyline(map_cache, Color(0, 0, 0, 0.5), 5.0 * u, true)
 		draw_polyline(map_cache, Color(1, 1, 1, 0.9), 2.4 * u, true)
+		if race.pits != null and P.pit_req and P.pit == 0:
+			var pe: Vector2 = race.T.P(int(race.pits.S0 / race.T.ds) % race.T.N, 0.0)
+			var blink2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+			_dot(off + (pe - map_rect.position) * sc, (3.2 + 1.4 * blink2) * u, Color(GOOD, 0.9))
 		for c in race.cars:
-			if c.is_player: continue
+			if c.is_player or c.towed: continue
 			_dot(off + (Vector2(c.x, c.y) - map_rect.position) * sc, 2.4 * u, Color(c.color))
+		if race.caution != null and race.caution.is_on() and race.caution.pc_state in [1, 2, 3]:
+			var pcp: Vector2 = off + (Vector2(race.caution.pc.x, race.caution.pc.y) - map_rect.position) * sc
+			_dot(pcp, 3.6 * u, Color("1b1d24")); _dot(pcp, 2.6 * u, YEL)
 		var pp: Vector2 = off + (Vector2(P.x, P.y) - map_rect.position) * sc
 		_dot(pp, 4.4 * u, Color.WHITE); _dot(pp, 3.2 * u, MAG)
 	for k in 2:
@@ -423,6 +435,7 @@ func _draw_hud() -> void:
 		tow_v = clampf(Pc.aero_k / 0.4, 0.0, 1.0)
 		if Pc.train_n > 1: tt = ("LEADING LINE x%d" if Pc.train_head == Pc else "DRAFT LINE x%d") % Pc.train_n
 	var ta := smoothstep(0.12, 0.35, tow_v)
+	if race.caution != null and race.caution.is_on(): ta = 0.0   # (no drafting under yellow)
 	if ta > 0.01:
 		var tsz := int(12 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
@@ -460,6 +473,8 @@ func _draw_hud() -> void:
 	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
 	Q.add("h_ctrl", _sw)
 	if race.pits != null: _draw_strategy(u, s, x0, y0)
+	if race.caution != null: _draw_caution(u, s, x0, y0)
+	if race.pits != null: _draw_pit_guide(u, s)
 	# --- start: three lights and a big 3 · 2 · 1 · GO! ---
 	var ty := (74.0 if race.T.kind == "rally" else (124.0 if race.T.kind == "oval" else 12.0)) * u   # (under the pace notes / spotter)
 	if lights_vis:
@@ -515,6 +530,15 @@ func _draw_hud() -> void:
 		var fin := lap_txt == "FINAL LAP"
 		_slant(lr2, Color(YEL if fin else MAG, (1.0 - out) * 0.95), 0.3)
 		_text(Vector2(lr2.position.x, lr2.position.y + 36 * u), lap_txt, int(30 * u), Color(Color("16141d") if fin else Color.WHITE, 1.0 - out), font_i, HORIZONTAL_ALIGNMENT_CENTER, lw)
+	flash_t += get_process_delta_time()
+	if flash_txt != "" and flash_t < 2.2 and banner_txt == "":
+		var fa := clampf(flash_t / 0.12, 0.0, 1.0) * clampf((2.2 - flash_t) / 0.4, 0.0, 1.0)
+		var fk := 1.0 + 0.12 * maxf(0.0, 1.0 - flash_t * 5.0)
+		var fsz := int(28 * u * fk)
+		var fw: float = font_i.get_string_size(flash_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + 70 * u
+		var fr := Rect2(s.x / 2 - fw / 2, s.y * 0.3, fw, 54 * u * fk)
+		_slant(fr, Color(flash_col, 0.92 * fa), 0.3)
+		_text(Vector2(fr.position.x, fr.position.y + 37 * u * fk), flash_txt, fsz, Color(0.08, 0.08, 0.12, fa), font_i, HORIZONTAL_ALIGNMENT_CENTER, fw)
 	if banner_txt != "":
 		var bw2: float = font_i.get_string_size(banner_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(26 * u)).x + 70 * u
 		var brr := Rect2(s.x / 2 - bw2 / 2, s.y * (0.68 if race and race.player and race.player.wrecked else 0.34), bw2, 52 * u)   # a wreck: keep the blast in view
@@ -654,6 +678,63 @@ func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
 		else:
 			_text(pr2.position + Vector2(0, 24 * u), "PIT ROAD" if P.pit == 1 else "PIT EXIT - GO!", int(15 * u), YEL if P.pit == 1 else GOOD, font_i, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
 			_text(pr2.position + Vector2(0, 42 * u), "speed limit 80 km/h - the car's on the limiter", int(9 * u), MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+
+## under yellow: a caution plate under the gauges (what's happening, what's next), and a green flash at the restart
+func _draw_caution(u: float, s: Vector2, x0: float, y0: float) -> void:
+	var cz: Caution = race.caution
+	var r := Rect2(x0, y0 + 96 * u, 176 * u, 40 * u)
+	if cz.is_on():
+		var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0)
+		_slant(r, Color(YEL, 0.88 + 0.1 * blink), 0.14)
+		# a little yellow flag
+		var fp := r.position + Vector2(10 * u, 8 * u)
+		_fill(Rect2(fp.x, fp.y, 2 * u, 24 * u), Color("1f2236"))
+		var wv := sin(Time.get_ticks_msec() / 120.0) * 1.5 * u
+		draw_colored_polygon(PackedVector2Array([fp + Vector2(2 * u, 0), fp + Vector2(17 * u, wv), fp + Vector2(17 * u, 11 * u + wv), fp + Vector2(2 * u, 11 * u)]), Color("ffe14d"))
+		draw_polyline(PackedVector2Array([fp + Vector2(2 * u, 0), fp + Vector2(17 * u, wv), fp + Vector2(17 * u, 11 * u + wv), fp + Vector2(2 * u, 11 * u)]), Color("1f2236"), 1.2 * u, true)
+		var head := "CAUTION · SAFETY CAR" if cz.phase < 3 else ("CAUTION · PACE CAR IN" if cz.phase == 3 else "RESTART")
+		_text(r.position + Vector2(32 * u, 16 * u), head, int(10 * u), Color("1f2236"), font_i)
+		_text(r.position + Vector2(32 * u, 31 * u), cz.status(), int(8 * u), Color(0.12, 0.13, 0.2, 0.85), font_b)
+	elif cz.green_t >= 0.0 and cz.green_t < 2.5:
+		var a := clampf((2.5 - cz.green_t) / 0.6, 0.0, 1.0)
+		_slant(r, Color(GOOD, 0.92 * a), 0.14)
+		_text(r.position + Vector2(0, 26 * u), "GREEN FLAG", int(15 * u), Color(0.08, 0.2, 0.12, a), font_i, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+## coming in to pit: how far to the entry, and whether you're in the lane for it (an arrow by your car if not)
+func _draw_pit_guide(u: float, s: Vector2) -> void:
+	var P = race.player; var T = race.T; var pt: Pits = race.pits
+	if not P.pit_req or P.pit != 0 or P.finished or P.idx < 0 or P.pit_ahead > 650.0: return
+	var d: float = P.pit_ahead
+	var inz: bool = T.out_lat(P.lat_now) < 0.3 * T.hw
+	var near: bool = d < 300.0
+	var r := Rect2(s.x / 2 - 110 * u, s.y - 132 * u, 220 * u, 46 * u)
+	_panel(r, GLASS_HI, 10 * u)
+	_text(r.position + Vector2(12 * u, 18 * u), "PIT ENTRY", int(10 * u), GOOD, font_i)
+	_text(Vector2(r.position.x, r.position.y + 18 * u), "%d m" % int(d), int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12 * u)
+	# distance bar, filling as you get there
+	var bb := Rect2(r.position.x + 12 * u, r.position.y + 24 * u, r.size.x - 24 * u, 4 * u)
+	_fill(bb, Color(1, 1, 1, 0.12)); _fill(Rect2(bb.position, Vector2(bb.size.x * clampf(1.0 - d / 650.0, 0, 1), bb.size.y)), GOOD)
+	var msg := ""; var col := MUTE
+	if inz: msg = "In line for pit road - follow the green arrows"; col = GOOD
+	elif near: msg = "Moving down to the inside..." if race._side_clear(P, P.lat_now, float(T.turn_sg)) else "Car alongside low - wait for the gap"; col = YEL
+	else: msg = "The car moves to the inside for the entry"
+	_text(r.position + Vector2(0, 40 * u), msg, int(8.5 * u), col, font_b, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	# by the car: an arrow pointing down the track toward the inside while you're not in line yet
+	var cam: Camera3D = race.camera
+	if cam == null or inz or not near: return
+	var g := global_position + so
+	var n2 := Vector2(T.nx[P.idx], T.ny[P.idx]) * float(T.turn_sg)
+	var w0 := Vector3(P.ix, P.vis_y + 0.4, P.iy); var w1 := Vector3(P.ix + n2.x * 5.0, P.vis_y + 0.4, P.iy + n2.y * 5.0)
+	if cam.is_position_behind(w0) or cam.is_position_behind(w1): return
+	var s0 := cam.unproject_position(w0) - g; var s1 := cam.unproject_position(w1) - g
+	var dv := (s1 - s0).normalized(); var pv := Vector2(-dv.y, dv.x)
+	var bob := (0.5 + 0.5 * sin(Time.get_ticks_msec() / 150.0)) * 6.0 * u
+	var base := s0 + dv * (26 * u + bob)
+	var tip := base + dv * 16 * u
+	var poly := PackedVector2Array([tip, base + pv * 11 * u, base + pv * 4 * u, base - dv * 10 * u + pv * 4 * u, base - dv * 10 * u - pv * 4 * u, base - pv * 4 * u, base - pv * 11 * u])
+	draw_colored_polygon(poly, Color(GOOD, 0.95))
+	poly.append(tip)
+	draw_polyline(poly, Color(0.05, 0.2, 0.1, 0.8), 1.5 * u, true)
 
 const RADAR_M := 14.0   # metres from the centre to the rim
 

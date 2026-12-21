@@ -1231,6 +1231,30 @@ func _styleframe(spec: String) -> void:
 	if pshot >= 0 and R.pits != null:
 		R.player.pit_req = true; R.player.pit_svc = "4"
 		for k in 4: R.cars[(k * 3 + 1) % R.cars.size()].pit_req = true
+	var czshot := -1
+	for a4 in argv: if a4.begins_with("--czshot="): czshot = int(a4.substr(9))
+	if czshot >= 0 and R.caution != null:
+		while R.time < float(p[3]): R._update(1.0 / 60.0)
+		var od4 := R.order(); var vc4: Car = od4[mini(5, od4.size() - 1)]
+		if vc4.is_player: vc4 = od4[mini(6, od4.size() - 1)]
+		vc4.dmg.engine = 0.0; vc4.wrecked = true
+		var cz4: Caution = R.caution
+		while R.time < 600.0 and not (cz4.phase >= czshot and cz4.t_phase > (1.0 if czshot != 1 else 3.0) and (czshot != 2 or cz4.pc_state == 2)): R._update(1.0 / 60.0)
+		print("CZSHOT phase %d pc %d t %.1f" % [cz4.phase, cz4.pc_state, R.time])
+		if argv.has("--pcview"): R.player = cz4.pc; R.paused = true
+	if argv.has("--spinshot"):
+		while R.time < float(p[3]): R._update(1.0 / 60.0)
+		var P5 := R.player; P5.w += 2.6; P5.spin_t = 1.0
+		var t5 := R.time
+		while R.time < t5 + 2.2: R._update(1.0 / 60.0)
+		R.paused = true
+	var pnear := argv.has("--pitnear")
+	if pnear and R.pits != null:
+		R.player.pit_req = true
+		while R.time < 400.0 and (R.time < float(p[3]) or not (R.player.pit_ahead < 170.0 and R.player.pit_ahead > 120.0)): R._update(1.0 / 60.0)
+		var Pz := R.player
+		if R.caution != null: print("PITNEAR cz phase %d t %.0f count %d pit %d req %s laps %d/%d" % [R.caution.phase, R.caution.t, R.caution.count, Pz.pit, str(Pz.pit_req), Pz.laps, R.cfg.laps])
+		print("PITNEAR lat %.1f isg %d n (%.2f %.2f) t (%.2f %.2f) ahead %.0f hw %.1f" % [Pz.lat_now, R.T.turn_sg, R.T.nx[Pz.idx], R.T.ny[Pz.idx], R.T.tx[Pz.idx], R.T.ty[Pz.idx], Pz.pit_ahead, R.T.hw])
 	while R.time < float(p[3]) or (pshot >= 0 and R.time < 400.0 and not (R.player.pit == pshot and (pshot != 2 or R.player.pit_t > 3.0))): R._update(1.0 / 60.0)
 	if argv.has("--progs"):
 		for c in R.order(): print("PROG %s prog=%d laps=%d idx=%d spd=%.0f fwd=%.0f hd=%.2f thd=%.2f" % [c.name, c.prog, c.laps, c.idx, c.speed, c.fwd_speed, c.hd, atan2(R.T.ty[c.idx], R.T.tx[c.idx])])
@@ -1407,7 +1431,57 @@ func _packstat(trk: String) -> void:
 			for c4 in R.cars: avg += c4.speed
 			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
+		for av2 in argv:
+			if av2.begins_with("--wreckat=") and steps == int(float(av2.substr(10)) * 60):
+				var od2 := R.order(); var vc: Car = od2[mini(8, od2.size() - 1)]
+				if vc.is_player: vc = od2[mini(9, od2.size() - 1)]
+				vc.dmg.engine = 0.0; vc.wrecked = true; vc.w += 1.5
+				print("  WRECK forced: %s lat %.1f spd %.0f" % [vc.name, vc.lat_now, vc.speed * 3.6])
+		var _h0 := 0
+		for c5 in R.cars: _h0 += c5.hits
 		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
+		if R.caution != null:
+			var cz: Caution = R.caution
+			var _h1 := 0
+			for c5 in R.cars: _h1 += c5.hits
+			if cz.is_on(): set_meta("cz_hits", int(get_meta("cz_hits", 0)) + _h1 - _h0)
+			if cz.is_on() and cz.t > Caution.TAKE + 1.0:
+				for c8: Car in R.cars:
+					if c8.wrecked and not c8.has_meta("wr_seen"): c8.set_meta("wr_seen", true); print("  t=%.1f WRECK UNDER YELLOW %s pit %d spd %.0f" % [t, c8.name, c8.pit, c8.speed * 3.6]); set_meta("cz_wr", int(get_meta("cz_wr", 0)) + 1)
+			for c8: Car in R.cars:
+				if c8.wrecked: c8.set_meta("wr_seen", true)
+			if cz.is_on() and argv.has("--czdbg"):
+				for c7: Car in R.cars:
+					if c7.hits != int(c7.get_meta("h_was", c7.hits)) and int(get_meta("czp", 0)) < 60 and cz.t > 6.0:
+						set_meta("czp", int(get_meta("czp", 0)) + 1)
+						var ln7 := 0 if cz.lanes[0].has(c7) else (1 if cz.lanes[1].has(c7) else -1)
+						var sl7: int = cz.lanes[ln7].find(c7) if ln7 >= 0 else -1
+						var pre := ""
+						if sl7 > 0:
+							var o7: Car = cz.lanes[ln7][sl7 - 1]
+							pre = "pre %s d %.1f v %.0f lat %.1f" % [o7.name, cz.behind(c7) - cz.behind(o7), o7.speed * 3.6, o7.lat_now]
+						print("     HIT t=%.1f ph%d %s spd %.0f lat %.1f behind %.0f lane %d slot %d pit %d sv %.0f thr %.2f brk %.2f | %s" % [t, cz.phase, c7.name, c7.speed * 3.6, c7.lat_now, cz.behind(c7), ln7, sl7, c7.pit, float(cz.sc_speed.get(c7, 0.0)) * 3.6, c7.throttle, c7.brake, pre])
+					c7.set_meta("h_was", c7.hits)
+				if steps % 240 == 0:
+					var worst: Car = null; var we := -1.0
+					for k5 in 2:
+						for i5 in cz.lanes[k5].size():
+							var c6: Car = cz.lanes[k5][i5]
+							var e6 := absf(cz.behind(c6) - (Caution.PC_GAP + i5 * Caution.ROWG))
+							if e6 > we: we = e6; worst = c6
+					if worst != null: print("     WORST %s err %.0f spd %.1f lat %.1f stuck %.1f facing %.2f thr %.2f brk %.2f lost %s spin %.2f" % [worst.name, we, worst.speed, worst.lat_now, float(cz.stuck.get(worst, 0.0)), absf(wrapf(worst.hd - atan2(R.T.ty[worst.idx], R.T.tx[worst.idx]), -PI, PI)), worst.throttle, worst.brake, str(worst.lost), worst.spin_t])
+			if cz.phase != int(get_meta("cz_ph", 0)):
+				print("  t=%.1f CAUTION phase %d -> %d (pc %d) laps %d" % [t, int(get_meta("cz_ph", 0)), cz.phase, cz.pc_state, R.cfg.laps])
+				set_meta("cz_ph", cz.phase)
+			if cz.is_on() and steps % 120 == 0:
+				var emax := 0.0; var nl := 0; var wr := 0
+				for k5 in 2:
+					for i5 in cz.lanes[k5].size():
+						var c6: Car = cz.lanes[k5][i5]; nl += 1
+						emax = maxf(emax, absf(cz.behind(c6) - (Caution.PC_GAP + i5 * Caution.ROWG)))
+				for c6 in R.cars: if c6.wrecked and not c6.towed: wr += 1
+				var Pq: Car = R.player
+				print("     cz ph%d pc%d lines %d/%d maxerr %.0f wrecks %d | you lane %d spd %.0f behind %.0f pit %d" % [cz.phase, cz.pc_state, cz.lanes[0].size(), cz.lanes[1].size(), emax, wr, 0 if cz.lanes[0].has(Pq) else (1 if cz.lanes[1].has(Pq) else -1), Pq.speed * 3.6, cz.behind(Pq), Pq.pit])
 		if R.pits != null and steps % 600 == 0:
 			var Pp: Car = R.player
 			print("  t=%.0f YOU lap %d pit %d req %s r %.0f lat %.1f spd %.0f fuel %.2f wear %.2f" % [t, Pp.laps, Pp.pit, str(Pp.pit_req), R.pits.rel(Pp), Pp.lat_now, Pp.speed * 3.6, Pp.fuel, Pp.wear])
@@ -1455,6 +1529,7 @@ func _packstat(trk: String) -> void:
 		hits += c.hits
 		if c.wrecked: wrecks += 1
 	print("PACK %s update %.2f ms per step" % [trk, upd_us / 1000.0 / maxf(1, steps)])
+	if R.caution != null: print("CAUTIONS %s: %d, hits under yellow %d, wrecks under yellow %d, laps now %d, towed %d" % [trk, R.caution.count, int(get_meta("cz_hits", 0)), int(get_meta("cz_wr", 0)), R.cfg.laps, R.cars.filter(func(q): return q.towed).size()])
 	if R.pits != null:
 		var od := R.order(); var ln := "PITS %s:" % trk
 		for q in od.size():
