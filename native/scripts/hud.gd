@@ -403,9 +403,15 @@ func _draw_hud() -> void:
 		_slant(Rect2(bx + k * segw, by, segw - 1.5 * u, 5 * u), c, 0.5)
 	# --- slipstream tag above the speed, with the tow strength as a bar ---
 	var tow_v: float = info.get("tow", 0.0)
+	var tt := "SLIPSTREAM"
+	if race.T.kind == "oval":
+		# on an oval: how much the air is helping you, and the line you're part of (the longer, the quicker)
+		var Pc = race.player
+		tow_v = clampf(Pc.aero_k / 0.4, 0.0, 1.0)
+		if Pc.train_n > 1: tt = ("LEADING LINE x%d" if Pc.train_head == Pc else "DRAFT LINE x%d") % Pc.train_n
 	var ta := smoothstep(0.12, 0.35, tow_v)
 	if ta > 0.01:
-		var tt := "SLIPSTREAM"; var tsz := int(12 * u)
+		var tsz := int(12 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
 		var tr := Rect2(s.x / 2 - (tws + 28 * u) / 2, sy - ssz - 16 * u, tws + 28 * u, 21 * u)
 		_slant(tr, Color(0.45, 0.66, 0.86, 0.75 * ta))

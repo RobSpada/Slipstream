@@ -1270,6 +1270,13 @@ func _packstat(trk: String) -> void:
 	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 30, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.active = false
 	var pbot := AIDriver.new(R.player, R.T, 0.9)
+	if argv.has("--ovalinfo"):
+		var Ls := R.T.lanes(); var ln := "OVALINFO %s top %.0f km/h, len %.0f m | corner min per lane:" % [trk, R.player.top_speed() * 3.6, R.T.N * R.T.ds]
+		for k in Ls.size():
+			var mn := 1e9
+			for v in (pbot.lane_prof[k] as PackedFloat32Array): mn = minf(mn, v)
+			ln += " %.1f:%.0f" % [Ls[k], mn * 3.6]
+		print(ln); get_tree().quit(); return
 	if argv.has("--botpack"): R.ais.append(pbot)
 	else: R.test_gas = true
 	var lanes := {}; var changes := 0; var draft_t := 0.0; var samples := 0; var hits0 := 0
@@ -1281,6 +1288,13 @@ func _packstat(trk: String) -> void:
 	while steps < 60 * 90:
 		var t := steps / 60.0
 		R.test_steer = 99.0
+		if argv.has("--leader") or argv.has("--human"):
+			# a decent driver: holds the gas, lifts/brakes for a turn it can't take flat at its height on the banking
+			var P3: Car = R.player
+			if P3.idx >= 0:
+				var jj := (P3.idx + 3) % R.T.N
+				var lim: float = (pbot.lane_prof[R.T.lane_near(P3.lat_now)] as PackedFloat32Array)[jj] * sqrt(1.0 + 0.45 * P3.aero_k) * 1.01
+				R.test_pedal = Vector2(1.0, 0.0) if P3.speed < lim else (Vector2(0.0, 0.0) if P3.speed < lim + 2.0 else Vector2(0.0, 0.5))
 		if argv.has("--leader"):
 			if steps % 300 == 0:
 				var od := R.order(); var ln := "  leader t=%.0f pos %d spd %.0f lat %.1f ak %.2f |" % [t, od.find(R.player) + 1, R.player.speed * 3.6, R.player.lat_now, R.player.aero_k]

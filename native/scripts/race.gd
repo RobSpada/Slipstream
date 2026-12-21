@@ -128,7 +128,7 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
-	if T.kind == "oval": hud.toast("Oval: steer to move across · too fast for the turn and you slide up: balance gas and brake · the longer the draft line, the faster it goes · watch the spotter", 1)
+	if T.kind == "oval": hud.toast("Oval: alone you're slow - get in a draft line, the longer the faster · too fast for a turn and you slide up: work the gas and brake · watch the spotter", 1)
 	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
 	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
 
@@ -1799,6 +1799,7 @@ func _set_quality(l: int) -> void:
 ## cushioned - and you keep your line through the corner. It never stops a deliberate move: steering firmly
 ## toward the other car for a moment, or closing on it fast, and contact happens as normal.
 var test_gas := false
+var test_pedal := Vector2(-1, 0)   # tester: x = throttle, y = brake, set from outside each frame (x < 0: off)
 var p_prof: Array = []   # oval: the player's car's corner speed per groove, per sample
 var test_steer := 99.0          # tester: a fixed steering input instead of the touch controls (99 = off)
 var assist_on := 0.0            # how hard the assist is working right now (0..1), for the HUD and tests
@@ -1904,6 +1905,7 @@ func _update(dt: float) -> void:
 	else: P.throttle = 0; P.brake = 0
 	# (after the pedals: the corner assist eases the throttle you're holding)
 	if oval: _lane_drive(P, P.steer_in, dt)
+	if test_pedal.x >= 0.0: P.throttle = test_pedal.x; P.brake = test_pedal.y
 	acc += dt
 	var steps := 0
 	var max_steps := 6 if Q.low else 10   # up to 50 ms of catch-up: a heavy crash frame no longer puts the race into slow motion
@@ -2404,8 +2406,10 @@ func _tow(h: float) -> void:
 	for c: Car in cars:
 		var L := int(size.get(c.train_head, 1))
 		c.train_n = L
-		var a := 0.17 * c.tow + 0.06 * c.push_k + 0.04 * float(mini(L, 8) - 1)
-		c.aero_k = move_toward(c.aero_k, minf(0.34, a), h * 0.6)
+		# (a car on its own is properly slow: a line of five is ~10% quicker down the straights than a lone car,
+		# its leader included, and carries more through the turns - two cars working together beat one)
+		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1)
+		c.aero_k = move_toward(c.aero_k, minf(0.46, a), h * 0.8)
 
 func P_clean(c: Car) -> bool:
 	return c.hits == _lap_hits and _lap_off < 0.5

@@ -151,7 +151,7 @@ func step(dt: float, T: Track) -> void:
 	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0   # (on a stage the verge is loose too, not much worse)
 	bank_gk = T.gk_at(idx, lat_now) if T != null and idx >= 0 else 1.0
 	# in a draft line through a turn the car's carried along by the pack's air: a little more speed holds
-	if oval_aero: bank_gk *= 1.0 + 0.3 * aero_k
+	if oval_aero: bank_gk *= 1.0 + 0.45 * aero_k
 	var thr := throttle; var brk := brake
 	if wrecked:
 		thr = 0.0; brk = maxf(brk, 0.15)
