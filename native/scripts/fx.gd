@@ -20,8 +20,23 @@ class PSys:
 var W: Dictionary
 var now := 0.0
 var sparks: PSys; var flames: PSys; var glass: PSys; var smoke: PSys; var spray: PSys; var confetti_s: PSys; var fireworks: PSys
-var skids: MultiMesh; var skid_k := 0
-const SKIDS := 3600
+var skid_mat: ShaderMaterial; var skid_wet := false
+var skid_live: Array = []      # ribbons being laid right now
+var skid_done: Array = []      # finished pieces waiting to be merged into one mesh
+var skid_old: Array = []       # merged meshes, oldest first (the oldest go when there are too many)
+const SKID_N := 28             # points per ribbon piece
+const SKID_W := 0.21           # half width (a tyre's contact patch)
+const SKID_SH := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled;
+void fragment() {
+	// rubber in the surface: soft at the edges, even along the line
+	float e = 1.0 - pow(abs(UV.y * 2.0 - 1.0), 2.5);
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.92;
+	ALPHA = COLOR.a * e;
+}
+"""
 var debris_list: Array = []
 var shake := 0.0
 var rumble_k := 0.0   # fine, fast camera buzz: kerbs, scraping a wall, rubbing doors (decays in a few frames)
@@ -46,15 +61,10 @@ func setup(conditions: Dictionary, T: Track, dot: Texture2D) -> void:
 	# the finish party: same two shaders as the sparks and the spray, so nothing new to compile at the flag
 	confetti_s = _psys(360, mix_sh, dot, { "gravity": 1.6, "drag": 1.4, "s0": 0.6, "grow": 0.0, "a0": 1.0, "fade_in": 30.0 })
 	fireworks = _psys(420, add_sh, dot, { "gravity": 3.0, "drag": 1.6, "s0": 0.9, "grow": -0.5, "a0": 1.0, "fade_in": 40.0 })
-	# skid marks
-	skids = MultiMesh.new(); skids.transform_format = MultiMesh.TRANSFORM_3D; skids.use_colors = true
-	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; skids.mesh = q
-	skids.instance_count = SKIDS; skids.visible_instance_count = 1
-	skids.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), Vector3(0, -50, 0))); skids.set_instance_color(0, Color(0, 0, 0, 0))
-	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.vertex_color_use_as_albedo = true
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.albedo_color = Color(1, 1, 1, 0.6); sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var smi := MultiMeshInstance3D.new(); smi.multimesh = skids; smi.material_override = sm; smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	smi.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5)); add_child(smi)
+	# tyre marks: ribbons of rubber laid into the tarmac (see skid)
+	var sk := Shader.new(); sk.code = SKID_SH
+	skid_mat = ShaderMaterial.new(); skid_mat.shader = sk
+	skid_wet = conditions.get("wet", false)
 	if conditions.wet: _make_rain(conditions)
 
 ## the cartoon puff (bumpy outline, ink rim, highlight), drawn once
@@ -278,44 +288,108 @@ func flame(car: Car) -> void:
 		flames.emit(Vector3(x, 0.26 + randf() * 0.06, y), Vector3(car.vx - c * sp + (randf() - 0.5), 0.4 + randf() * 0.6, car.vy - s * sp + (randf() - 0.5)), 0.06 + randf() * 0.1,
 			Color(1.2, 1.6, 5) if hot < 0.3 else Color(5, 1.9, 0.35), 1.0, now)
 
-## A tyre mark: a smooth curve through the wheel's path (each new point bends the line through the one before, cut
-## into short pieces so a spin draws an arc, not a chain of sticks), soft grey rubber that darkens with how hard the
-## tyre is sliding - never pitch black.
+## A tyre mark is one continuous ribbon along the wheel's path - no pieces laid end to end, so no joins and no
+## dashes - in a see-through dark grey that darkens with how hard the tyre is sliding, softened at its edges and
+## faded in where it starts and out where it ends, so it reads as rubber laid into the tarmac. Ribbons are cut into
+## short pieces as they're laid (each piece continues exactly where the last ended); finished pieces are merged
+## into one mesh at a time, and the oldest marks go once there are a lot.
 func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0) -> void:
 	var cur := Vector2(x, y)
-	if Wd.last_skid == null:
-		Wd.last_skid = cur; Wd.skid_a = null; return
-	var p: Vector2 = Wd.last_skid
-	var l := cur.distance_to(p)
-	if l < 0.35: return
-	if l > 4.0:
-		Wd.last_skid = cur; Wd.skid_a = null; return
-	var a: Vector2 = Wd.skid_a if Wd.skid_a != null else p
-	# a quadratic through the midpoints: from mid(a, p) to mid(p, cur), bending at p
-	var m0 := (a + p) * 0.5 if Wd.skid_a != null else p
-	var m1 := (p + cur) * 0.5
+	var rb = Wd.get("rib")
+	if rb != null and Vector2(rb.last.x, rb.last.z).distance_to(cur) > 4.0:
+		skid_end(Wd); rb = null
 	var k := clampf((slip - 0.3) / 0.6, 0.0, 1.0)
-	var col := Color(0.6, 0.6, 0.6, 1.0) if gouge else (Color(0.05, 0.052, 0.058, 0.55 + 0.45 * k) if W.wet else Color(0.05, 0.05, 0.055, 0.4 + 0.4 * k))
-	var n := clampi(int(ceil(m0.distance_to(m1) / 0.6)), 1, 3)
-	var prev := m0
-	for q in n:
-		var t := float(q + 1) / n
-		var pt := m0 * (1.0 - t) * (1.0 - t) + p * 2.0 * (1.0 - t) * t + m1 * t * t
-		_skid_piece(prev, pt, gouge, col)
-		prev = pt
-	Wd.skid_a = p
-	Wd.last_skid = cur
+	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.1, 0.1, 0.11, 0.24 + 0.3 * k) if skid_wet else Color(0.14, 0.14, 0.15, 0.16 + 0.3 * k))
+	var h := (bank_T.h_at(x, y) + (0.07 if bank_T.h_at(x, y) > 0.02 else 0.02)) if bank_T != null else 0.02
+	var p3 := Vector3(x, h, y)
+	if rb == null:
+		rb = { "pts": PackedVector3Array([p3]), "cols": PackedColorArray([Color(col, 0.0)]), "last": p3, "prev": null, "mi": null, "dirty": false, "acc": 0.0 }
+		Wd["rib"] = rb; skid_live.append(rb)
+		return
+	if Vector2(rb.last.x, rb.last.z).distance_to(cur) < 0.4: return
+	# (packed arrays are values: take them out, add, put them back)
+	var pa: PackedVector3Array = rb.pts; var ca: PackedColorArray = rb.cols
+	pa.append(p3); ca.append(col); rb.pts = pa; rb.cols = ca
+	rb.last = p3; rb.dirty = true
+	if pa.size() >= SKID_N:
+		# this piece is full: keep it, and carry the line on from its last point
+		var pts: PackedVector3Array = rb.pts; var cols: PackedColorArray = rb.cols
+		_rib_build(rb)
+		skid_live.erase(rb); skid_done.append(rb)
+		var nb := { "pts": PackedVector3Array([pts[pts.size() - 1]]), "cols": PackedColorArray([cols[cols.size() - 1]]), "last": p3, "prev": pts[pts.size() - 2], "mi": null, "dirty": false, "acc": 0.0 }
+		Wd["rib"] = nb; skid_live.append(nb)
+		if skid_done.size() >= 12: _rib_merge()
 
-func _skid_piece(p0: Vector2, p1: Vector2, gouge: bool, col: Color) -> void:
-	var d := p1 - p0; var l := d.length()
-	if l < 0.01: return
-	var k := skid_k; skid_k = (skid_k + 1) % SKIDS; skids.visible_instance_count = maxi(skids.visible_instance_count, k + 1)
-	var b := Basis(Vector3.UP, -atan2(d.y, d.x)) * Basis.from_scale(Vector3(l, 1, 0.12 if gouge else 0.22))
-	var mx := (p0.x + p1.x) / 2; var my := (p0.y + p1.y) / 2
-	var sh := bank_T.h_at(mx, my) if bank_T != null else 0.0
-	if sh > 0.02: sh += 0.05
-	skids.set_instance_transform(k, Transform3D(b, Vector3(mx, 0.025 + sh, my)))
-	skids.set_instance_color(k, col)
+## the wheel's gripping again: fade the ribbon out over its last point
+func skid_end(Wd: Dictionary) -> void:
+	var rb = Wd.get("rib")
+	Wd["rib"] = null
+	if rb == null: return
+	var cols: PackedColorArray = rb.cols
+	if cols.size() < 2:
+		skid_live.erase(rb)
+		if rb.mi != null: (rb.mi as Node).queue_free()
+		return
+	cols[cols.size() - 1] = Color(cols[cols.size() - 1], 0.0); rb.cols = cols
+	_rib_build(rb)
+	skid_live.erase(rb); skid_done.append(rb)
+	if skid_done.size() >= 12: _rib_merge()
+
+func _rib_arrays(rb: Dictionary, V: PackedVector3Array, C: PackedColorArray, U: PackedVector2Array, Nn: PackedVector3Array, I: PackedInt32Array, along0: float) -> float:
+	var pts: PackedVector3Array = rb.pts; var cols: PackedColorArray = rb.cols
+	var n := pts.size(); var base := V.size(); var along := along0
+	for q in n:
+		var a: Vector3 = pts[q - 1] if q > 0 else (rb.prev if rb.prev != null else pts[q])
+		var b: Vector3 = pts[q + 1] if q < n - 1 else pts[q]
+		var tg := Vector2(b.x - a.x, b.z - a.z)
+		if tg.length() < 0.001: tg = Vector2(1, 0)
+		tg = tg.normalized()
+		var sd := Vector3(-tg.y, 0.0, tg.x) * SKID_W
+		if q > 0: along += Vector2(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z).length()
+		V.append(pts[q] - sd); V.append(pts[q] + sd)
+		C.append(cols[q]); C.append(cols[q])
+		U.append(Vector2(along, 0.0)); U.append(Vector2(along, 1.0))
+		Nn.append(Vector3.UP); Nn.append(Vector3.UP)
+		if q > 0:
+			var o := base + (q - 1) * 2
+			I.append_array(PackedInt32Array([o, o + 1, o + 2, o + 1, o + 3, o + 2]))
+	return along
+
+func _rib_mesh(list: Array) -> ArrayMesh:
+	var V := PackedVector3Array(); var C := PackedColorArray(); var U := PackedVector2Array(); var Nn := PackedVector3Array(); var I := PackedInt32Array()
+	for rb in list: _rib_arrays(rb, V, C, U, Nn, I, 0.0)
+	if I.is_empty(): return null
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_INDEX] = I
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+func _rib_build(rb: Dictionary) -> void:
+	rb.dirty = false
+	var m := _rib_mesh([rb])
+	if m == null: return
+	if rb.mi == null:
+		var mi := MeshInstance3D.new(); mi.material_override = skid_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi); rb.mi = mi
+	(rb.mi as MeshInstance3D).mesh = m
+
+## finished pieces become one mesh (one draw); past ~2.5 km of marks the oldest are wiped
+func _rib_merge() -> void:
+	var m := _rib_mesh(skid_done)
+	for rb in skid_done:
+		if rb.mi != null: (rb.mi as Node).queue_free()
+	skid_done.clear()
+	if m == null: return
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = skid_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi); skid_old.append(mi)
+	while skid_old.size() > 24: (skid_old.pop_front() as Node).queue_free()
+
+## the ribbons being laid are redrawn a few times a second, not on every point
+func _skid_tick(dt: float) -> void:
+	for rb in skid_live:
+		if not rb.dirty: continue
+		rb.acc += dt
+		if rb.acc > 0.08: rb.acc = 0.0; _rib_build(rb)
 
 func crash(sev: float, car: Car) -> void:
 	Sound.crash(sev, car)
@@ -369,6 +443,7 @@ func _aabb(n: Node3D) -> AABB:
 	return ab
 
 func update(dt: float, focus: Vector2) -> void:
+	_skid_tick(dt)
 	now += dt; budget = 60 if Q.low else 120
 	for s in [sparks, flames, glass, smoke, spray, confetti_s, fireworks]:
 		if s == null: continue

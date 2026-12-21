@@ -86,10 +86,14 @@ func frame(dt: float) -> void:
 				if ahead > 220.0 and ahead < 520.0:
 					c.pit_lap = c.laps
 					_ai_call(c)
-			if c.pit_req and r < (32.0 if c.is_player else 25.0) and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
+			if c.pit_req and r < 32.0 and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
 				var inside := T.out_lat(c.lat_now) < (0.3 if c.is_player else 0.15) * T.hw
-				if inside: _enter(c)
-				elif r < (24.0 if c.is_player else 18.0): pass   # (still time to dive in)
+				# (one at a time: a car already turning in right beside or just ahead keeps the way)
+				var clear := true
+				for o: Car in R.cars:
+					if o != c and o.pit == 1 and rel(o) > r and rel(o) < r + 7.0 and absf(o.lat_now - c.lat_now) < 2.6: clear = false; break
+				if inside and clear: _enter(c)
+				elif r < 24.0: pass   # (still time to dive in)
 				elif not c.is_player:
 					if Q.flag("pitsim") and not warned.has("m" + c.name + str(c.laps)): warned["m" + c.name + str(c.laps)] = true; print("  MISS %s lap %d lat %.1f fuel %.2f" % [c.name, c.laps, c.lat_now, c.fuel])
 				elif not warned.has("miss%d" % c.laps):
@@ -171,6 +175,17 @@ func control(c: Car, h: float) -> void:
 				if c.is_player: R.p_lane = -1; R.hud.toast("Back out - go!", 0)
 				else: _ai_rejoin(c)
 				return
+	# where pit road bends (on a short oval it runs round the turns, tight on the inside): no faster than the tyres
+	# can hold on the flat, braking in time for what's coming
+	if c.pit != 2:
+		for k in 9:
+			var dd := k * 6.0
+			var ii := (c.idx + int(dd / T.ds)) % T.N
+			var kk := absf(T.curv[ii])
+			if kk < 0.0005: continue
+			var rr := maxf(8.0, 1.0 / kk - path_lat(r + dd))
+			var vl := sqrt(0.7 * Car.G * rr)
+			vt = minf(vt, sqrt(vl * vl + 2.0 * 6.0 * dd))
 	# give way to whoever's in front on pit road
 	for o: Car in R.cars:
 		if o == c or o.pit == 0: continue
@@ -190,6 +205,12 @@ func control(c: Car, h: float) -> void:
 			if absf(o.lat_now - myl) > 3.4: continue
 			if d2 > 0.0 and d2 < 12.0: vt = minf(vt, o.speed + (d2 - 7.0) * 0.6)
 			elif d2 <= 0.0 and d2 > -60.0 and (-d2 < 7.0 or -d2 / maxf(0.5, o.speed - c.speed) < 1.3): vt = minf(vt, 3.0)
+	c.steer_in = AIDriver.lane_steer(c, T, isg * lat)
+	# (pit road is driven for the car: a light hand keeps it on its line round the tight inside of the turns)
+	if c.idx >= 0 and r > 0.0 and c.spin_t <= 0.0:
+		var lnow2 := T.lateral_at(c.idx, c.x, c.y)
+		var dl2 := clampf(isg * lat - lnow2, -1.5 * h, 1.5 * h)
+		c.x += T.nx[c.idx] * dl2; c.y += T.ny[c.idx] * dl2
 	if c.speed < vt - 0.6: c.throttle = clampf((vt - c.speed) / 4.0, 0.25, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 4.0, 0.15, 1.0)
 	else: c.throttle = 0.3; c.brake = 0.0
@@ -453,12 +474,22 @@ func build(road_mat: Material, dim: float) -> void:
 		if r > total + 6.0: return null
 		var lo := T.hw + 7.5; var hi := T.hw + 15.0
 		var pl := path_lat(r)
+		# (the ramps run unbroken from the track's edge, across the apron, into pit lane)
 		if r < RIN:
-			lo = maxf(T.hw + 5.4, pl - 3.4); hi = maxf(lo + 0.5, pl + 3.4 + 2.0 * smoothstep(RIN * 0.5, RIN, r))
+			lo = maxf(T.hw - 0.05, pl - 3.4); hi = maxf(lo + 0.5, pl + 3.4 + 2.0 * smoothstep(RIN * 0.5, RIN, r))
 		elif r >= lane_len:
-			lo = maxf(T.hw + 5.4, pl - 3.4); hi = maxf(lo + 0.5, pl + 3.4)
-		if hi <= T.hw + 5.5: return null
-		return [T.P(i, isg * lo), T.P(i, isg * hi), tar, 0.021], road_mat)
+			lo = maxf(T.hw - 0.05, pl - 3.4); hi = maxf(lo + 0.5, pl + 3.4)
+		if hi <= T.hw + 0.3: return null
+		return [T.P(i, isg * lo), T.P(i, isg * hi), tar, 0.024], road_mat)
+	# white edge lines down both sides of the ramps
+	for e2: float in [-3.4, 3.4]:
+		R.strip(func(i):
+			var r: float = at_r.call(i)
+			if not ((r > 2.0 and r < RIN) or (r > lane_len and r < total - 2.0)): return null
+			var pl2 := path_lat(r)
+			var w2 := pl2 + e2 + (2.0 * smoothstep(RIN * 0.5, RIN, r) if (e2 > 0.0 and r < RIN) else 0.0)
+			if w2 < T.hw + 0.1: return null
+			return [T.P(i, isg * (w2 - 0.12)), T.P(i, isg * (w2 + 0.12)), white, 0.027], road_mat)
 	# lane line between the fast lane and the boxes, and the speed-limit lines across the lane at each end
 	R.strip(func(i):
 		var r: float = at_r.call(i)
@@ -489,36 +520,20 @@ func build(road_mat: Material, dim: float) -> void:
 		B.box(p0.distance_to(p1) + 0.05, 0.12, 0.44, mid.x, 1.0, mid.y, cap, "t", 0, -yaw, 0)
 		rr2 += 6.0
 	var mi := MeshInstance3D.new(); mi.mesh = B.build(); mi.material_override = R.vc_mat(null, 0.85); R.add_child(mi)
-	# the way in, painted on the track: PIT and an arrow on the inside lane before the entry, and a dashed line
-	# where pit road splits off
-	var dash := Geo.Builder.new()
-	var rr3 := -45.0
-	while rr3 < RIN * 0.7:
-		var lt := (path_lat(maxf(rr3, 0.0)) if rr3 >= 0.0 else T.hw - 1.8) - 3.0
-		var i0 := int(wrapf(S0 + rr3, 0.0, lapm) / T.ds) % T.N; var i1 := (i0 + maxi(1, int(3.0 / T.ds))) % T.N
-		var p0 := T.P(i0, isg * lt); var p1 := T.P(i1, isg * ((path_lat(maxf(rr3 + 3.0, 0.0)) if rr3 >= -3.0 else T.hw - 1.8) - 3.0)); var mid := (p0 + p1) * 0.5
-		var hh := T.surf_h(float(i0), isg * lt) + 0.035
-		dash.box(p0.distance_to(p1), 0.01, 0.22, mid.x, hh, mid.y, white, "t", 0, -atan2(p1.y - p0.y, p1.x - p0.x), 0)
-		rr3 += 6.0
-	var dmi := MeshInstance3D.new(); dmi.mesh = dash.build(); dmi.material_override = R.vc_mat(null, 0.9); dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; R.add_child(dmi)
-	for e in [[-95.0, "PIT"], [-62.0, ">>"]]:
-		var i := int(wrapf(S0 + float(e[0]), 0.0, lapm) / T.ds) % T.N
-		var la := isg * (T.hw * 0.55)
-		var p := T.P(i, la)
-		var lb := Label3D.new(); lb.text = e[1]; lb.font_size = 200; lb.pixel_size = 0.014; lb.modulate = Color(0.98, 0.85, 0.3, 0.9) * dim
-		lb.outline_size = 0; lb.position = Vector3(p.x, T.surf_h(float(i), la) + 0.06, p.y)
-		lb.rotation = Vector3(-PI / 2, -atan2(T.ty[i], T.tx[i]), 0)
-		lb.shaded = false; lb.double_sided = true
-		R.add_child(lb)
 	_build_guide()
 	# PIT IN / PIT OUT painted on the road
-	for e in [[RIN * 0.55, "PIT IN"], [lane_len + ROUT * 0.45, "PIT OUT"]]:
+	# (heavy letters, laid so they read the right way up on screen: the camera never turns)
+	var fv := FontVariation.new(); fv.base_font = load("res://fonts/Saira.ttf"); fv.variation_embolden = 1.1
+	for e in [[RIN + 14.0, "PIT IN"], [lane_len - 2.0, "PIT OUT"]]:
 		var i := int(wrapf(S0 + float(e[0]), 0.0, lapm) / T.ds) % T.N
-		var p := T.P(i, isg * path_lat(float(e[0])))
-		var lb := Label3D.new(); lb.text = e[1]; lb.font_size = 160; lb.pixel_size = 0.012; lb.modulate = Color(1, 1, 1, 0.85) * dim
-		lb.outline_size = 0; lb.position = Vector3(p.x, 0.04, p.y)
-		lb.rotation = Vector3(-PI / 2, -atan2(T.ty[i], T.tx[i]), 0)   # (reads along the way you drive)
-		lb.shaded = false; lb.double_sided = true
+		var p := T.P(i, isg * FAST)
+		var lb := Label3D.new(); lb.text = e[1]; lb.font = fv; lb.font_size = 128; lb.pixel_size = 0.02; lb.modulate = Color(0.97, 0.97, 0.95, 0.9) * dim
+		lb.outline_size = 0; lb.position = Vector3(p.x, 0.045, p.y)
+		var tg := Vector2(T.tx[i], T.ty[i])
+		if absf(tg.x) < 0.55: tg = Vector2(1, 0)   # (a lane running up the screen: the words go across it)
+		elif tg.x < 0.0: tg = -tg
+		lb.rotation = Vector3(-PI / 2, -atan2(tg.y, tg.x), 0)
+		lb.shaded = false; lb.double_sided = true; lb.alpha_cut = Label3D.ALPHA_CUT_DISABLED
 		R.add_child(lb)
 
 # ---------------- the way in, lit up while you're coming in ----------------

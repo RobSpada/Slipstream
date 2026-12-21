@@ -32,6 +32,7 @@ var stop_t := {}               # car -> seconds stopped on the track
 var tow_t := {}                # wreck -> seconds since the caution came out for it
 var called := {}               # car -> the caution it's already made its pit call in
 var stuck := {}                # car -> seconds going nowhere under yellow
+var turn_t := {}               # car -> seconds left of turning itself round
 var hold := {}                 # car -> its steered line (eases across, never jumps)
 var lined_t := 0.0
 var extended := false
@@ -186,7 +187,7 @@ func _watch(dt: float) -> void:
 	if why != null: _caution(why)
 
 func _caution(why: Car) -> void:
-	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear()
+	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear()
 	tow_t.clear()
 	# the formation's front: just ahead of the car at the front of the field (after the biggest gap round the lap)
 	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
@@ -343,15 +344,7 @@ func _pace_car(h: float) -> void:
 			var d := wrapf((pits.S0 + park_r) - ref, 0.0, lapm)   # metres the front point has still to come
 			if d < V * V / (2.0 * 5.0) + 1.0 and d > 0.5:
 				pc_state = 1; pc_r = park_r; pc_v = 0.0
-			elif d > V * 15.0 and t > TAKE:
-				# the field's a long way from pit exit: the pace car's already out there, waiting - it joins at the
-				# front point (out of sight of you; if you're up front it comes out of pit lane instead)
-				var q := _ref_pos()
-				if Vector2(R.player.x - q.x, R.player.y - q.y).length() > 95.0:
-					pc_state = 2; pc_v = V
-					pc_r = wrapf(ref - pits.S0, 0.0, lapm)
-					if pc_r < pits.total + 1.0: pc_r += lapm   # (past the exit ramp: on the track proper)
-					_pc_at(ref, (lat_of[0] + lat_of[1]) * 0.5, true)
+
 		1:
 			# (accelerating at 5 m/s^2 meets the front point exactly at the pace)
 			pc_v = minf(V, pc_v + 5.0 * h); pc_r += pc_v * h
@@ -390,7 +383,7 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	var vt := lv + clampf(err * 0.45, -lv * 0.6, 18.0)
 	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, 14.0)   # (no pace car yet: close up gently)
 	vt = minf(vt, prof[c.idx])
-	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6: vt = minf(vt, c.speed - 2.0)   # (sliding off its line: ease off)
+	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6 and c.speed > 10.0: vt = minf(vt, maxf(c.speed - 2.0, 8.0))   # (sliding off its line: ease off)
 	# the car in front in this line
 	if i > 0:
 		var o: Car = lanes[k][i - 1]
@@ -412,7 +405,7 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 		vt = minf(vt, o.speed + sqrt(2.0 * 5.0 * maxf(0.0, d - 9.0)))
 	# the line to steer: its lane, eased across, only when the space beside is clear
 	var want: float = lat_of[k]
-	if c.pit_req and c.pit_ahead < 320.0: want = isg * minf(T.hw * 0.6, T.hw - 2.2)
+	if c.pit_req and c.pit_ahead < 520.0: want = isg * minf(T.hw * 0.6, T.hw - 2.2)
 	# a wreck ahead: go round it
 	for o: Car in R.cars:
 		if not o.wrecked or o.towed: continue
@@ -435,40 +428,36 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	if free: cur = move_toward(cur, want, 2.6 * h)
 	if absf(cur - c.lat_now) > 3.0: cur = move_toward(c.lat_now, cur, 3.0)   # (pushed off it: the line comes back to the car)
 	hold[c] = cur
-	# spun round or stopped: stand still, and after a while it's put back at the tail of the field
+	# spun round, or stuck against something: the car turns itself round on the spot (back and forth, a three-point
+	# turn) and then drives off to catch the field up - nobody is ever lifted back into line
 	var thd := atan2(T.ty[c.idx], T.tx[c.idx])
-	var facing := absf(wrapf(c.hd - thd, -PI, PI))
-	if c.speed < 1.5 or facing > 1.0:
-		stuck[c] = float(stuck.get(c, 0.0)) + h
-		var seen := Vector2(R.player.x - c.x, R.player.y - c.y).length() < 60.0 and not c.is_player
-		if stuck[c] > 3.0 and (not seen or stuck[c] > 9.0): _to_tail(c, k)
-	else: stuck[c] = 0.0
+	var dh := wrapf(thd - c.hd, -PI, PI); var facing := absf(dh)
+	vt = maxf(vt, 0.0)
+	var blocked := c.speed < 1.2
+	stuck[c] = float(stuck.get(c, 0.0)) + h if blocked else 0.0
+	var tm: float = turn_t.get(c, 0.0)
+	if tm <= 0.0 and (facing > 1.0 or (stuck[c] > 1.5 and vt > 4.0) or stuck[c] > 4.0):
+		tm = 2.6; stuck[c] = 0.0
+	if tm > 0.0:
+		tm -= h; turn_t[c] = tm
+		var sg := signf(dh) if dh != 0.0 else 1.0
+		c.brake = 0.0
+		if fmod(tm, 2.6) > 1.3:
+			c.reverse = true; c.throttle = 0.55; c.steer_in = -sg    # back, wheel over
+		else:
+			c.reverse = false; c.throttle = 0.5; c.steer_in = sg     # forward, the other lock
+		if facing < 0.5 and tm < 1.3: turn_t[c] = 0.0               # pointing the right way: drive on
+		sc_speed[c] = c.speed
+		return
 	var sv: float = sc_speed.get(c, c.speed)
 	sv = move_toward(sv, vt, (7.0 if vt < sv else 5.0) * h)   # (no sudden stops)
 	sc_speed[c] = sv
 	vt = minf(sv, vt + 0.5) if vt < sv - 3.0 else sv
 	c.reverse = false
-	if facing > 1.2:
-		c.throttle = 0.0; c.brake = 1.0; c.steer_in = 0.0; return
 	c.steer_in = AIDriver.lane_steer(c, T, cur)
 	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 5.0, 0.1, 1.0)
 	else: c.throttle = 0.35; c.brake = 0.0
-
-## a car that's stuck (backwards, against the wall) is put back on its way at the tail of the line
-func _to_tail(c: Car, k: int) -> void:
-	var back := 0.0
-	for kk in 2:
-		for o: Car in lanes[kk]:
-			if o != c: back = maxf(back, behind(o))
-	var a := ref - (back + ROWG + 4.0)
-	var fi := wrapf(a, 0.0, lapm) / T.ds; var i := int(fi) % T.N
-	var p := T.P(i, lat_of[k])
-	c.x = p.x; c.y = p.y; c.px = p.x; c.py = p.y; c.hd = atan2(T.ty[i], T.tx[i]); c.phd = c.hd
-	c.vx = cos(c.hd) * V * 0.8; c.vy = sin(c.hd) * V * 0.8; c.w = 0.0; c.spin_t = 0.0; c.lost = false
-	c.idx = i; c.lat_now = lat_of[k]; hold[c] = lat_of[k]; stuck[c] = 0.0; sc_speed[c] = V * 0.8
-	lanes[k].erase(c); lanes[k].append(c)
-	if c.is_player: R.hud.toast("Back on your way - at the tail of the field", 1)
 
 ## for the HUD: the line of the caution panel
 func status() -> String:

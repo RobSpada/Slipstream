@@ -109,7 +109,7 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	for wd in [[a, -t, true], [a, t, true], [-b, -t, false], [-b, t, false]]:
 		var front: bool = wd[2]
 		var drive: float = (0.2 if front else 0.3) if dr == "A" else ((0.5 if front else 0.0) if dr == "F" else (0.0 if front else 0.5))
-		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null, "skid_a": null, "skid_on": false })
+		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null, "rib": null, "skid_on": false })
 	recompute()
 
 # ---------- derived effects of damage ----------

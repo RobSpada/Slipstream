@@ -1230,6 +1230,7 @@ func _catch_fence(sg: float) -> void:
 		for hgt: float in [2.2, 3.7, 5.0]:
 			fb.add(Geo.box(ln3, 0.05, 0.05), cable, "t", Transform3D(bas, Vector3((p.x + q.x) / 2, hgt + (hp + hq) / 2, (p.y + q.y) / 2)))
 	var mi := MeshInstance3D.new(); mi.mesh = fb.build(); mi.material_override = vc_mat(null, 0.8); add_child(mi)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (its posts threw long dark bars right across the track)
 
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 	if OS.get_cmdline_user_args().has("--nodress"): return
@@ -2012,12 +2013,14 @@ func _update(dt: float) -> void:
 			var Wh: Dictionary = c.wheels[i]; var Dw: Dictionary = c.dmg.wheels[i]
 			if Wh.grass and c.speed > 6 and randf() < dt * (26.0 if fx.dust_heavy else 9.0): fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, fx.dust_heavy)
 			elif Wh.gravel and c.speed > 3 and randf() < dt * 30: fx.dust(Wh.wx, Wh.wy, c.vx, c.vy, c.speed > 14)
-			# (a mark starts at a real slide and carries on until the tyre has properly gripped again: no dashes)
-			Wh.skid_on = c.speed > 5 and (Wh.slip > (0.32 if Wh.skid_on else 0.45))
+			# (a mark starts at a real slide and carries on until the tyre has properly gripped again: no dashes; and
+			# only round you - a mark laid a lap away is one nobody sees)
+			var was_on: bool = Wh.skid_on
+			Wh.skid_on = c.speed > 5 and (Wh.slip > (0.38 if was_on else 0.55)) and (c.is_player or Vector2(c.x - cx, c.y - cy).length() < 160.0)
 			if Wh.skid_on:
 				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off, Wh.slip)
 				if Wh.slip > 0.75 and randf() < dt * 14: fx.puff(Wh.wx, Wh.wy, 0.4, false, c.vx, c.vy)
-			else: Wh.last_skid = null; Wh.skid_a = null
+			elif was_on: fx.skid_end(Wh)
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)
 		if c.collider: c.collider.global_transform = Transform3D(Basis(Vector3.UP, -c.hd), Vector3(c.x, 0, c.y))
 	# riding the kerbs: a fast buzz through the camera and a tick in the hand

@@ -1246,7 +1246,14 @@ func _styleframe(spec: String) -> void:
 		while R.time < float(p[3]): R._update(1.0 / 60.0)
 		var P5 := R.player; P5.w += 2.6; P5.spin_t = 1.0
 		var t5 := R.time
-		while R.time < t5 + 2.2: R._update(1.0 / 60.0)
+		var msl := 0.0; var lostn := 0
+		while R.time < t5 + 2.2:
+			R._update(1.0 / 60.0)
+			for W6 in P5.wheels: msl = maxf(msl, W6.slip)
+			if P5.lost: lostn += 1
+		print("SPIN maxslip %.2f lost frames %d" % [msl, lostn])
+		print("SKIDS live %d done %d old %d" % [R.fx.skid_live.size(), R.fx.skid_done.size(), R.fx.skid_old.size()])
+		for rb in R.fx.skid_live.slice(0, 3): print("  rib pts %d mi %s first %s" % [rb.pts.size(), str(rb.mi), str(rb.pts[0])])
 		R.paused = true
 	var pnear := argv.has("--pitnear")
 	if pnear and R.pits != null:
@@ -1258,6 +1265,20 @@ func _styleframe(spec: String) -> void:
 	while R.time < float(p[3]) or (pshot >= 0 and R.time < 400.0 and not (R.player.pit == pshot and (pshot != 2 or R.player.pit_t > 3.0))): R._update(1.0 / 60.0)
 	if argv.has("--progs"):
 		for c in R.order(): print("PROG %s prog=%d laps=%d idx=%d spd=%.0f fwd=%.0f hd=%.2f thd=%.2f" % [c.name, c.prog, c.laps, c.idx, c.speed, c.fwd_speed, c.hd, atan2(R.T.ty[c.idx], R.T.tx[c.idx])])
+	if p.size() > 5 and (p[5] == "pitin" or p[5] == "pitout" or p[5] == "corner" or p[5] == "pitlane"):
+		# park the player somewhere to look at: the pit entry, the pit exit, or the middle of the tightest turn
+		var bi2 := 0; var la2 := 0.0
+		if p[5] == "corner":
+			for i in R.T.N: if absf(R.T.curv[i]) > absf(R.T.curv[bi2]): bi2 = i
+		elif R.pits != null:
+			var rr := 25.0 if p[5] == "pitin" else (R.pits.RIN + 20.0 if p[5] == "pitlane" else R.pits.lane_len + 50.0)
+			bi2 = int(wrapf(R.pits.S0 + rr, 0.0, R.T.N * R.T.ds) / R.T.ds) % R.T.N; la2 = R.T.turn_sg * R.T.hw * 0.4
+		var q2 := R.T.P(bi2, la2)
+		R.player.x = q2.x; R.player.y = q2.y; R.player.px = q2.x; R.player.py = q2.y; R.player.vx = 0; R.player.vy = 0
+		R.player.hd = atan2(R.T.ty[bi2], R.T.tx[bi2]); R.player.phd = R.player.hd; R.player.idx = bi2
+		R.paused = true
+		for i in 10:
+			R._draw(1.0 / 60.0); await get_tree().process_frame
 	if p.size() > 5 and p[5] == "kerb":   # park the player on the tightest corner's apex, to look at the kerbs
 		var bi := 0
 		for i in R.T.N: if absf(R.T.curv[i]) > absf(R.T.curv[bi]): bi = i
