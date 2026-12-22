@@ -438,6 +438,7 @@ func settings() -> void:
 	_opt_row("Haptics", ["On", "Off"], [true, false], Save.S.get("haptics", true), func(v): Save.S.haptics = v)
 	h4("Sound")
 	_opt_row("Music", ["Off", "Low", "Medium", "High"], [0.0, 0.35, 0.7, 1.0], o.get("music", 0.7), func(v): o.music = v)
+	_opt_row("Oval spotter voice", ["Off", "Low", "Medium", "High"], [0.0, 0.45, 0.85, 1.2], o.get("spotter", 0.85), func(v): o.spotter = v)
 	_opt_row("Effects", ["Off", "Low", "Medium", "High"], [0.0, 0.4, 0.7, 1.0], o.get("sfx", 1.0), func(v): o.sfx = v)
 	h4("Display")
 	_opt_row("Speed", ["km/h", "mph"], [false, true], o.get("mph", false), func(v): o.mph = v)

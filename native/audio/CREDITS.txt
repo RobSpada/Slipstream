@@ -8,3 +8,5 @@ Slipstream sound sources (all CC0 / public domain, freesound.org), edited and re
   Exhaust pops: "Car Antilag" by modusmogulus (#797835)
   Gear shift: "MrM_ElantraGearShfit" by mrmccormack (#116598)
 Everything else is synthesised (tools/gen_audio.py).
+
+Spotter voice (spot_*.wav): generated with Kokoro-82M TTS (Apache-2.0), voice am_michael, radio-filtered.

@@ -1260,6 +1260,25 @@ func _styleframe(spec: String) -> void:
 				var lq: float = pt.isg * R.T.lateral_at(Pw.idx, Pw.x, Pw.y)
 				worst = maxf(worst, (lq - pt.WALL) * -side)
 			print("WALLHIT from %s: deepest past the wall line %.2f m (car half width %.2f), wall hits %d" % ["track" if side < 0 else "pit road", worst, Pw.W2, Pw.wall_hits])
+	if argv.has("--dmgshot"):
+		# grind the player's car along the outside wall at oval speed, then a proper hit: look at what's left
+		while R.time < float(p[3]): R._update(1.0 / 60.0)
+		var Pd := R.player
+		for k in 240:
+			var bi := Pd.idx
+			var osg := -R.T.turn_sg
+			var lq := osg * R.T.lateral_at(bi, Pd.x, Pd.y)
+			var tg := Vector2(R.T.tx[bi], R.T.ty[bi]); var nn := Vector2(R.T.nx[bi], R.T.ny[bi]) * osg
+			var dv := (tg + nn * 0.035).normalized()
+			if k == 0:
+				var q := R.T.P(bi, osg * (R.T.wall(bi, osg) - 1.2))
+				Pd.x = q.x; Pd.y = q.y
+			Pd.hd = atan2(dv.y, dv.x); Pd.vx = dv.x * 52.0; Pd.vy = dv.y * 52.0; Pd.w = 0.0; Pd.spin_t = 0.0
+			R._update(1.0 / 60.0)
+		print("DMG after scrape: dents %d parts %s wheels %s" % [Pd.dmg.dents.size(), str(Pd.dmg.parts), str(Pd.rub_w)])
+		var t6 := R.time
+		while R.time < t6 + 1.5: R._update(1.0 / 60.0)
+		R.paused = true
 	if argv.has("--spinshot"):
 		while R.time < float(p[3]): R._update(1.0 / 60.0)
 		var P5 := R.player; P5.w += 2.6; P5.spin_t = 1.0
@@ -1600,6 +1619,11 @@ func _packstat(trk: String) -> void:
 		print("SPEED %s straights %s: you %.1f km/h (%d) rivals %.1f km/h (%d)" % [trk, k3, float(get_meta("fast_p" + k3, 0.0)) / pn * 3.6, pn, float(get_meta("fast_a" + k3, 0.0)) / an * 3.6, an])
 	var aps := R.ais.filter(func(a): return not a.car.is_player).map(func(a): return "%.3f/%.2f" % [a.car.ai_power, a.nudge])
 	print("SPEED power/nudge: %s | your top %.1f, rival top %.1f" % [" ".join(aps.slice(0, 8)), R.player.top_speed() * 3.6, R.ais[0].car.top_speed() * 3.6 if not R.ais[0].car.is_player else 0.0])
+	var lostp := 0; var dsum := 0
+	for c9: Car in R.cars:
+		dsum += c9.dmg.dents.size()
+		for k9 in c9.dmg.parts: if c9.dmg.parts[k9] <= 0.0: lostp += 1
+	print("DAMAGE %s: parts lost %d (%.1f a car), dents %.1f a car, tyres cut by fenders %d" % [trk, lostp, lostp / float(R.cars.size()), dsum / float(R.cars.size()), R.cars.filter(func(q): return q.rub_t.any(func(v): return v > 9.0)).size()])
 	if R.caution != null: print("CAUTIONS %s: %d, hits under yellow %d, wrecks under yellow %d, laps now %d, towed %d" % [trk, R.caution.count, int(get_meta("cz_hits", 0)), int(get_meta("cz_wr", 0)), R.cfg.laps, R.cars.filter(func(q): return q.towed).size()])
 	if R.pits != null:
 		var od := R.order(); var ln := "PITS %s:" % trk

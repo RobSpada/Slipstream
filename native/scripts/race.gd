@@ -98,6 +98,7 @@ func start(c: Dictionary, hud_node) -> void:
 	if T.kind == "oval" and not trial and not Q.flag("nopits"):
 		pits = Pits.new(self); pits.build(_road_mat, _dim)
 		if not Q.flag("nocaution"): caution = Caution.new(self)
+		spotter = Spotter.new(self); add_child(spotter)
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q; mm.instance_count = cars.size()
@@ -1826,6 +1827,7 @@ var test_steer := 99.0          # tester: a fixed steering input instead of the 
 var assist_on := 0.0            # how hard the assist is working right now (0..1), for the HUD and tests
 var _toward_t := 0.0            # how long you've been steering firmly toward the car alongside
 var assist_events := 0
+var spotter: Spotter = null
 ## Ovals: you drive a lane, not a steering wheel. The car holds its lane round the banking by itself; a flick of
 ## the stick left or right moves it over a lane (hold it to keep going). Moving into a lane that isn't clear is on
 ## you - the spotter on the HUD calls "car left / car right". After a spin or a big hit the wheel is yours again
@@ -2040,12 +2042,14 @@ func _update(dt: float) -> void:
 	Q.add("fxspawn", _te); _te = Q.t()
 	fx.update(dt, Vector2(cx, cy))
 	Q.add("fx", _te)
+	if spotter != null: spotter.tick(dt)
 	while P.events.size():
 		var ev: Dictionary = P.events.pop_front()
 		if ev.has("once"):
 			if seen.has(ev.once): continue
 			seen[ev.once] = true
 		# (bits of bodywork go in a small line by the damage picture; only what changes how the car drives is called out)
+		if spotter != null: spotter.event(ev)
 		if ev.get("cos", false): hud.dmg_note(ev.msg); Haptics.pulse(1, 15); continue
 		hud.toast(ev.msg, ev.lvl)
 		if ev.lvl >= 2: Haptics.pulse(ev.lvl, 25)

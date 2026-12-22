@@ -195,6 +195,7 @@ func step(dt: float, T: Track) -> void:
 		var lat_load := clampf(absf(lvx * w) / maxf(mu * G, 1.0), 0.0, 1.5)
 		var slide := clampf(absf(lvy) / maxf(spd, 5.0), 0.0, 1.0)
 		wear = minf(1.0, wear + dist * wear_rate * (0.35 + 0.9 * lat_load + 6.0 * slide + 0.3 * brk))
+	_damage_tick(dt, spd)
 	var offW := 0; var punW := 0
 	for wv in dmg.wheels:
 		if wv.off: offW += 1
@@ -424,7 +425,8 @@ func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Str
 		elif absf(Dw.toe) > 0.03 and hit > 0.03:
 			events.append({ "msg": "Suspension bent — car pulling", "lvl": 1, "once": "toe%d" % i })
 	# body: one GPU dent per impact
-	var depth: float = minf(amt * 1.3 + 0.008, 0.24); var rad: float = 0.32 + minf(amt * 1.7, 0.8)
+	# (an oval hit is at twice the speed: the corner crushes deeper and further back)
+	var depth: float = minf(amt * 1.3 + 0.008, 0.34 if oval_aero else 0.24); var rad: float = 0.32 + minf(amt * 1.7, 1.05 if oval_aero else 0.8)
 	var dn := dl.normalized() if dl.length() > 0 else Vector2(1, 0)
 	add_dent(lx, ly, depth, rad, dn.x, dn.y, clampf(0.3 + amt * 4.0, 0, 1))
 	if Fx.i:
@@ -498,6 +500,88 @@ func _shatter_rest(keep: ArrayMesh) -> void:
 	if mech: mech.visible = true
 	if lamps_mi: lamps_mi.visible = false
 	_blast = Vector3.INF
+
+## Sliding contact - grinding along the wall, doors rubbing: the panel that's being dragged along is worn flat bit
+## by bit (shallow dents laid along the line of contact, so a long scrape leaves a long crease), the paint goes,
+## and whatever sticks out there - a mirror, a lamp, a bumper corner - is worn off. On an oval this is most of the
+## damage a car collects in a race.
+var rub_acc := 0.0
+func rub(wx: float, wy: float, nx: float, ny: float, vt: float, press: float, dt: float) -> void:
+	var e := vt * dt
+	rub_acc += e
+	var k := 1.6 if oval_aero else 1.0
+	var lp := to_local(wx, wy)
+	var P: Dictionary = dmg.parts
+	var defs := part_defs()
+	for pk in defs:
+		if P[pk] <= 0: continue
+		var pd: Dictionary = defs[pk]
+		var dist := Vector2(lp.x - pd.x, lp.y - pd.z).length()
+		if dist > pd.r * 0.8: continue
+		var h0: float = P[pk]
+		P[pk] = maxf(0.0, P[pk] - e * 0.0035 * pd.weak * k * (1.0 + press * 0.3) * (1.0 - dist / (pd.r * 0.8)))
+		if P[pk] <= 0:
+			detach_part(pk, 0.4); events.append({ "msg": D.PART_LABELS[pk] + " ripped off on the wall" if pk.begins_with("mirror") else D.PART_LABELS[pk] + " torn off", "lvl": 2, "cos": true })
+		elif h0 >= 0.5 and P[pk] < 0.5:
+			events.append({ "msg": D.PART_LABELS[pk] + " hanging loose", "lvl": 1, "cos": true })
+			sync_visuals()
+	if rub_acc < 0.45: return
+	# every half metre of scrape: a shallow crease where the panel is being pushed in
+	var dl := dir_local(nx, ny)
+	var dn := dl.normalized() if dl.length() > 0 else Vector2(0, 1)
+	add_dent(lp.x, lp.y, minf(0.012 * k * (0.4 + press * 0.25) * rub_acc, 0.05), 0.42, dn.x, dn.y, 0.55)
+	dmg.zone.rt = minf(1.0, dmg.zone.rt + (0.004 * k if lp.y > 0 else 0.0)); dmg.zone.l = minf(1.0, dmg.zone.l + (0.004 * k if lp.y < 0 else 0.0))
+	rub_acc = 0.0
+
+## What damage does while the car is moving: a panel hanging off flaps in the wind and is torn away at speed, a
+## bumper dragging on the ground throws sparks, a fender pushed onto a tyre smokes it and wears it through.
+var _dmg_t := 0.0; var rub_w := [0.0, 0.0, 0.0, 0.0]; var rub_t := [0.0, 0.0, 0.0, 0.0]
+func _damage_tick(dt: float, spd: float) -> void:
+	_dmg_t += dt
+	var P: Dictionary = dmg.parts
+	if _dmg_t >= 0.25:
+		_dmg_t = 0.0
+		for i in 4: rub_w[i] = fender_rub(i) if not dmg.wheels[i].off else 0.0
+		# loose panels: the faster you go the sooner the wind has them (bonnet and bumpers the first to go)
+		for k in ["bumperF", "bumperR", "bonnet", "spoiler", "mirrorL", "mirrorR"]:
+			if P.get(k, 0.0) <= 0.0 or P[k] >= 0.5 or spd < 28.0: continue
+			P[k] = maxf(0.0, P[k] - 0.25 * (spd - 28.0) / 22.0 * (0.09 if k == "bonnet" else 0.06))
+			if P[k] <= 0.0:
+				detach_part(k, 0.9 + spd * 0.01)
+				events.append({ "msg": D.PART_LABELS[k] + " blown off", "lvl": 2, "cos": true })
+	# a bumper hanging down drags on the track
+	if Fx.i and spd > 8.0:
+		for k in ["bumperF", "bumperR"]:
+			if P.get(k, 0.0) > 0.0 and P[k] < 0.5 and randf() < dt * 10.0:
+				var lx := L2 if k == "bumperF" else -L2
+				var wp := Vector2(x + cos(hd) * lx, y + sin(hd) * lx)
+				Fx.i.spark(wp.x, wp.y, 0.05, 2, vx, vy)
+	for i in 4:
+		var r: float = rub_w[i]
+		if r < 0.09 or spd < 6.0: rub_t[i] = 0.0; continue
+		rub_t[i] += dt
+		var W: Dictionary = wheels[i]
+		# smoke off the rubbing tyre, the tyre wearing through
+		if Fx.i and randf() < dt * (6.0 + r * 40.0):
+			var wp := Vector2(x + cos(hd) * W.px - sin(hd) * W.py, y + sin(hd) * W.px + cos(hd) * W.py)
+			Fx.i.puff(wp.x, wp.y, 0.35 + r, false, vx, vy)
+		if strat: wear = minf(1.0, wear + dt * r * 0.05)
+		if rub_t[i] > 1.0 and rub_t[i] - dt <= 1.0 and is_player:
+			events.append({ "msg": "Fender rubbing the " + D.WHEEL_NAMES[i] + " tyre", "lvl": 2, "once": "rub%d" % i })
+		if r > 0.16 and rub_t[i] > 9.0 and not dmg.wheels[i].punct:
+			dmg.wheels[i].punct = true; Sound.pop(self)
+			events.append({ "msg": "Cut tyre - " + D.WHEEL_NAMES[i] + " (the fender wore through it)", "lvl": 2 })
+			recompute(); sync_visuals()
+
+## Bodywork pushed in onto a tyre: the fender rubs it - smoke off that wheel, the tyre wears away fast, and left
+## long enough it cuts down. Worked out from the dents near each wheel arch.
+func fender_rub(i: int) -> float:
+	var W: Dictionary = wheels[i]; var r := 0.0
+	for q in dmg.dents:
+		if q[2] <= 0.0: continue
+		var dd := Vector2(q[0] - W.px, q[1] - W.py).length()
+		if dd < 0.75 and absf(q[1]) > W2 * 0.45: r += q[2] * (1.0 - dd / 0.75)
+	return r
 
 func scuff(wx: float, wy: float, amount: float) -> void:
 	var lp := to_local(wx, wy)
@@ -802,7 +886,10 @@ func sync_visuals() -> void:
 		if m == null or P.get(k, 0) <= 0: return
 		var h: bool = P[k] < 0.5; var home: Vector3 = m.get_meta("home")
 		m.rotation = Vector3(rx if h else 0.0, 0, rz if h else 0.0); m.position.y = home.y - (dy if h else 0.0)
-	if part_nodes.has("bonnet") and P.bonnet > 0: part_nodes.bonnet.rotation.z = 0.5 if P.bonnet < 0.5 else 0.0
+		m.set_meta("hang", m.rotation if h else null)
+	if part_nodes.has("bonnet") and P.bonnet > 0:
+		part_nodes.bonnet.rotation.z = 0.5 if P.bonnet < 0.5 else 0.0
+		part_nodes.bonnet.set_meta("hang", part_nodes.bonnet.rotation if P.bonnet < 0.5 else null)
 	hang.call("bumperF", 0.28, -0.12, 0.1); hang.call("bumperR", -0.28, 0.12, 0.1); hang.call("spoiler", 0.4, 0.15, 0.02)
 	hang.call("mirrorL", 0.6, 0.0, 0.05); hang.call("mirrorR", -0.6, 0.0, 0.05)
 	var rl := 0.0; var pt := 0.0; var drop := 0.0; var any_off := false
@@ -835,6 +922,16 @@ func render(alpha: float) -> void:
 		root.transform = Transform3D(Basis(Quaternion(Vector3.UP, vis_up)) * Basis(Vector3.UP, -h), Vector3(ix, vis_y, iy))
 	if lite: return
 	var P: Dictionary = dmg.parts
+	# loose panels flap in the wind, harder the faster you go
+	if speed > 8.0 and not merged:
+		var tt := Time.get_ticks_msec() / 1000.0; var amp := clampf(speed / 45.0, 0.0, 1.2)
+		for k in ["bumperF", "bumperR", "bonnet", "spoiler", "mirrorL", "mirrorR"]:
+			var m: Node3D = part_nodes.get(k)
+			if m == null or not m.visible: continue
+			var hr = m.get_meta("hang", null)
+			if hr == null: continue
+			var f := 9.0 + speed * 0.35 + float(k.length()) * 1.7
+			m.rotation = (hr as Vector3) + Vector3(sin(tt * f) * 0.07 * amp, 0.0, sin(tt * f * 1.37 + 1.0) * (0.12 if k == "bonnet" else 0.05) * amp)
 	var braking := (brake > 0.15 and speed > 0.4 and not wrecked) or Q.flag("brakeglow"); var on := lights_on and not wrecked
 	# lamp brightness/tint: only sent to the GPU when it changes
 	var en := Vector4.ZERO; var changed := false
@@ -936,6 +1033,7 @@ static func wall_hit(car: Car, wx: float, wy: float, nx: float, ny: float, pen: 
 	if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn * (1.35 if car.oval_aero else 1.0), "wall")
 	elif absf(vt) > 3:
 		car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
+		car.rub(wx, wy, nx, ny, absf(vt), maxf(0.0, -vn), dt)
 		# grinding along the barrier: a steady fountain of sparks thrown back along the wall
 		if Fx.i:
 			Fx.i.spark(wx, wy, 0.4, 2 + int(absf(vt) / 12.0), car.vx, car.vy)
@@ -1011,6 +1109,8 @@ static func car_collide(A: Car, B: Car) -> void:
 		A.impact(pp.x, pp.y, -nx, -ny, sp * kf, "car"); B.impact(pp.x, pp.y, nx, ny, sp * kf, "car")
 	else:
 		A.scuff(pp.x, pp.y, 0.08); B.scuff(pp.x, pp.y, 0.08)
+		if absf(vt) > 2.0:
+			A.rub(pp.x, pp.y, -nx, -ny, absf(vt), sp, 1.0 / 120.0); B.rub(pp.x, pp.y, nx, ny, absf(vt), sp, 1.0 / 120.0)
 		# door-to-door rubbing: sparks where the bodywork grinds
 		if Fx.i and absf(vt) > 2.0:
 			Fx.i.spark(pp.x, pp.y, 0.55, 1 + int(absf(vt) / 8.0), (A.vx + B.vx) * 0.5, (A.vy + B.vy) * 0.5)
