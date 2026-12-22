@@ -293,15 +293,17 @@ func flame(car: Car) -> void:
 ## faded in where it starts and out where it ends, so it reads as rubber laid into the tarmac. Ribbons are cut into
 ## short pieces as they're laid (each piece continues exactly where the last ended); finished pieces are merged
 ## into one mesh at a time, and the oldest marks go once there are a lot.
-func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0) -> void:
+func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0, h_exact := NAN) -> void:
 	var cur := Vector2(x, y)
 	var rb = Wd.get("rib")
 	if rb != null and Vector2(rb.last.x, rb.last.z).distance_to(cur) > 4.0:
 		skid_end(Wd); rb = null
 	var k := clampf((slip - 0.3) / 0.6, 0.0, 1.0)
 	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.12, 0.12, 0.13, 0.16 + 0.24 * k) if skid_wet else Color(0.16, 0.16, 0.17, 0.11 + 0.22 * k))
-	var hb := bank_T.h_at(x, y) if bank_T != null else 0.0
-	var h := hb + (0.09 if hb > 0.02 else 0.045)   # (clear of every line painted on the road: no flicker)
+	# (on banking, the surface's exact height: the coarse lookup grid put marks under the tarmac in places and
+	# above it in others - a saw-tooth of dark streaks across every banked corner)
+	var hb := h_exact if not is_nan(h_exact) else (bank_T.h_at(x, y) if bank_T != null else 0.0)
+	var h := hb + (0.06 if hb > 0.02 else 0.045)   # (clear of every line painted on the road: no flicker)
 	var p3 := Vector3(x, h, y)
 	if rb == null:
 		rb = { "pts": PackedVector3Array([p3]), "cols": PackedColorArray([Color(col, 0.0)]), "last": p3, "prev": null, "mi": null, "dirty": false, "acc": 0.0 }

@@ -183,7 +183,7 @@ func _build_environment() -> void:
 	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color).lerp(Color(1, 0.96, 0.9), 0.3 if W.tod == "dusk" else 0.0) * (lgrade[0] as Color); sun.light_energy = W.sun_e * (0.8 if W.night else 1.02); sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
-	sun.shadow_opacity = 0.84 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 0.4
+	sun.shadow_opacity = 0.84 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
 	# soft, rounded edges (softer still under cloud), never a hard jagged outline
 	sun.shadow_blur = 1.6 if W.wx == "clear" else 2.6
 	var dir: Vector3 = W.dir
@@ -299,18 +299,35 @@ func _kerbs3d(sg: float, ca: Color, cb: Color, mat: Material) -> void:
 var bank_on := false
 var cam_h := 0.0
 ## the oval surface's height under a world point that lies across the track from fractional sample fi
+## the centre line between samples on the same Catmull-Rom curve the strip edges use (a straight chord here put
+## every vertex's lateral offset - and so its banking height - a little off mid-segment: a saw-tooth of facets
+## across every banked corner)
+func _cl(i0: int, t: float) -> Vector2:
+	var im := (i0 - 1 + T.N) % T.N; var i1 := (i0 + 1) % T.N; var i2 := (i0 + 2) % T.N
+	return Track.cr2(Vector2(T.x[im], T.y[im]), Vector2(T.x[i0], T.y[i0]), Vector2(T.x[i1], T.y[i1]), Vector2(T.x[i2], T.y[i2]), t)
+
+## the banked surface's exact height under a world point near sample i (the same surface the strips are built on)
+func _surf_y(i: int, px: float, py: float) -> float:
+	if i < 0: return T.h_at(px, py)
+	var fi := float(i) + ((px - T.x[i]) * T.tx[i] + (py - T.y[i]) * T.ty[i]) / T.ds
+	fi = fposmod(fi, float(T.N))
+	return _bank_y(fi, Vector2(px, py))
+
 func _bank_y(fi: float, p: Vector2) -> float:
 	var i0 := int(floorf(fi)) % T.N; var i1 := (i0 + 1) % T.N; var t := fi - floorf(fi)
-	var c := Vector2(lerpf(T.x[i0], T.x[i1], t), lerpf(T.y[i0], T.y[i1], t))
+	var c := _cl(i0, t)
 	var n := Vector2(lerpf(T.nx[i0], T.nx[i1], t), lerpf(T.ny[i0], T.ny[i1], t)).normalized()
 	return T.surf_h(fi, (p - c).dot(n))
 
 func _bank_n(fi: float, p: Vector2) -> Vector3:
 	var i0 := int(floorf(fi)) % T.N; var i1 := (i0 + 1) % T.N; var t := fi - floorf(fi)
-	var c := Vector2(lerpf(T.x[i0], T.x[i1], t), lerpf(T.y[i0], T.y[i1], t))
+	var c := _cl(i0, t)
 	var n := Vector2(lerpf(T.nx[i0], T.nx[i1], t), lerpf(T.ny[i0], T.ny[i1], t)).normalized()
 	var lat := (p - c).dot(n)
 	var o := T.out_lat(lat)
+	# (the track's own edge vertices sit exactly at +-hw: a hair's rounding put some just outside, lit flat, and
+	# the banking was shaded in stripes. Within a few cm of the edge they take the banking's tilt.)
+	if absf(o) < T.hw + 0.3: return T.surf_up(fi, signf(lat) * minf(absf(lat), T.hw - 0.01))
 	if o > T.hw:
 		# the embankment's back slope leans away from the track
 		var top := T.wall(i0, -T.turn_sg) + 0.75 + T.EMB_TOP
@@ -392,9 +409,11 @@ func _asphalt_mat() -> Material:
 		road.albedo_color = Color(1.1, 1.1, 1.14); road.uv1_triplanar = true; road.uv1_world_triplanar = true; road.uv1_scale = Vector3(0.105, 0.105, 0.105)
 		return road
 	var sh := Shader.new(); sh.code = (load("res://shaders/road.gdshader") as Shader).code
-	if Q.low and Q.perf and not Q.flag("pixlit"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode vertex_lighting, diffuse_burley,")
+	if (Q.low and Q.perf and not Q.flag("pixlit")) or Q.flag("vlroad"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode vertex_lighting, diffuse_burley,")
 	var m := ShaderMaterial.new(); m.shader = sh
 	m.set_shader_parameter("asph", load("res://tex/asphalt.jpg")); m.set_shader_parameter("blob", tx_("noise_blob"))
+	if Q.flag("nograin"): m.set_shader_parameter("grain", 0.0); m.set_shader_parameter("patches", 0.0)
+	if Q.flag("unshroad"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode unshaded,")
 	return m
 
 func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
@@ -620,7 +639,7 @@ func _build_track() -> void:
 		# an oval: wide dark tarmac, steeper (and a shade darker, the camera sees it tilted) up the banking; a flat
 		# light apron inside, with the yellow line that marks the racing surface
 		var base: Color = L.call(0.2 * at.r, 0.2 * at.g, 0.205 * at.b)
-		strip(func(i):
+		if not Q.flag("nobase"): strip(func(i):
 			var bk := T.bank[i] / maxf(float(T.def.get("bank", 0.3)), 0.01)
 			var lo: Color = base; var hi: Color = base * (1.0 - 0.16 * bk); hi.a = 1.0
 			if T.turn_sg > 0: return [T.P(i, -T.hw), T.P(i, T.hw), hi, 0.02, lo]
@@ -663,9 +682,24 @@ func _build_track() -> void:
 		if rub[i] > 0.35:
 			for d in range(1, rback):
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
-	if not rally: strip(func(i):
+	if oval:
+		# the rubbered groove: only a few percent darker than the tarmac right under it (which itself darkens
+		# up the banking), in two soft steps so it has no hard edge
+		var ob: Color = L.call(0.2 * at.r, 0.2 * at.g, 0.205 * at.b)
+		var under := func(i: int) -> Color:
+			var bk := T.bank[i] / maxf(float(T.def.get("bank", 0.3)), 0.01)
+			var f := clampf((T.line[i] + T.hw) / (2.0 * T.hw), 0.0, 1.0)
+			if T.turn_sg > 0: f = 1.0 - f   # (f = 0 on the low side, 1 at the top of the banking)
+			var c: Color = ob * (1.0 - 0.16 * bk * f); c.a = 1.0
+			return c
+		for band in [[1.9, 0.975, 0.0218], [0.95, 0.95, 0.0222]]:
+			var w: float = band[0]; var kk: float = band[1]; var hh: float = band[2]
+			strip(func(i):
+				var c: Color = under.call(i) * (kk * (1.0 - 0.04 * rub2[i])); c.a = 1.0
+				return [T.P(i, T.line[i] - w), T.P(i, T.line[i] + w), c, hh], road)
+	elif not rally: strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
-		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call((0.17 if oval else 0.25) * at.r * k, (0.17 if oval else 0.25) * at.g * k, (0.175 if oval else 0.255) * at.b * k), 0.022], road)
+		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.25 * at.r * k, 0.25 * at.g * k, 0.255 * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
@@ -2071,7 +2105,7 @@ func _update(dt: float) -> void:
 			var was_on: bool = Wh.skid_on
 			Wh.skid_on = c.speed > 5 and (Wh.slip > (0.38 if was_on else 0.55)) and (c.is_player or Vector2(c.x - cx, c.y - cy).length() < 160.0)
 			if Wh.skid_on:
-				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off, Wh.slip)
+				fx.skid(Wh, Wh.wx, Wh.wy, Dw.off, Wh.slip, _surf_y(c.idx, Wh.wx, Wh.wy) if bank_on else NAN)
 				if Wh.slip > 0.75 and randf() < dt * 14: fx.puff(Wh.wx, Wh.wy, 0.4, false, c.vx, c.vy)
 			elif was_on: fx.skid_end(Wh)
 			if (Dw.off or (Dw.punct and c.speed > 10)) and c.speed > 3 and randf() < dt * (40 if Dw.off else 12): fx.spark(Wh.wx, Wh.wy, 0.1, 3 if Dw.off else 1, c.vx, c.vy)

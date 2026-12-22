@@ -282,10 +282,13 @@ func surf_up(fi: float, lat: float) -> Vector3:
 	if not banked(): return Vector3.UP
 	var o := out_lat(lat)
 	if o <= -hw or o >= hw: return Vector3.UP
-	var i0 := int(floorf(fi)) % N
-	var tb := tan(lerpf(bank[i0], bank[(i0 + 1) % N], fi - floorf(fi)))
+	var i0 := int(floorf(fi)) % N; var i1 := (i0 + 1) % N; var t := fi - floorf(fi)
+	var tb := tan(lerpf(bank[i0], bank[i1], t))
 	# the surface rises toward the outside (-turn_sg * n), so its normal leans toward the inside
-	return (Vector3.UP + Vector3(nx[i0], 0, ny[i0]) * turn_sg * tb).normalized()
+	# (the lean's direction turns smoothly with the track between samples - held per sample, every banked corner
+	# was shaded in steps)
+	var n := Vector2(lerpf(nx[i0], nx[i1], t), lerpf(ny[i0], ny[i1], t)).normalized()
+	return (Vector3.UP + Vector3(n.x, 0, n.y) * turn_sg * tb).normalized()
 
 ## fast lookup for anything that only has a world position (skid marks, sparks, dust): a 2 m height grid
 var hg := PackedFloat32Array(); var hg_x0 := 0.0; var hg_y0 := 0.0; var hg_w := 0; var hg_h := 0
