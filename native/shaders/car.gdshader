@@ -25,7 +25,7 @@ uniform vec4 pl_doors = vec4(0.0); uniform vec4 pl_bon = vec4(0.0); uniform vec4
 // door handles (x of the front and rear door's handle, belt-line y) and the fuel filler (x, y, radius; right side)
 uniform vec3 pl_handle = vec3(99.0); uniform vec3 pl_fuel = vec3(99.0);
 // cel shading: hard light bands, a cool tinted shadow, a crisp highlight and a rim
-uniform vec3 shade_tint : source_color = vec3(0.62, 0.58, 0.86);
+uniform vec3 shade_tint : source_color = vec3(0.8, 0.84, 0.95);   // the sky-blue fill in the shade (neutral, no cartoon violet)
 uniform sampler2D scr_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D crk_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 
@@ -277,6 +277,19 @@ void fragment() {
 	// the cars carry the colour: paint a touch richer than the soft world around it, so they read clearly
 	albedo = max(mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, paint_sat), vec3(0.0));
 	// soft occlusion: the body darkens gently toward the sills and underneath (light from the sky can't reach
+	// clearcoat: the paint's lacquer mirrors the sky like the glass does (weak face-on, strong at grazing angles,
+	// Schlick), so roofs and bonnets carry a real sky sheen and sides darken toward the ground reflection
+	if (kind > 0.5 && kind < 1.5 && !window) {
+		vec3 rw2 = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float ndv2 = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		float fc = 0.04 + 0.96 * pow(1.0 - ndv2, 5.0);
+		vec3 sk = mix(glass_hor, glass_top, smoothstep(0.0, 0.75, rw2.y));
+		sk = mix(glass_gnd, sk, smoothstep(-0.5, 0.1, rw2.y));
+		float s2 = rw2.x * 0.8 + rw2.z * 0.6;
+		sk += glass_hor * (smoothstep(0.06, 0.03, abs(s2 - 0.18)) * 0.35) * smoothstep(-0.3, 0.3, rw2.y);
+		glass_refl += sk * fc * 0.85;
+		albedo *= 1.0 - fc * 0.5;
+	}
 	// there), so the rounded shape reads even from the race camera
 	albedo *= mix(0.68, 1.0, smoothstep(0.22, 0.8, v_op.y)) * mix(0.85, 1.0, smoothstep(-0.2, 0.4, v_on.y));
 	ALBEDO = albedo;
@@ -286,7 +299,7 @@ void fragment() {
 	bool glassy = kind > 1.5;
 	// realistic: glossy paint that picks up the sky and the sun, matte rubber and trim
 	bool painted = kind > 0.5 && kind < 1.5;
-	ROUGHNESS = chrome ? max(rough, 0.35) : (window ? 0.15 : (glassy ? rough : (painted ? 0.38 : 0.9)));
+	ROUGHNESS = chrome ? max(rough, 0.3) : (window ? 0.15 : (glassy ? rough : (painted ? 0.3 : 0.9)));
 	METALLIC = chrome ? metal * 0.85 : 0.0;
 	SPECULAR = window ? 0.0 : (glassy ? 0.5 : (chrome ? 0.4 : (painted ? 0.5 : 0.06)));
 	EMISSION = glass_refl * glass_k;
@@ -299,21 +312,31 @@ void fragment() {
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// soft, rounded shading: one long smooth gradient from shade to light (no hard cartoon bands)
-	float b = smoothstep(-0.35, 0.75, ndl);
+	// soft wrap diffuse (rounded panels shade smoothly), the shade side filled with a little sky blue
+	float b = clamp((ndl + 0.2) / 1.2, 0.0, 1.0);
 	// shadow maps alias badly on panels lit at a grazing angle (the car's flat sides under a high sun turned into a
-	// saw-toothed dark band), so shadows fade out there; the toon band already darkens those faces
+	// saw-toothed dark band), so shadows fade out there
 	float att = mix(1.0, ATTENUATION, smoothstep(0.22, 0.45, ndl) * (ROUGHNESS < 0.2 ? 0.3 : 1.0));   // glass: only a hint of shadow (the roof's shadow on the screen aliased into a saw-tooth)
 	vec3 lc = LIGHT_COLOR * att / PI;
-	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.42, vec3(0.9), b);
-	// crisp cartoon highlight
+	DIFFUSE_LIGHT += lc * mix(shade_tint * 0.18, vec3(1.0), b * b * (3.0 - 2.0 * b));
 	vec3 H = normalize(VIEW + LIGHT);
-	// highlight only on glass and chrome (paint and tyres are matte)
-	// windows (roughness 0.15) get a small, tight glint: a flat screen catching the sun must not turn white all over
 	bool win = ROUGHNESS < 0.2;
-	float sp = smoothstep(win ? 0.985 : 0.88, win ? 0.998 : 0.99, dot(NORMAL, H)) * max(0.0, 0.8 - ROUGHNESS) * (win ? 0.6 : 1.0) * smoothstep(0.0, 0.2, ndl);
-	SPECULAR_LIGHT += lc * sp * 1.1;
+	if (win) {
+		// windows: a small, tight glint (a flat screen catching the sun must not turn white all over)
+		float sp = smoothstep(0.985, 0.998, dot(NORMAL, H)) * 0.39 * smoothstep(0.0, 0.2, ndl);
+		SPECULAR_LIGHT += lc * sp * 1.1;
+	} else {
+		// paint, chrome, rubber: a GGX highlight (sharp on the lacquer, broad and faint on the tyres)
+		float ndh = max(dot(NORMAL, H), 0.0);
+		float r = clamp(ROUGHNESS, 0.12, 1.0); float a2 = r * r * r * r;
+		float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+		float D = a2 / (PI * dd * dd);
+		float vdh = max(dot(VIEW, H), 0.0);
+		float F = 0.04 + 0.96 * pow(1.0 - vdh, 5.0);
+		float k = ROUGHNESS > 0.8 ? 0.15 : 1.0;
+		SPECULAR_LIGHT += LIGHT_COLOR * att * min(D, 60.0) * F * 0.25 * k * max(ndl, 0.0);
+	}
 	// rim light on the lit side of the silhouette
 	float rim = smoothstep(0.45, 0.85, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(-0.1, 0.4, ndl);
-	DIFFUSE_LIGHT += lc * rim * 0.35;
+	DIFFUSE_LIGHT += lc * rim * 0.2;
 }

@@ -65,6 +65,8 @@ func start(c: Dictionary, hud_node) -> void:
 	await _step(0.02, "Reading the track")
 	T = Track.new(D.track_by_id(c.trackId)); TH = D.theme(T.def.id)
 	W = D.conditions(c.get("time", "day"), c.get("weather", "clear"))
+	# a night race on an oval is run under floodlights: the whole bowl is lit, nothing like a dark country road
+	floodlit = W.night and T.kind == "oval"
 	zoom = int(Save.S.get("zoom", 1))
 	await _step(0.08, "Sky and light")
 	_build_environment()
@@ -77,7 +79,7 @@ func start(c: Dictionary, hud_node) -> void:
 	if T.kind == "rally":
 		# a stage throws up its own surface: grit and gravel dust, red earth, powder snow
 		var sc := Color.html(TH.get("surf", "c4ab84")); dc = sc.lerp(Color(1, 1, 1), 0.35 if T.def.get("surface", "") == "snow" else 0.1)
-	fx.dust_col = dc * (0.5 if W.night else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = (TH.biome == "desert" or T.kind == "rally") and not W.wet
+	fx.dust_col = dc * (0.5 if (W.night and not floodlit) else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = (TH.biome == "desert" or T.kind == "rally") and not W.wet
 	fx.make_ambient(TH.biome, W)
 	trial = cfg.get("mode", "") in ["trial", "daily"]
 	await _step(0.76, "Rolling the cars out")
@@ -110,7 +112,7 @@ func start(c: Dictionary, hud_node) -> void:
 	_test_flags()
 	get_viewport().scaling_3d_scale = Q.res_hi
 	govern = Q.argv.is_empty() or Q.flag("govern")
-	if Q.low and govern: _set_quality(int(Save.S.opt.get("qauto", 0)))
+	if Q.low and govern: _set_quality(int(Save.S.opt.get("qauto2", 0)))
 	await _step(0.9, "Warming up")
 	await _warm_world()
 	loading.emit(1.0, "Ready")
@@ -137,7 +139,7 @@ func _test_flags() -> void:
 	if W.wet: hud.toast(W.name + " · wet track, less grip", 0)
 	elif W.lights: hud.toast(W.name + " · lights on", 0)
 
-const SOFT_SAT := 0.9; const SOFT_CON := 1.0   # the palette is soft by design: only a light grade on top
+const SOFT_SAT := 0.94; const SOFT_CON := 1.07   # the palette is soft by design: only a light grade on top
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
@@ -150,19 +152,22 @@ func _build_environment() -> void:
 	RenderingServer.global_shader_parameter_set("glass_hor", Vector3(W.sky_hor.r, W.sky_hor.g, W.sky_hor.b))
 	RenderingServer.global_shader_parameter_set("glass_gnd", Vector3(gc.r, gc.g, gc.b) * 0.3)
 	RenderingServer.global_shader_parameter_set("glass_k", gk)
-	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if W.night else 0.75)))
+	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if (W.night and not floodlit) else 0.75)))
 	sky_mat.set_shader_parameter("sun_col", W.sun_col); sky_mat.set_shader_parameter("sun_e", 0.0 if W.night else (0.4 if W.wx != "clear" else 1.0))
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
 	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY; env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * 0.62; env.ambient_light_energy = base_amb
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * (0.62 if W.night else 0.52); env.ambient_light_energy = base_amb
+	if floodlit:
+		# the bank of floodlights all round the bowl: a bright, neutral fill from every side
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.62, 0.64, 0.7); base_amb = 0.5; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	var tm := "fil"
 	for f in ["lin", "fil", "aces", "agx"]: if Q.flag("tone_" + f): tm = f
 	env.tonemap_mode = { "lin": Environment.TONE_MAPPER_LINEAR, "fil": Environment.TONE_MAPPER_FILMIC, "aces": Environment.TONE_MAPPER_ACES, "agx": Environment.TONE_MAPPER_AGX }[tm]
-	env.tonemap_exposure = W.exp * { "lin": 0.78, "fil": 0.95, "aces": 0.85, "agx": 0.9 }[tm] * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
-	env.glow_enabled = not Q.low; env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
+	env.tonemap_exposure = (0.84 if floodlit else W.exp) * { "lin": 0.78, "fil": 0.86, "aces": 0.8, "agx": 0.9 }[tm] * { "desert": 0.9, "alpine": 0.91 }.get(TH.biome, 0.96)   # the bright landscapes: no washed-out glare
+	env.glow_enabled = not Q.low and not Q.flag("noglow"); env.glow_intensity = 0.5 if W.night else 0.3; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	# each landscape's light: hot and golden in the desert and in Italy, crisp and blue in the Alps, lush in the
 	# tropics, a touch cooler and greyer at the docks (free: it's the same tonemap pass, different numbers)
@@ -171,23 +176,28 @@ func _build_environment() -> void:
 		"coast": [Color(1.01, 1.0, 0.98), 1.05], "city": [Color(0.98, 0.98, 1.02), 0.94] }.get(TH.biome, [Color(1, 1, 1), 1.0])
 	# soft, calm look: colours eased well off full saturation and a gentle contrast, so nothing shouts (the
 	# per-time-of-day and per-landscape grades still shape the mood on top of it)
-	env.adjustment_enabled = true; env.adjustment_saturation = W.grade[0] * 1.02 * float(lgrade[1]) * SOFT_SAT * { "lin": 1.0, "fil": 1.12, "aces": 1.18, "agx": 1.22 }[tm]   # filmic curves grey colours a little: put the pastel back
-	env.adjustment_contrast = W.grade[1] * SOFT_CON; env.adjustment_brightness = 1.0
+	env.adjustment_enabled = true; env.adjustment_saturation = (0.98 if floodlit else W.grade[0]) * 1.02 * float(lgrade[1]) * SOFT_SAT * { "lin": 1.0, "fil": 1.12, "aces": 1.18, "agx": 1.22 }[tm]   # filmic curves grey colours a little: put the pastel back
+	env.adjustment_contrast = (1.04 if floodlit else W.grade[1]) * SOFT_CON; env.adjustment_brightness = 1.0
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
-	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color) * (lgrade[0] as Color); sun.light_energy = W.sun_e * 0.8; sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
+	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color).lerp(Color(1, 0.96, 0.9), 0.3 if W.tod == "dusk" else 0.0) * (lgrade[0] as Color); sun.light_energy = W.sun_e * (0.8 if W.night else 1.02); sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
-	sun.shadow_opacity = 0.92 if W.wx == "clear" else 0.85; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
+	sun.shadow_opacity = 0.84 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 0.4
 	# soft, rounded edges (softer still under cloud), never a hard jagged outline
-	sun.shadow_blur = 2.6 if W.wx == "clear" else 3.6
+	sun.shadow_blur = 1.6 if W.wx == "clear" else 2.6
 	var dir: Vector3 = W.dir
+	if floodlit:
+		# the key: the floodlights high on the far side, white and crisp, with their own (soft) shadows
+		sun.light_color = Color(1.0, 0.97, 0.92); sun.light_energy = 0.95; sun.shadow_enabled = not Q.flag("noshadow"); sun.shadow_opacity = 0.75
+		dir = Vector3(0.25, 1.0, 0.35).normalized()
 	sun.look_at_from_position(dir * 100.0, Vector3.ZERO, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	add_child(sun)
 	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
 	var grade := { "day": [Color(1.0, 0.94, 0.82, 0.05), 0.26], "morning": [Color(1.0, 0.82, 0.55, 0.09), 0.3],
-		"dusk": [Color(1.0, 0.5, 0.32, 0.13), 0.42], "night": [Color(0.22, 0.3, 0.75, 0.1), 0.55] }
+		"dusk": [Color(1.0, 0.55, 0.36, 0.06), 0.42], "night": [Color(0.22, 0.3, 0.75, 0.1), 0.55] }
 	var gr: Array = grade.get(W.tod, grade.day)
+	if floodlit: gr = [Color(0.85, 0.9, 1.0, 0.04), 0.4]
 	var tn: Color = gr[0]
 	if W.wet: tn = tn.lerp(Color(0.55, 0.65, 0.82, 0.1), 0.6)
 	elif W.get("wx", "") == "overcast": tn = tn.lerp(Color(0.72, 0.78, 0.88, 0.07), 0.6)
@@ -372,7 +382,20 @@ static func toon(m: BaseMaterial3D) -> BaseMaterial3D:
 ## flat, so the sun lands on them exactly the same either way, and they fill most of the screen (~3 million
 ## pixels at full resolution) - the lighting maths then runs a handful of times instead of millions.
 static func flat_lit(m: BaseMaterial3D) -> void:
-	if Q.low and not Q.flag("pixlit"): m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	if Q.low and Q.perf and not Q.flag("pixlit"): m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+
+## the track surface (see road.gdshader); in the wet the old reflective material keeps the puddle sheen
+func _asphalt_mat() -> Material:
+	if W.wet:
+		var road: StandardMaterial3D = vc_mat(load("res://tex/asphalt.jpg"), 0.35)
+		road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		road.albedo_color = Color(1.1, 1.1, 1.14); road.uv1_triplanar = true; road.uv1_world_triplanar = true; road.uv1_scale = Vector3(0.105, 0.105, 0.105)
+		return road
+	var sh := Shader.new(); sh.code = (load("res://shaders/road.gdshader") as Shader).code
+	if Q.low and Q.perf and not Q.flag("pixlit"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode vertex_lighting, diffuse_burley,")
+	var m := ShaderMaterial.new(); m.shader = sh
+	m.set_shader_parameter("asph", load("res://tex/asphalt.jpg")); m.set_shader_parameter("blob", tx_("noise_blob"))
+	return m
 
 func vc_mat(t: Texture2D = null, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = rough
@@ -426,7 +449,7 @@ func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
 ## ground colour for the time of day and weather
 func _lit_ground(c: Color) -> Color:
 	if W.wet: c = c.lerp(Color.html("4a524a"), 0.35) * 0.7
-	if W.night: c = c * 0.55
+	if (W.night and not floodlit): c = c * 0.55
 	if W.tod == "dusk": c = c.lerp(Color.html("8a7a50"), 0.2)
 	c.a = 1.0
 	return c
@@ -439,7 +462,10 @@ func _ground_setup(gc: Color) -> void:
 	_gn = FastNoiseLite.new(); _gn.seed = hash(T.def.id); _gn.frequency = 1.0 / 160.0; _gn.fractal_octaves = 2
 	_gp = FastNoiseLite.new(); _gp.seed = hash(T.def.id) + 7; _gp.frequency = 1.0 / 85.0; _gp.fractal_octaves = 3
 	var pa: Array = TH.get("patch", ["000000", 0.0])
-	_patch_c = _lit_ground(Color.html(pa[0]) * 0.92); _patch_t = 0.3 - float(pa[1]) * 0.55
+	var pc := Color.html(pa[0]) * 0.92
+	# (on grass, the patches are drier or lusher grass, in the same natural range as the ground itself)
+	if TH.tex == "grass" and TH.get("patch_tex", "grass") == "grass": pc = Color.from_hsv(pc.h - 0.012, minf(1.0, pc.s * 1.3), pc.v * 0.47)
+	_patch_c = _lit_ground(pc); _patch_t = 0.3 - float(pa[1]) * 0.55
 	_gw = FastNoiseLite.new(); _gw.seed = hash(T.def.id) + 13; _gw.frequency = 1.0 / 230.0; _gw.fractal_octaves = 2
 	var wa: float = TH.get("water", 0.0)
 	water_t = (0.72 - wa * 0.35) if wa > 0.0 else 1.0
@@ -456,13 +482,15 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	if _gshader == null:
 		_gshader = Shader.new()
 		var code: String = (load("res://shaders/ground.gdshader") as Shader).code
-		if Q.low and not Q.flag("pixlit"): code = code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
+		if Q.low and Q.perf and not Q.flag("pixlit"): code = code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
 		_gshader.code = code
 	var m := ShaderMaterial.new(); m.shader = _gshader
 	var pa: Array = TH.get("patch", ["000000", 0.0])
-	m.set_shader_parameter("tex", gtex); m.set_shader_parameter("blob", tx_("noise_blob"))
+	m.set_shader_parameter("tex", gtex); m.set_shader_parameter("blob", tx_("noise_blob")); m.set_shader_parameter("tex_mul", _gmul)
 	# sand: rippled, grainy sand (tools: gen_sand.py) instead of the soft noise
-	m.set_shader_parameter("patch_tex", load("res://tex/sand_rip.jpg") if TH.get("patch_tex", "grass") == "sand" else tx_("noise_" + TH.get("patch_tex", "grass")))
+	var ptx: String = TH.get("patch_tex", "grass")
+	m.set_shader_parameter("patch_tex", load("res://tex/sand_rip.jpg") if ptx == "sand" else (load("res://tex/grass_real.jpg") if ptx == "grass" else tx_("noise_" + ptx)))
+	m.set_shader_parameter("patch_mul", 2.0 if ptx == "grass" else 1.0)
 	m.set_shader_parameter("patch_col", _patch_c)
 	m.set_shader_parameter("patch_t", _patch_t * 0.5 + 0.5)
 	m.set_shader_parameter("patch_k", 1.0 if float(pa[1]) > 0.0 else 0.0)
@@ -472,7 +500,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
 	var deep := Color.html(TH.get("water_col", "5aa6c8")) * wk; var shallow := Color.html("9ad8d6") * wk; var beach := Color.html(TH.get("shore", "ecd3a3")) * wk * (0.8 if W.wet else 1.0)
 	m.set_shader_parameter("w_deep", deep); m.set_shader_parameter("w_shallow", shallow); m.set_shader_parameter("w_beach", beach)
-	m.set_shader_parameter("w_glint", Color(1, 1, 1) * (0.5 if W.night else 0.9))
+	m.set_shader_parameter("w_glint", Color(1, 1, 1) * (0.5 if (W.night and not floodlit) else 0.9))
 	return m
 
 func _ground_mesh(r: Rect2, gc: Color) -> ArrayMesh:
@@ -526,8 +554,11 @@ func _build_track() -> void:
 	var gw := b.size.x + 1200; var gh := b.size.y + 1200
 	var gbase := Color.html(TH.get("ground", T.def.ground))
 	# the palette colour as designed (no saturation boost)
-	var gc := _lit_ground(Color.from_hsv(gbase.h, minf(1.0, gbase.s * 1.15), gbase.v * 0.64))
-	var gtex: Texture2D = load("res://tex/sand_rip.jpg") if TH.tex == "sand" else tx_("noise_" + TH.tex)
+	# realism: grass is a deep, natural green in sunlight (the old pastel lime washed out to cream in the sun)
+	var grassy: bool = TH.tex == "grass"
+	var gc := _lit_ground(Color.from_hsv(gbase.h - (0.012 if grassy else 0.0), minf(1.0, gbase.s * (1.45 if grassy else 1.15)), gbase.v * (0.44 if grassy else 0.6)))
+	var gtex: Texture2D = load("res://tex/sand_rip.jpg") if TH.tex == "sand" else (load("res://tex/grass_real.jpg") if TH.tex == "grass" else tx_("noise_" + TH.tex))
+	_gmul = 2.0 if TH.tex == "grass" else 1.0
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.material_override = _ground_mat(gtex); add_child(ground)
 	if water_t < 1.0:
@@ -541,28 +572,24 @@ func _build_track() -> void:
 						if not prop_seen.has("water"): prop_seen["water"] = q
 		if Q.flag("verbose"): print("WATER spots ", nw)
 	# drifting cloud shadows (none at night): drawn by the ink pass, see Ink.attach
-	cloud_k = 0.0 if (W.night or Q.perf) else (0.2 if W.wet else (0.22 if W.wx == "overcast" else (0.26 if W.tod == "dusk" else 0.36)))
+	cloud_k = 0.0 if (W.night or Q.perf) else (0.14 if W.wet else (0.14 if W.wx == "overcast" else (0.18 if W.tod == "dusk" else 0.24)))
 	# physics: ground plane + barrier walls (debris collides with them)
 	var gb := StaticBody3D.new(); gb.collision_layer = 1; var gs := CollisionShape3D.new(); gs.shape = WorldBoundaryShape3D.new(); gb.add_child(gs); add_child(gb)
 	# road surfaces
-	var road: StandardMaterial3D = vc_mat(tx_("noise_road"), 0.88)
+	var road: Material = _asphalt_mat()
 	_road_mat = road
-	if not W.wet: flat_lit(road)
-	if W.wet:
-		road.roughness = 0.35; road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
-		road.albedo_color = Color(0.55, 0.55, 0.57)
-	road.uv1_scale = Vector3(1, 1, 1)
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
-	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
 	_dim = dim
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
 	var verge_mat: Material = vc_mat(gtex, 0.95)
 	var mow: float = TH.get("mow", 0.07 if TH.tex == "grass" else 0.0)
 	if mow > 0.0:
-		var vs := Shader.new(); vs.code = (load("res://shaders/verge.gdshader") as Shader).code
-		if Q.low and not Q.flag("pixlit"): vs.code = vs.code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
-		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); verge_mat = vm
+		var vs := Shader.new(); vs.code = (load("res://shaders/verge.gdshader") as Shader).code; _verge_sh = vs
+		if Q.low and Q.perf and not Q.flag("pixlit"): vs.code = vs.code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
+		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); vm.set_shader_parameter("tex_mul", _gmul); verge_mat = vm
+	if verge_mat is StandardMaterial3D and _gmul > 1.0: (verge_mat as StandardMaterial3D).albedo_color = Color(_gmul, _gmul, _gmul)
 	strip(func(i):
 		var a := T.P(i, -T.wn[i]); var bb := T.P(i, T.wp[i])
 		var ca := ground_at(a.x, a.y, gc) * 1.08; var cb := ground_at(bb.x, bb.y, gc) * 1.08; ca.a = 1.0; cb.a = 1.0
@@ -592,21 +619,25 @@ func _build_track() -> void:
 	elif oval:
 		# an oval: wide dark tarmac, steeper (and a shade darker, the camera sees it tilted) up the banking; a flat
 		# light apron inside, with the yellow line that marks the racing surface
-		var base: Color = L.call(0.33 * at.r, 0.32 * at.g, 0.37 * at.b)
+		var base: Color = L.call(0.25 * at.r, 0.25 * at.g, 0.26 * at.b)
 		strip(func(i):
 			var bk := T.bank[i] / maxf(float(T.def.get("bank", 0.3)), 0.01)
 			var lo: Color = base; var hi: Color = base * (1.0 - 0.16 * bk); hi.a = 1.0
 			if T.turn_sg > 0: return [T.P(i, -T.hw), T.P(i, T.hw), hi, 0.02, lo]
 			return [T.P(i, -T.hw), T.P(i, T.hw), lo, 0.02, hi], road)
 		var isg := T.turn_sg   # the inside is the side the circuit turns toward
-		var apron: Color = L.call(0.6, 0.6, 0.62)
-		strip(func(i): return [T.P(i, isg * T.hw), T.P(i, isg * (T.hw + 5.5)), apron, 0.019], road)
+		var apron: Color = L.call(0.47, 0.465, 0.45)
+		# concrete: finer, fainter grain than the tarmac
+		var conc: Material = road
+		if road is ShaderMaterial:
+			conc = (road as ShaderMaterial).duplicate(); conc.set_shader_parameter("grain", 0.42); conc.set_shader_parameter("patches", 0.1); conc.set_shader_parameter("scale", 0.16)
+		strip(func(i): return [T.P(i, isg * T.hw), T.P(i, isg * (T.hw + 5.5)), apron, 0.019], conc)
 		var yl := Color.html(TH.get("paint", ["ffffff", "f2cf75"])[1]) * (dim * 0.9); yl.a = 1.0
 		strip(func(i): return [T.P(i, isg * (T.hw - 0.4)), T.P(i, isg * (T.hw - 0.1)), yl, 0.03], road)
 		# up at the top of the banking: a concrete strip to the foot of the wall, and behind the wall the
 		# embankment that carries the height, grass on top, sloping back down to the ground
 		var osg := -isg
-		strip(func(i): return [T.P(i, osg * (T.hw - 0.02)), T.P(i, osg * (T.wall(i, osg) + 0.3)), apron * 0.92, 0.02], road)
+		strip(func(i): return [T.P(i, osg * (T.hw - 0.02)), T.P(i, osg * (T.wall(i, osg) + 0.3)), apron * 0.92, 0.02], conc)
 		var emb := ground_at(T.x[0], T.y[0], gc) * 1.04; emb.a = 1.0
 		var emb2 := emb * 0.9; emb2.a = 1.0
 		# (only where the banking actually lifts it: lying on the ground it would flicker against the grass)
@@ -619,7 +650,7 @@ func _build_track() -> void:
 			return [T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 0.3)), emb, 0.04, emb2], road)
 	else:
 		# palette tarmac: a warm violet grey, the racing line a soft shade darker
-		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.36 * at.r, 0.345 * at.g, 0.4 * at.b), 0.02], road)
+		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.32 * at.r, 0.32 * at.g, 0.33 * at.b), 0.02], road)
 	# rubbered-in racing line: darkest through the corners and in the braking zones before them
 	var rub := PackedFloat32Array(); rub.resize(T.N)
 	var rspan := maxi(2, int(6.0 / T.ds))
@@ -634,7 +665,7 @@ func _build_track() -> void:
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
 	if not rally: strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
-		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.32 * at.r * k, 0.305 * at.g * k, 0.355 * at.b * k), 0.022], road)
+		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call((0.215 if oval else 0.29) * at.r * k, (0.215 if oval else 0.29) * at.g * k, (0.225 if oval else 0.3) * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
@@ -643,7 +674,7 @@ func _build_track() -> void:
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
 	# gravel traps: real packed pebbles (tools: gen_gravel.py), laid in world space so they're never stretched
 	var gravel := vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
-	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in ([-1.0, 1.0] if T.kind == "road" else []):
 		strip(func(i): return [T.P(i, sg * (T.hw - 0.55)), T.P(i, sg * (T.hw - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		_kerbs3d(sg, kerb_a, kerb_b, road)
@@ -697,7 +728,7 @@ func _build_track() -> void:
 		var gv := gc * 1.08; gv.a = 1.0
 		wall_a = gv.lerp(loose_c, 0.3) * 0.94; wall_b = gv.lerp(loose_c, 0.15) * 0.88; wall_a.a = 1.0; wall_b.a = 1.0
 	elif oval:
-		wall_a = Color.html("f2efe8") * (0.5 if W.night else 1.0); wall_b = wall_a
+		wall_a = Color.html("f2efe8") * (0.5 if (W.night and not floodlit) else 1.0); wall_b = wall_a
 	var wall_m := vc_mat(null, 0.8)
 	for sg: float in [-1.0, 1.0]:
 		var run := 120
@@ -740,7 +771,7 @@ func _build_track() -> void:
 	# a fat chequered beam with rounded ends, the SLIPSTREAM sign on top and five start-light pods underneath
 	var line := MeshInstance3D.new(); var lq := PlaneMesh.new(); lq.size = Vector2(2.4, T.hw * 2); line.mesh = lq
 	var lm := StandardMaterial3D.new(); lm.albedo_texture = tx_("checker3v"); lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	lm.uv1_scale = Vector3(1, 1, 1); if W.night: lm.albedo_color = Color(0.5, 0.5, 0.55)
+	lm.uv1_scale = Vector3(1, 1, 1); if (W.night and not floodlit): lm.albedo_color = Color(0.5, 0.5, 0.55)
 	toon(lm); line.material_override = lm
 	line.position = Vector3(T.x[0], 0.045, T.y[0]); line.rotation.y = T.yaw(0); add_child(line)
 	if bank_on:
@@ -748,7 +779,7 @@ func _build_track() -> void:
 		line.transform = Transform3D(Basis(Quaternion(Vector3.UP, up0)) * Basis(Vector3.UP, T.yaw(0)), Vector3(T.x[0], 0.06 + T.surf_h(0, 0.0), T.y[0]))
 	var gantry := Node3D.new(); gantry.position = Vector3(T.x[0], 0, T.y[0]); gantry.rotation.y = T.yaw(0); add_child(gantry)
 	var gw0: float = minf(T.wp[0], T.hw + 5.0); var gn0: float = minf(T.wn[0], T.hw + 5.0)
-	var nf := 0.55 if W.night else 1.0
+	var nf := 0.55 if (W.night and not floodlit) else 1.0
 	var mat := func(c: Color, unshaded := false) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new(); m.albedo_color = c * nf; m.albedo_color.a = 1.0
 		if unshaded: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -808,7 +839,7 @@ func _build_track() -> void:
 	var board_mats := {}
 	for nm in [200, 100, 50]:
 		var dm := StandardMaterial3D.new(); dm.albedo_texture = tx_("dist_%d" % nm); dm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; dm.albedo_color = Color(0.55, 0.55, 0.6) if W.night else Color.WHITE
+		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; dm.albedo_color = Color(0.55, 0.55, 0.6) if (W.night and not floodlit) else Color.WHITE
 		board_mats[nm] = dm
 	var post_m := StandardMaterial3D.new(); post_m.albedo_color = Color.html("2a2d36"); toon(post_m)
 	var bmesh := QuadMesh.new(); bmesh.size = Vector2(4.0, 2.0)
@@ -957,7 +988,7 @@ func _build_track() -> void:
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if W.night else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
 	ink(mm_cone, 0.14)
 	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
 	var crown_m: Mesh = null
@@ -971,7 +1002,7 @@ func _build_track() -> void:
 		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if W.night else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
 	ink(mm_crown, 0.16)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
@@ -992,11 +1023,11 @@ func _build_track() -> void:
 		pl = ["f2e6d0", "e8d4b0", "fff4e0", "d9c4a0", "f0dcc0", "e6d8c8"]; roofs = ["8a3a2a", "5a3a2a", "a8452e", "4a4a52", "7a2a2a", "6a4a3a"]
 	var mm_b := multimesh(bm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
-		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if W.night else 1.0)], inst_mat)
+		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12, hh, 10 + fmod(r * 7, 1.0) * 12)), Vector3(it[0], hh / 2, it[1])), Color.html(pl[int(r * 6) % 6]) * (0.5 if (W.night and not floodlit) else 1.0)], inst_mat)
 	ink(mm_b, 0.035, true)
 	var mm_r := multimesh(rm, blds, func(it):
 		var r: float = it[2]; var hh: float = minf(6 + r * (30.0 if T.def.get("city", false) else 8.0), 4 + it[3] * 0.45)
-		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.6, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.3, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if W.night else 1.0)], inst_mat, false)
+		return [Transform3D(Basis(Vector3.UP, r * 3).scaled(Vector3(10 + r * 12 + 1.2, 1.6, 10 + fmod(r * 7, 1.0) * 12 + 1.2)), Vector3(it[0], hh + 0.3, it[1])), Color.html(roofs[int(r * 17) % 6]) * (0.5 if (W.night and not floodlit) else 1.0)], inst_mat, false)
 	await _step(0.42, "Trackside")
 	_dress(R, far_ok)
 	_grass_logos(R)
@@ -1017,7 +1048,7 @@ func _build_track() -> void:
 			var mm := MeshInstance3D.new(); var mp := PlaneMesh.new(); mp.size = Vector2(gw, gh); mm.mesh = mp
 			var mmat := StandardMaterial3D.new(); mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mmat.albedo_texture = tx_("mist"); mmat.uv1_scale = Vector3(gw / 160.0, gh / 160.0, 1); mmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-			mmat.albedo_color = (Color.html("6d7690") if W.night else (W.fog_col * 1.1 if W.wet else Color.WHITE))
+			mmat.albedo_color = (Color.html("6d7690") if (W.night and not floodlit) else (W.fog_col * 1.1 if W.wet else Color.WHITE))
 			mmat.albedo_color.a = W.mist * (0.6 + k * 0.3)
 			mm.material_override = mmat; mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mm.position = Vector3(b.get_center().x, 1.2 + k * 1.6, b.get_center().y); add_child(mm); mist.append([mm, mmat, 0.4 + k * 0.3])
@@ -1065,7 +1096,7 @@ func _bank_collider() -> void:
 ## the same as an empty one.
 func _oval_stands(R: RandomNumberGenerator, crowd: Array, far_ok: Callable) -> void:
 	var osg := -T.turn_sg; var N := T.N
-	var nf := 0.55 if W.night else 1.0
+	var nf := 0.55 if (W.night and not floodlit) else 1.0
 	# --- where the front stretch is: the straight through the start line (the tri-oval dogleg counts as straight)
 	var kmax := 0.0
 	for i in N: kmax = maxf(kmax, absf(T.curv_s(i)))
@@ -1217,7 +1248,7 @@ func _stage_fans(R: RandomNumberGenerator, crowd: Array) -> void:
 		_keep.append([T.P(i, sg * (T.wall(i, sg) + 5.0)).x, T.P(i, sg * (T.wall(i, sg) + 5.0)).y, 7.0])
 
 func _catch_fence(sg: float) -> void:
-	var fb := Geo.Builder.new(); var nf := 0.5 if W.night else 1.0
+	var fb := Geo.Builder.new(); var nf := 0.5 if (W.night and not floodlit) else 1.0
 	var post := Color(0.42, 0.44, 0.5) * nf; var cable := Color(0.3, 0.32, 0.38) * nf
 	var step := maxi(1, int(round(6.0 / T.ds)))
 	for i in range(0, T.N, step):
@@ -1235,7 +1266,7 @@ func _catch_fence(sg: float) -> void:
 
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 	if OS.get_cmdline_user_args().has("--nodress"): return
-	var dim := 0.42 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
 	# ---- road wear: one see-through mesh
 	var V := PackedVector3Array(); var C := PackedColorArray()
 	var quad := func(a0: Vector2, a1: Vector2, b0: Vector2, b1: Vector2, h: float, ca: Color, cb: Color) -> void:
@@ -1319,12 +1350,12 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		_keep.append([p.x, p.y, 2.5])
 		var yaw := T.yaw(i); var tr := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0, p.y))
 		var add_box := func(w: float, h: float, d: float, x: float, y: float, z: float, c: Color) -> void:
-			mb.add(Geo.box(w, h, d), c * (0.55 if W.night else 1.0), "t", tr * Geo.M(x, y, z))
+			mb.add(Geo.box(w, h, d), c * (0.55 if (W.night and not floodlit) else 1.0), "t", tr * Geo.M(x, y, z))
 		add_box.call(1.7, 2.1, 1.6, 0, 1.05, 0, Color(1.0, 0.55, 0.12))
 		add_box.call(2.0, 0.18, 1.9, 0, 2.2, 0, Color(0.96, 0.96, 0.96))
 		add_box.call(1.2, 0.5, 0.06, 0, 1.4, -sg * 0.81, Color(0.2, 0.25, 0.35))
 		add_box.call(0.08, 3.6, 0.08, 1.05, 1.8, -sg * 0.5, Color(0.85, 0.85, 0.88))
-		var fc: Color = flagc[posts % 3] * (0.55 if W.night else 1.0); fc.a = 1.0
+		var fc: Color = flagc[posts % 3] * (0.55 if (W.night and not floodlit) else 1.0); fc.a = 1.0
 		flag_list.append([tr * Geo.M(1.09, 3.25, -sg * 0.5), fc])
 		if not prop_seen.has("flag"): prop_seen["flag"] = p
 		posts += 1
@@ -1379,7 +1410,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var tm := tb2.build()
 		multimesh(tm, tufts, func(it):
 			var p2: Vector2 = it[0]; var s: float = 0.7 + it[1] * 0.8
-			var c2 := Color.from_hsv(gbase.h + (it[2] - 0.5) * 0.06, minf(1.0, gbase.s * 1.4), gbase.v * (0.55 + it[2] * 0.25)) * (0.5 if W.night else 1.0)
+			var c2 := Color.from_hsv(gbase.h + (it[2] - 0.5) * 0.06, minf(1.0, gbase.s * 1.4), gbase.v * (0.55 + it[2] * 0.25)) * (0.5 if (W.night and not floodlit) else 1.0)
 			return [Transform3D(Basis(Vector3.UP, it[1] * 6.0).scaled(Vector3(s, s, s)), Vector3(p2.x, 0, p2.y)), c2], vc_mat(null, 1.0), false)
 	if flowers.size() > 0:
 		var fb := Geo.Builder.new(); var tip := Vector3(0, 0.07, 0)
@@ -1389,7 +1420,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		multimesh(fm, flowers, func(it):
 			var p2: Vector2 = it[0]
 			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
-			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if W.night else 1.0)], vc_mat(null, 1.0), false)
+			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if (W.night and not floodlit) else 1.0)], vc_mat(null, 1.0), false)
 
 ## the circuit's trackside props (Props): dense in the band just behind the barriers, which is what the race camera
 ## actually sees, thinning out further back; plus the far trees the landscape asked for (xtra). One MultiMesh per
@@ -1442,7 +1473,7 @@ func _props(R: RandomNumberGenerator, blds: Array, xtra: Array, blob_at: Array) 
 	var libs := {}
 	for k in kinds: libs[k] = Props.library([k], TH.biome)
 	var cpal := ["d23a2a", "2a6cff", "1e9e50", "ff8a1a", "ffd21f", "8a4ad6", "e8e8e8"]
-	var dimk := (0.5 if W.night else 1.0) * (0.85 if W.wet else 1.0)
+	var dimk := (0.5 if (W.night and not floodlit) else 1.0) * (0.85 if W.wet else 1.0)
 	var cells := {}
 	for it in items:
 		var kind: String = it[0]; var x: float = it[1]; var y: float = it[2]; var sc: float = it[3]
@@ -1515,7 +1546,7 @@ func _grass_logos(R: RandomNumberGenerator) -> void:
 	var m := StandardMaterial3D.new(); m.albedo_texture = tx_("grass_logos"); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; m.vertex_color_use_as_albedo = true; m.roughness = 1.0; toon(m); flat_lit(m)
 	var a := 0.8 * (0.7 if W.wet else 1.0)
-	var lc := (Color(0.92, 0.3, 0.24) if TH.biome == "desert" else Color(1, 1, 1)) * (0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)); lc.a = a
+	var lc := (Color(0.92, 0.3, 0.24) if TH.biome == "desert" else Color(1, 1, 1)) * (0.45 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)); lc.a = a
 	for key in cells:
 		var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray(); var Nn := PackedVector3Array()
 		for it in cells[key]:
@@ -1721,7 +1752,7 @@ func _add_lights(car: Car) -> void:
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	if _rig_sh == null: _rig_sh = preload("res://shaders/lights.gdshader")
 	var mat := ShaderMaterial.new(); mat.shader = _rig_sh; mat.set_shader_parameter("tex", tx_("glow"))
-	mat.set_shader_parameter("beam_col", Color(1.0, 0.93, 0.78, (0.5 if W.night else 0.3) * maxf(dk, 0.5)))
+	mat.set_shader_parameter("beam_col", Color(1.0, 0.93, 0.78, (0.5 if (W.night and not floodlit) else (0.14 if floodlit else 0.3)) * maxf(dk, 0.5)))
 	# (the old per-lamp sprites carried these colours as vertex colours, which clamp at 1: keep that look)
 	mat.set_shader_parameter("head_col", Vector4(1.0, 0.95, 0.85, 1.0)); mat.set_shader_parameter("tail_col", Vector4(1.0, 0.12, 0.06, 1.0))
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1773,10 +1804,12 @@ func _even_dt(raw: float) -> float:
 
 ## Keeping the frame rate on slower phones. If frames keep missing the display's refresh, the race sheds the
 ## least visible extras first, one step at a time, and never goes back up mid-race (no flicker between looks):
-##   1: cloud shadows and the fine crease lines off (the bold outlines stay)
+##   1: cloud shadows off
 ##   2: half the smoke, dust and spray
-##   3: no outline pass
-##   4: 3D drawn at 85%, 5: 70% (last resort - only a phone that can't keep up otherwise gets here)
+##   3: no ambient-occlusion pass, no trackside props
+##   4: the big flat surfaces (tarmac, grass) lit per vertex instead of per pixel
+##   5: smaller shadow map
+## The resolution is never lowered.
 ## The level reached is remembered for the next race on this phone (Settings > Graphics resets it).
 var govern := true   # off for tests and Settings > Performance test (they measure the full look)
 var qlvl := 0; var _gw_t := 0.0; var _gw_n := 0; var _gw_slow := 0; var _gw_sum := 0.0; var _gw_hold := 4.0
@@ -1792,7 +1825,7 @@ func _govern(raw: float) -> void:
 	_gw_t = 0.0; _gw_n = 0; _gw_slow = 0; _gw_sum = 0.0
 	if bad and qlvl < 5:
 		_set_quality(qlvl + 1); _gw_hold = 2.0
-		Save.S.opt.qauto = qlvl
+		Save.S.opt.qauto2 = qlvl
 
 func _set_quality(l: int) -> void:
 	qlvl = l
@@ -1804,12 +1837,27 @@ func _set_quality(l: int) -> void:
 		ink.visible = l < 3
 	fx.thin = 0.5 if l >= 2 else 1.0
 	# shadows stay on at every quality level: they are what sits the world on the ground
-	sun.shadow_enabled = not W.night
+	sun.shadow_enabled = not W.night or floodlit
 	if blobs: (blobs.material_override as StandardMaterial3D).albedo_color.a = 0.55 if sun.shadow_enabled else 1.0
 	# a phone that's still struggling at level 3 loses the trackside props (a draw or two and their vertices)
 	for n in prop_nodes: n.visible = l < 3
 	if fx.amb_node: fx.amb_node.visible = l < 2
-	if l >= 4: get_viewport().scaling_3d_scale = Q.res_hi * (0.85 if l == 4 else 0.7)
+	if l >= 4: _vertex_lit()
+	if l >= 5: RenderingServer.directional_shadow_atlas_set_size(1024, true)
+
+var _vlit := false; var _verge_sh: Shader
+## the heavy-phone fallback: tarmac, concrete, grass and verges lit per vertex (they're flat; only the shadows
+## on them get softer)
+func _vertex_lit() -> void:
+	if _vlit: return
+	_vlit = true
+	var shs: Array = []
+	if _road_mat is ShaderMaterial: shs.append([(_road_mat as ShaderMaterial).shader, "render_mode diffuse_burley,"])
+	if _gshader: shs.append([_gshader, "render_mode diffuse_lambert_wrap,"])
+	if _verge_sh: shs.append([_verge_sh, "render_mode diffuse_lambert_wrap,"])
+	for e in shs:
+		var sh: Shader = e[0]
+		if not sh.code.contains("vertex_lighting"): sh.code = sh.code.replace(e[1], "render_mode vertex_lighting, " + String(e[1]).trim_prefix("render_mode "))
 
 # (no dynamic resolution: changing the 3D resolution mid-race reallocates the render buffers, a visible hitch,
 # and the picture pumps between sharp and soft. The 3D resolution is fixed for the whole race.)
@@ -1820,7 +1868,8 @@ func _set_quality(l: int) -> void:
 ## toward the other car for a moment, or closing on it fast, and contact happens as normal.
 var test_gas := false
 var pits: Pits = null                       # oval races: fuel, tyres, pit road
-var _road_mat: Material; var _dim := 1.0
+var floodlit := false
+var _road_mat: Material; var _dim := 1.0; var _gmul := 1.0
 var test_pedal := Vector2(-1, 0)   # tester: x = throttle, y = brake, set from outside each frame (x < 0: off)
 var p_prof: Array = []   # oval: the player's car's corner speed per groove, per sample
 var test_steer := 99.0          # tester: a fixed steering input instead of the touch controls (99 = off)
@@ -2378,7 +2427,7 @@ func _draw(dt: float) -> void:
 	camera.look_at(Vector3(cx, cam_h, cy), Vector3.UP)
 	if life: life.tick(dt, P, cars, time)
 	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
-	sun.directional_shadow_max_distance = Z * (1.3 if Q.low else 1.8)
+	sun.directional_shadow_max_distance = Z * 1.8; sun.directional_shadow_fade_start = 0.92
 	if flood_lights.size():
 		var near := towers.duplicate()
 		near.sort_custom(func(a, b): return Vector2(a[0] - cx, a[1] - cy).length_squared() < Vector2(b[0] - cx, b[1] - cy).length_squared())

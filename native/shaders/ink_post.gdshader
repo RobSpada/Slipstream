@@ -21,6 +21,12 @@ uniform float crease_far = 80.0;
 // phones: reuse the 4 silhouette taps for the crease test too (5 depth reads a pixel instead of 9)
 uniform bool fast = false;
 uniform bool creases = true;       // fine crease lines (off on phones that are struggling: silhouettes stay)
+// realism: ambient occlusion from the same depth buffer instead of ink lines - creases and corners (under and
+// round the cars, the foot of the walls, between the stands) darken softly. Each pair of opposite taps is
+// compared with the centre: a flat surface at any angle gives zero, only a real hollow counts.
+uniform float ao_k = 0.0;
+uniform float ao_m = 0.9;          // radius in metres
+uniform vec3 ao_col : source_color = vec3(0.02, 0.025, 0.04);
 // drifting cloud shadows, folded into this pass (no extra full-screen layer): ground position from depth
 uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cloud_k = 0.0;
@@ -68,6 +74,26 @@ void fragment() {
 	na = v + ba * (1.0 - v);
 	bc = na > 0.0 ? (vig_col * v + bc * ba * (1.0 - v)) / na : bc; ba = na;
 	bool far_ = c > fade_far * 1.5;
+	if (ao_k > 0.0 && c < 140.0) {
+		float rp = clamp(ao_m * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y * 0.5 / c, 1.5, 36.0);
+		float occ = 0.0;
+		for (int ring = 0; ring < 2; ring++) {
+			float rr = rp * (ring == 0 ? 1.0 : 2.1);
+			vec2 a1 = (ring == 0 ? vec2(1.0, 0.0) : vec2(0.7071, 0.7071)) * rr * px;
+			vec2 a2 = vec2(-a1.y, a1.x);
+			float s1 = lin(uv + a1, RZ, RW), s2 = lin(uv - a1, RZ, RW);
+			float s3 = lin(uv + a2, RZ, RW), s4 = lin(uv - a2, RZ, RW);
+			float h1 = c - 0.5 * (s1 + s2), h2 = c - 0.5 * (s3 + s4);
+			// (a hollow up to ~3 m deep counts - a car, a wall, a stand step; past that it's just something far behind)
+			occ += clamp(h1 / 0.45, 0.0, 1.0) * (1.0 - smoothstep(3.0, 6.0, max(c - s1, c - s2)));
+			occ += clamp(h2 / 0.45, 0.0, 1.0) * (1.0 - smoothstep(3.0, 6.0, max(c - s3, c - s4)));
+		}
+		float ao = clamp(occ * 0.25, 0.0, 1.0) * ao_k * (1.0 - smoothstep(90.0, 140.0, c));
+		na = ao + ba * (1.0 - ao);
+		bc = na > 0.0 ? (ao_col * ao + bc * ba * (1.0 - ao)) / na : bc; ba = na;
+	}
+	float a = 0.0;
+	if (ink.a > 0.0) {
 	// ---- bold silhouettes: a real jump in depth a little way off
 	vec2 o = px * sil_px;
 	float rs = lin(uv + vec2(o.x, 0.0), RZ, RW), ls = lin(uv - vec2(o.x, 0.0), RZ, RW);
@@ -95,7 +121,8 @@ void fragment() {
 	float fade = 1.0 - smoothstep(fade_near, fade_far, c);
 	// fine lines go first with distance (busy far-away detail stays clean), bold silhouettes last longer
 	float cfade = 1.0 - smoothstep(crease_near, crease_far, c);
-	float a = far_ ? 0.0 : max(sil * fade, cr * crease_alpha * cfade) * ink.a;
+	a = far_ ? 0.0 : max(sil * fade, cr * crease_alpha * cfade) * ink.a;
+	}
 	float fa = a + ba * (1.0 - a);
 	// (no discard for empty pixels: on phone GPUs a discard in a full-screen pass costs more than blending zero)
 	ALBEDO = fa > 0.0 ? (ink.rgb * a + bc * ba * (1.0 - a)) / fa : vec3(0.0);

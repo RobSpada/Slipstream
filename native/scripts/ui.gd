@@ -442,7 +442,7 @@ func settings() -> void:
 	_opt_row("Effects", ["Off", "Low", "Medium", "High"], [0.0, 0.4, 0.7, 1.0], o.get("sfx", 1.0), func(v): o.sfx = v)
 	h4("Display")
 	_opt_row("Speed", ["km/h", "mph"], [false, true], o.get("mph", false), func(v): o.mph = v)
-	_opt_row("Graphics", ["Best", "Performance"], [false, true], o.get("perf", false), func(v): o.perf = v; o.qauto = 0)
+	_opt_row("Graphics", ["Best", "Performance"], [false, true], o.get("perf", false), func(v): o.perf = v; o.qauto2 = 0)
 	_opt_row("Slipstream trail", Race.WAKE_NAMES.slice(1), range(1, 10), int(Save.S.get("wake", 9)), func(v): Save.S.wake = v)
 	_opt_row("Frame rate counter", ["Off", "On"], [false, true], o.get("fps", false), func(v): o.fps = v)
 	h4("Other")

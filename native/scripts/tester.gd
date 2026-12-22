@@ -1328,6 +1328,7 @@ func _styleframe(spec: String) -> void:
 	for i in 10:
 		if not R.paused: R._update(1.0 / 60.0)
 		R._draw(1.0 / 60.0); await get_tree().process_frame
+	if argv.has("--shdbg"): print("SHDBG sundir ", -R.sun.global_transform.basis.z, " perf ", Q.perf, " res ", get_viewport().scaling_3d_scale, " sun shadow ", R.sun.shadow_enabled, " dist ", R.sun.directional_shadow_max_distance, " q ", R.qlvl, " cam ", R.camera.global_position, " car ", Vector2(R.player.x, R.player.y))
 	R.paused = true
 	for i in 3: await get_tree().process_frame
 	await _snap("sf_%s_%s_%s" % [p[0], p[1], p[2]])

@@ -797,7 +797,16 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 		# Race.blobs) - grounding it even where the sun's shadow falls to one side
 		blob_size = Vector2(L2 * 2.35, W2 * 2.5)
 	if not Q.perf:
-		var proxy := MeshInstance3D.new(); proxy.mesh = model.proxy; proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; body.add_child(proxy)
+		# the shadow caster: two rounded blocks, body and cabin (the old lofted pebble cast next to nothing)
+		for pk in 2:
+			var proxy := MeshInstance3D.new(); proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			var key := "%.2f_%.2f_%d" % [L2, W2, pk]
+			if not _proxies.has(key):
+				var bxm := BoxMesh.new(); bxm.size = Vector3(L2 * 2.0 - 0.24, 0.56, W2 * 2.0 - 0.14) if pk == 0 else Vector3(L2 * 0.85, 0.5, W2 * 1.5)
+				_proxies[key] = bxm
+			proxy.mesh = _proxies[key]
+			proxy.position = Vector3(0.0, 0.54, 0.0) if pk == 0 else Vector3(-0.15, 1.02, 0.0)
+			body.add_child(proxy)
 	# number roundels and screen banner: one mesh, one draw
 	var dsh: Shader = preload("res://shaders/decal.gdshader")
 	if not model.has("decals"): model["decals"] = _concat([[model.decal, Vector3.ZERO, Vector2.ZERO], [model.banner, Vector3.ZERO, Vector2(2.0, 0.0)]], -1)
@@ -1120,6 +1129,11 @@ static func car_collide(A: Car, B: Car) -> void:
 const HULL_OUTLINE := false
 var blob_size := Vector2.ZERO
 static var _blob: StandardMaterial3D
+static var _pm: StandardMaterial3D; static var _proxies := {}
+static func _proxy_mat() -> StandardMaterial3D:
+	if _pm == null: _pm = StandardMaterial3D.new(); _pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _pm
+
 static func _blob_mat() -> StandardMaterial3D:
 	if _blob: return _blob
 	var g := Gradient.new(); g.set_color(0, Color(0, 0, 0, 0.62)); g.set_color(1, Color(0, 0, 0, 0)); g.add_point(0.55, Color(0, 0, 0, 0.45))

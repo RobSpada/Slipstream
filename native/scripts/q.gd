@@ -21,9 +21,10 @@ static func apply(vp: Viewport) -> void:
 	if Engine.has_singleton("JavaScriptBridge") or OS.has_feature("web"):
 		var v = JavaScriptBridge.eval("Math.min(window.devicePixelRatio || 1, 3)", true)
 		if v != null: dpr = maxf(1.0, float(v))
-	# sharpness is not negotiable: 3D at ~2.7 px/pt, never below ~2.4
-	res_hi = clampf((2.1 if perf else 2.7) / dpr, 0.6, 1.0); res_lo = clampf((1.8 if perf else 2.4) / dpr, 0.55, 1.0)
-	vp.msaa_3d = Viewport.MSAA_DISABLED
+	# full native sharpness (3D at the screen's own pixel density, up to 3x); Performance keeps ~2.4 px/pt
+	res_hi = clampf((2.4 if perf else 3.0) / dpr, 0.6, 1.0); res_lo = res_hi
+	# 2x MSAA: clean edges on the cars, walls and lines (cheap on phone GPUs, which resolve it on-chip)
+	vp.msaa_3d = Viewport.MSAA_DISABLED if perf or flag("nomsaa") else Viewport.MSAA_2X
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = res_hi
