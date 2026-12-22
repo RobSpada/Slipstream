@@ -132,9 +132,9 @@ func _test_flags() -> void:
 	for a in Q.argv:
 		if a.begins_with("--res="): Q.res_hi = float(a.substr(6)); Q.res_lo = Q.res_hi; get_viewport().scaling_3d_scale = Q.res_hi
 	hud.begin(self)
-	if T.kind == "oval": hud.toast("Oval: alone you're slow - get in a draft line, the longer the faster · too fast for a turn and you slide up: work the gas and brake · watch the spotter", 1)
-	elif T.kind == "rally": hud.toast("Rally: follow the pace notes at the top · rivals are ghosts", 1)
-	hud.toast(W.name + (" · wet track, less grip" if W.wet else (" · lights on" if W.lights else "")), 0)
+	# (the how-to lives on the loading screen now; only conditions worth knowing get a word at the start)
+	if W.wet: hud.toast(W.name + " · wet track, less grip", 0)
+	elif W.lights: hud.toast(W.name + " · lights on", 0)
 
 const SOFT_SAT := 0.9; const SOFT_CON := 1.0   # the palette is soft by design: only a light grade on top
 
@@ -2324,6 +2324,8 @@ func _prewarm() -> void:
 	if _warm_nodes.is_empty() and on:
 		var mats: Array = player.lamp_mats.values().slice(0, 1)
 		mats.append(fx.get_scorch_mat())   # the burnt patch a blown-up car leaves
+		mats.append(fx.skid_mat)           # tyre marks
+		if pits != null and pits.guide_mat != null: mats.append(pits.guide_mat)   # the lit way into pit road
 		for m in mats:
 			var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(0.001, 0.001); q.mesh = qm
 			q.material_override = m; q.position = Vector3(0, 0, -2); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -65,6 +65,9 @@ func _on_start(cfg: Dictionary) -> void:
 	hud.quit_pressed.connect(func():
 		get_tree().paused = false; Sound.stop_all(); _cleanup(); _back_to_menu(); ui.quick())
 	await race.start(cfg, hud)
+	# (let the bar run to the end before the card fades: no jump from three quarters to gone)
+	var t0 := Time.get_ticks_msec()
+	while ls.shown < 0.995 and Time.get_ticks_msec() - t0 < 900: await get_tree().process_frame
 	ls.close()
 	Sound.music("race")
 

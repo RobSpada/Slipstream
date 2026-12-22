@@ -92,6 +92,35 @@ const KINDS := [
 	{ "id": "rally", "name": "Rally", "icon": "rally", "laps": [1, 2, 3], "def": 2, "unit": "runs", "blurb": "Loose-surface stages against the clock. Rivals run as ghosts: follow the pace notes and beat their times." },
 	{ "id": "oval", "name": "Oval", "icon": "oval", "laps": [5, 10, 15], "def": 10, "unit": "laps", "blurb": "Pack racing on banked ovals. Alone you're slow: run in a draft line, the longer the faster. A tank lasts about seven laps (longer in a draft) and tyres wear: longer races need a pit stop - tap PIT, then be on the inside at the pit entry." },
 ]
+## a word of advice while a race loads, for the kind of race it is (and some for any race)
+const TIPS := {
+	"road": [
+		"Brake in a straight line, then turn: braking while you turn sends the car wide.",
+		"The kerbs are quick; the gravel isn't. Two wheels off and you'll lose the back.",
+		"A rival right behind you is in your slipstream: move over once, then hold your line.",
+		"Damage is real: a hard hit costs grip, a cracked radiator costs power.",
+		"Out-brake a rival into a corner and you have the line - get it wrong and you both go wide.",
+	],
+	"rally": [
+		"Follow the pace notes at the top: the number is how fast the corner is - 1 is tight, 6 nearly flat.",
+		"Rivals run as ghosts: you can't hit them, so only the clock matters.",
+		"On loose surfaces the car slides early: lift before the turn rather than braking in it.",
+		"A long run between notes means flat out - an INTO means one corner straight after another.",
+	],
+	"oval": [
+		"Alone you're slow: tuck in behind a line of cars - the longer the line, the faster it goes.",
+		"To pass, you need a run: pull out only when you're closing on the car ahead, and take someone with you.",
+		"Too fast into a turn and the car slides up the banking - work the gas and brake to hold your lane.",
+		"Watch the spotter at the top: CAR LEFT and CAR RIGHT mean there's someone beside you.",
+		"A tank lasts about seven laps, longer in a draft. Tap PIT, and the car moves down for the entry.",
+		"Worn tyres grip less in the turns: four new ones cost a few seconds, two are quicker.",
+		"Under yellow everyone holds their place behind the pace car - a caution is a cheap time to pit.",
+		"A spin can be caught: steer into the slide, and gas once the car points the right way.",
+	],
+}
+static func tips_for(kind: String) -> Array:
+	return TIPS.get(kind, TIPS.road)
+
 func kind_info(id: String) -> Dictionary:
 	for k in KINDS:
 		if k.id == id: return k

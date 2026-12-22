@@ -358,7 +358,7 @@ func _draw_hud() -> void:
 		_text(gc.position + Vector2(14 * u, 15 * u), "AHEAD", int(10 * u), MUTE, font_b)
 		_text(gc.position + Vector2(12 * u, 33 * u), "+%.1fs" % gap_s, int(15 * u), YEL if gap_s < 1.0 else Color.WHITE, font_i)
 	if race.T.kind == "rally": _draw_notes(u, s)
-	elif race.T.kind == "oval":
+	elif race.T.kind == "oval" and not lights_vis:   # (the start lights sit there during the countdown)
 		var _sp := Q.t(); _draw_spotter(u, s); Q.add("h_spot", _sp)
 	# --- damage glyph (only the parts that are hurt light up) ---
 	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
@@ -376,7 +376,7 @@ func _draw_hud() -> void:
 	if info.eng < 0.995:
 		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + (70 if race.caution != null and (race.caution.is_on() or race.caution.green_t < 2.5 and race.caution.green_t >= 0.0) else 24) * u)
 		_text(ep, "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
-	if Q.low: _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
+	if Save.S.opt.get("fps", false): _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	var _mp := Q.t()
 	# --- top-right: minimap + pause / zoom ---
 	var mr := Rect2(s.x - 150 * u, 10 * u, 96 * u, 70 * u)
@@ -418,6 +418,8 @@ func _draw_hud() -> void:
 	var ssz := int(34 * u)
 	var sw: float = font_i.get_string_size(spd_s, HORIZONTAL_ALIGNMENT_LEFT, -1, ssz).x
 	var sx := s.x / 2 - (sw + 34 * u) / 2; var sy := s.y - 22 * u
+	# (a soft dark pad behind it: readable over the stands, the snow, a bright sky)
+	_panel(Rect2(s.x / 2 - 60 * u, sy - 32 * u, 120 * u, 44 * u), Color(0.08, 0.08, 0.11, 0.42), 12 * u)
 	_text_sh(Vector2(sx, sy), spd_s, ssz, Color.WHITE, font_i)
 	_text_sh(Vector2(sx + sw + 4 * u, sy), "MPH" if mph else "KM/H", int(10 * u), MUTE, font_b)
 	var segs := 14; var segw := 7.5 * u; var bx := s.x / 2 - segs * segw / 2; var by := s.y - 16 * u
@@ -439,7 +441,7 @@ func _draw_hud() -> void:
 	if ta > 0.01:
 		var tsz := int(12 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
-		var tr := Rect2(s.x / 2 - (tws + 28 * u) / 2, sy - ssz - 16 * u, tws + 28 * u, 21 * u)
+		var tr := Rect2(s.x / 2 - (tws + 28 * u) / 2, sy - ssz - 26 * u, tws + 28 * u, 21 * u)
 		_slant(tr, Color(0.45, 0.66, 0.86, 0.75 * ta))
 		_fill(Rect2(tr.position.x + 10 * u, tr.end.y - 4 * u, (tr.size.x - 20 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
 		_text(tr.position + Vector2(14 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
@@ -488,8 +490,11 @@ func _draw_hud() -> void:
 		if cd != "":
 			var ph: float = fposmod(race.time, 1.0) if not lights_go else race.time
 			var a2: float = clampf(1.0 - ph * 0.9, 0.0, 1.0) if not lights_go else clampf(1.0 - race.time / 1.2, 0.0, 1.0)
-			var csz := int(72 * u)
-			_text_sh(Vector2(0, s.y * 0.42), cd, csz, Color(GOOD if lights_go else Color.WHITE, a2), font_i, HORIZONTAL_ALIGNMENT_CENTER, s.x)
+			# (big and solid, on a dark disc, clear above your car rather than over it)
+			var csz := int(64 * u); var cc := Vector2(s.x / 2, s.y * 0.27)
+			var dr := (46.0 if cd != "GO!" else 62.0) * u
+			draw_circle(cc, dr, Color(0.1, 0.09, 0.14, 0.72 * maxf(a2, 0.35)))
+			_text_sh(Vector2(0, cc.y + csz * 0.36), cd, csz, Color(GOOD if lights_go else Color.WHITE, maxf(a2, 0.35)), font_i, HORIZONTAL_ALIGNMENT_CENTER, s.x)
 	_flush_text()   # overlays below draw over the base HUD, text included
 	# --- coaching tip ---
 	if _tut_visible():
@@ -707,18 +712,19 @@ func _draw_pit_guide(u: float, s: Vector2) -> void:
 	var d: float = P.pit_ahead
 	var inz: bool = T.out_lat(P.lat_now) < 0.3 * T.hw
 	var near: bool = d < 300.0
-	var r := Rect2(s.x / 2 - 110 * u, s.y - 132 * u, 220 * u, 46 * u)
-	_panel(r, GLASS_HI, 10 * u)
-	_text(r.position + Vector2(12 * u, 18 * u), "PIT ENTRY", int(10 * u), GOOD, font_i)
-	_text(Vector2(r.position.x, r.position.y + 18 * u), "%d m" % int(d), int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12 * u)
-	# distance bar, filling as you get there
-	var bb := Rect2(r.position.x + 12 * u, r.position.y + 24 * u, r.size.x - 24 * u, 4 * u)
-	_fill(bb, Color(1, 1, 1, 0.12)); _fill(Rect2(bb.position, Vector2(bb.size.x * clampf(1.0 - d / 650.0, 0, 1), bb.size.y)), GOOD)
-	var msg := ""; var col := MUTE
-	if inz: msg = "In line for pit road - follow the green arrows"; col = GOOD
-	elif near: msg = "Moving down to the inside..." if race._side_clear(P, P.lat_now, float(T.turn_sg)) else "Car alongside low - wait for the gap"; col = YEL
-	else: msg = "The car moves to the inside for the entry"
-	_text(r.position + Vector2(0, 40 * u), msg, int(8.5 * u), col, font_b, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	# (solid and big: read at a glance with your thumbs busy)
+	var r := Rect2(s.x / 2 - 132 * u, s.y - 150 * u, 264 * u, 62 * u)
+	_panel(r, Color(0.08, 0.1, 0.12, 0.92), 12 * u)
+	_fill(Rect2(r.position.x, r.position.y + 10 * u, 5 * u, r.size.y - 20 * u), GOOD)
+	_text(r.position + Vector2(16 * u, 22 * u), "PIT ENTRY", int(13 * u), Color.WHITE, font_i)
+	_text(Vector2(r.position.x, r.position.y + 24 * u), "%d m" % int(d), int(20 * u), GOOD, font_i, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 16 * u)
+	var bb := Rect2(r.position.x + 16 * u, r.position.y + 31 * u, r.size.x - 32 * u, 5 * u)
+	_fill(bb, Color(1, 1, 1, 0.16)); _fill(Rect2(bb.position, Vector2(bb.size.x * clampf(1.0 - d / 650.0, 0, 1), bb.size.y)), GOOD)
+	var msg := ""; var col := Color.WHITE
+	if inz: msg = "IN LINE FOR PIT ROAD"; col = GOOD
+	elif near: msg = "MOVING TO THE INSIDE" if race._side_clear(P, P.lat_now, float(T.turn_sg)) else "CAR ALONGSIDE - WAIT FOR THE GAP"; col = YEL
+	else: msg = "STAY LOW FOR THE ENTRY"
+	_text(r.position + Vector2(0, 53 * u), msg, int(11 * u), col, font_b, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	# by the car: an arrow pointing down the track toward the inside while you're not in line yet
 	var cam: Camera3D = race.camera
 	if cam == null or inz or not near: return
