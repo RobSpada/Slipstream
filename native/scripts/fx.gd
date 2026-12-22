@@ -299,8 +299,9 @@ func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0) -> void:
 	if rb != null and Vector2(rb.last.x, rb.last.z).distance_to(cur) > 4.0:
 		skid_end(Wd); rb = null
 	var k := clampf((slip - 0.3) / 0.6, 0.0, 1.0)
-	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.1, 0.1, 0.11, 0.24 + 0.3 * k) if skid_wet else Color(0.13, 0.13, 0.14, 0.2 + 0.34 * k))
-	var h := (bank_T.h_at(x, y) + (0.07 if bank_T.h_at(x, y) > 0.02 else 0.02)) if bank_T != null else 0.02
+	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.12, 0.12, 0.13, 0.16 + 0.24 * k) if skid_wet else Color(0.16, 0.16, 0.17, 0.11 + 0.22 * k))
+	var hb := bank_T.h_at(x, y) if bank_T != null else 0.0
+	var h := hb + (0.09 if hb > 0.02 else 0.045)   # (clear of every line painted on the road: no flicker)
 	var p3 := Vector3(x, h, y)
 	if rb == null:
 		rb = { "pts": PackedVector3Array([p3]), "cols": PackedColorArray([Color(col, 0.0)]), "last": p3, "prev": null, "mi": null, "dirty": false, "acc": 0.0 }
@@ -377,19 +378,18 @@ func _rib_build(rb: Dictionary) -> void:
 func _rib_merge() -> void:
 	var m := _rib_mesh(skid_done)
 	for rb in skid_done:
-		if rb.mi != null: (rb.mi as Node).queue_free()
+		if rb.mi != null: (rb.mi as Node).free()
 	skid_done.clear()
 	if m == null: return
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = skid_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi); skid_old.append(mi)
-	while skid_old.size() > 24: (skid_old.pop_front() as Node).queue_free()
+	while skid_old.size() > 24: (skid_old.pop_front() as Node).free()
 
 ## the ribbons being laid are redrawn a few times a second, not on every point
 func _skid_tick(dt: float) -> void:
 	for rb in skid_live:
 		if not rb.dirty: continue
-		rb.acc += dt
-		if rb.acc > 0.08: rb.acc = 0.0; _rib_build(rb)
+		_rib_build(rb)
 
 func crash(sev: float, car: Car) -> void:
 	Sound.crash(sev, car)
