@@ -464,7 +464,7 @@ func _crews(dt: float) -> void:
 
 # ---------------- pit road, drawn ----------------
 func build(road_mat: Material, dim: float) -> void:
-	var tar := Color(0.27, 0.27, 0.28) * dim; tar.a = 1.0
+	var tar := Color(0.22, 0.22, 0.225) * dim; tar.a = 1.0
 	var white := Color(0.93, 0.93, 0.9) * dim; white.a = 1.0
 	var yel := Color(0.96, 0.8, 0.3) * dim; yel.a = 1.0
 	var at_r := func(i: int) -> float: return wrapf(i * T.ds - S0, 0.0, lapm)

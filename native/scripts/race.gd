@@ -619,7 +619,7 @@ func _build_track() -> void:
 	elif oval:
 		# an oval: wide dark tarmac, steeper (and a shade darker, the camera sees it tilted) up the banking; a flat
 		# light apron inside, with the yellow line that marks the racing surface
-		var base: Color = L.call(0.25 * at.r, 0.25 * at.g, 0.26 * at.b)
+		var base: Color = L.call(0.2 * at.r, 0.2 * at.g, 0.205 * at.b)
 		strip(func(i):
 			var bk := T.bank[i] / maxf(float(T.def.get("bank", 0.3)), 0.01)
 			var lo: Color = base; var hi: Color = base * (1.0 - 0.16 * bk); hi.a = 1.0
@@ -630,7 +630,7 @@ func _build_track() -> void:
 		# concrete: finer, fainter grain than the tarmac
 		var conc: Material = road
 		if road is ShaderMaterial:
-			conc = (road as ShaderMaterial).duplicate(); conc.set_shader_parameter("grain", 0.42); conc.set_shader_parameter("patches", 0.1); conc.set_shader_parameter("scale", 0.16)
+			conc = (road as ShaderMaterial).duplicate(); conc.set_shader_parameter("grain", 0.35); conc.set_shader_parameter("patches", 0.04); conc.set_shader_parameter("scale", 0.12)
 		strip(func(i): return [T.P(i, isg * T.hw), T.P(i, isg * (T.hw + 5.5)), apron, 0.019], conc)
 		var yl := Color.html(TH.get("paint", ["ffffff", "f2cf75"])[1]) * (dim * 0.9); yl.a = 1.0
 		strip(func(i): return [T.P(i, isg * (T.hw - 0.4)), T.P(i, isg * (T.hw - 0.1)), yl, 0.03], road)
@@ -650,7 +650,7 @@ func _build_track() -> void:
 			return [T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP)), T.P(i, osg * (T.wall(i, osg) + 0.75 + T.EMB_TOP + H * T.EMB_SLOPE + 0.3)), emb, 0.04, emb2], road)
 	else:
 		# palette tarmac: a warm violet grey, the racing line a soft shade darker
-		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.32 * at.r, 0.32 * at.g, 0.33 * at.b), 0.02], road)
+		strip(func(i): return [T.P(i, -T.hw), T.P(i, T.hw), L.call(0.27 * at.r, 0.27 * at.g, 0.275 * at.b), 0.02], road)
 	# rubbered-in racing line: darkest through the corners and in the braking zones before them
 	var rub := PackedFloat32Array(); rub.resize(T.N)
 	var rspan := maxi(2, int(6.0 / T.ds))
@@ -665,7 +665,7 @@ func _build_track() -> void:
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
 	if not rally: strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
-		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call((0.215 if oval else 0.29) * at.r * k, (0.215 if oval else 0.29) * at.g * k, (0.225 if oval else 0.3) * at.b * k), 0.022], road)
+		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call((0.17 if oval else 0.25) * at.r * k, (0.17 if oval else 0.25) * at.g * k, (0.175 if oval else 0.255) * at.b * k), 0.022], road)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
