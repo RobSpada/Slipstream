@@ -125,6 +125,10 @@ func toast(msg: String, lvl: int) -> void:
 	toasts.push_front({ "msg": msg, "lvl": lvl, "t": 3.2 })
 	while toasts.size() > 3: toasts.pop_back()
 
+var note_txt := ""; var note_t := 0.0
+func dmg_note(msg: String) -> void:
+	note_txt = msg; note_t = 2.4
+
 func banner(txt: String) -> void:
 	banner_txt = txt; banner_t = 0.0
 
@@ -145,6 +149,7 @@ func update_hud(r, dt: float) -> void:
 			Haptics.pulse(2, 30); Sound.beep(true)
 		lights_go = true
 	else: lights_vis = false
+	note_t -= dt
 	for t in toasts: t.t -= dt
 	toasts = toasts.filter(func(t): return t.t > 0)
 	pos_t += dt; lap_t += dt
@@ -376,6 +381,10 @@ func _draw_hud() -> void:
 	if info.eng < 0.995:
 		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + (70 if race.caution != null and (race.caution.is_on() or race.caution.green_t < 2.5 and race.caution.green_t >= 0.0) else 24) * u)
 		_text(ep, "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
+	if note_t > 0.0 and note_txt != "":
+		var na := clampf(note_t / 0.4, 0.0, 1.0)
+		var ny := dg.end.y + (100 if race.pits != null else 16) * u
+		_text_sh(Vector2(x0, ny), note_txt, int(10 * u), Color(1, 0.82, 0.6, na), font_b)
 	if Save.S.opt.get("fps", false): _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	var _mp := Q.t()
 	# --- top-right: minimap + pause / zoom ---

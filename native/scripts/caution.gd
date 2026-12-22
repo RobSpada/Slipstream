@@ -117,6 +117,13 @@ func _ref_pos() -> Vector2:
 # ---------------------------------------------------------------- per frame
 func is_on() -> bool: return phase != 0
 
+## the speed the formation runs at: brisk while it's still gathering (no pace car yet), the pace behind it, and a
+## little quicker on the last lap before the restart (cautions are a breather, not a wait)
+func pace() -> float:
+	if phase == 1 and pc_state == 0: return V * 1.3
+	if phase == 3: return V * 1.3
+	return V
+
 ## the race drives this car this step (it's in the formation)
 func controls(c: Car) -> bool:
 	return phase != 0 and t > TAKE and c.pit == 0 and _active(c)
@@ -156,7 +163,7 @@ func frame(dt: float) -> void:
 				if c.wrecked and not c.towed: clear = false
 			var lined := _lined()
 			lined_t = lined_t + dt if lined else 0.0
-			if phase == 2 and clear and t > 15.0 and (lined_t > 2.0 or t_phase > 32.0):
+			if phase == 2 and clear and t > 10.0 and (lined_t > 1.5 or t_phase > 20.0):
 				_phase(3); _restart_lines()
 				R.hud.toast("Pace car in this lap - line up for the restart", 1)
 		3:
@@ -328,7 +335,7 @@ func step(h: float) -> void:
 		if pits != null and pc_state == 0: pc_v = 0.0; _place_pc(park_r)
 		return
 	# the formation's front point moves at the pace
-	var lead_v := V * (1.2 if phase == 3 else 1.0)   # (pace car in this lap: it brings the field round a touch quicker)
+	var lead_v := pace()
 	if phase == 4:
 		var f := _front()
 		if f != null: lead_v = minf(V, prof[f.idx])
@@ -360,6 +367,15 @@ func _pace_car(h: float) -> void:
 			var d := wrapf((pits.S0 + park_r) - ref, 0.0, lapm)   # metres the front point has still to come
 			if d < V * V / (2.0 * 5.0) + 1.0 and d > 0.5:
 				pc_state = 1; pc_r = park_r; pc_v = 0.0
+			elif d > V * 12.0 and t > TAKE + 1.5:
+				# the field's a long way from pit exit: a second pace car (there's always one out on the far side of
+				# the circuit) picks it up - it joins at the front well out of your sight, never in view
+				var q := _ref_pos()
+				if Vector2(R.player.x - q.x, R.player.y - q.y).length() > 120.0:
+					pc_state = 2; pc_v = pace()
+					pc_r = wrapf(ref - pits.S0, 0.0, lapm)
+					if pc_r < pits.total + 1.0: pc_r += lapm
+					_pc_at(ref, (lat_of[0] + lat_of[1]) * 0.5, true)
 
 		1:
 			# (accelerating at 5 m/s^2 meets the front point exactly at the pace)
@@ -369,7 +385,7 @@ func _pace_car(h: float) -> void:
 			if pc_r >= pits.total: pc_state = 2; ref = pits.S0 + pc_r
 		2:
 			# leading the field round, between the two lines
-			pc_v = V * (1.2 if phase == 3 else 1.0)
+			pc_v = pace()
 			var lat := (lat_of[0] + lat_of[1]) * 0.5
 			if pc_r < pits.total + 60.0 and pc_r >= pits.total:
 				lat = lerpf(isg * pits.path_lat(pits.total), lat, smoothstep(pits.total, pits.total + 60.0, pc_r))
@@ -395,7 +411,7 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	var tgt_b := slot_b(i)
 	var b := behind(c)
 	var err := b - tgt_b                               # > 0: behind its slot
-	var lv := V * (1.2 if phase == 3 else 1.0) if phase != 4 else minf(V, prof[c.idx])
+	var lv := pace() if phase != 4 else minf(V, prof[c.idx])
 	var vt := lv + clampf(err * 0.45, -lv * 0.6, 18.0)
 	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, 14.0)   # (no pace car yet: close up gently)
 	vt = minf(vt, prof[c.idx])

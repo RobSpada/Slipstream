@@ -299,7 +299,7 @@ func skid(Wd: Dictionary, x: float, y: float, gouge: bool, slip := 1.0) -> void:
 	if rb != null and Vector2(rb.last.x, rb.last.z).distance_to(cur) > 4.0:
 		skid_end(Wd); rb = null
 	var k := clampf((slip - 0.3) / 0.6, 0.0, 1.0)
-	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.1, 0.1, 0.11, 0.24 + 0.3 * k) if skid_wet else Color(0.14, 0.14, 0.15, 0.16 + 0.3 * k))
+	var col := Color(0.55, 0.55, 0.55, 0.7) if gouge else (Color(0.1, 0.1, 0.11, 0.24 + 0.3 * k) if skid_wet else Color(0.13, 0.13, 0.14, 0.2 + 0.34 * k))
 	var h := (bank_T.h_at(x, y) + (0.07 if bank_T.h_at(x, y) > 0.02 else 0.02)) if bank_T != null else 0.02
 	var p3 := Vector3(x, h, y)
 	if rb == null:

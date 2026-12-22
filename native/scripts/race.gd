@@ -2043,6 +2043,8 @@ func _update(dt: float) -> void:
 		if ev.has("once"):
 			if seen.has(ev.once): continue
 			seen[ev.once] = true
+		# (bits of bodywork go in a small line by the damage picture; only what changes how the car drives is called out)
+		if ev.get("cos", false): hud.dmg_note(ev.msg); Haptics.pulse(1, 15); continue
 		hud.toast(ev.msg, ev.lvl)
 		if ev.lvl >= 2: Haptics.pulse(ev.lvl, 25)
 	rumble_t -= dt

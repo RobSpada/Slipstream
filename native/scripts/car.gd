@@ -396,15 +396,15 @@ func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Str
 		var h0: float = P[k]
 		P[k] = maxf(0.0, P[k] - amt * pd.weak * (1.0 - dist / R * 0.6) - (0.08 if (sev > 3 and pd.weak > 6) else 0.0))
 		if P[k] <= 0:
-			detach_part(k); events.append({ "msg": D.PART_LABELS[k] + (" smashed" if k.begins_with("light") else " torn off"), "lvl": 2 })
+			detach_part(k); events.append({ "msg": D.PART_LABELS[k] + (" smashed" if k.begins_with("light") else " torn off"), "lvl": 2, "cos": true })
 		elif h0 >= 0.5 and P[k] < 0.5:
-			events.append({ "msg": D.PART_LABELS[k] + (" popped open" if k == "bonnet" else (" cracked" if k.begins_with("light") else " hanging loose")), "lvl": 1 })
+			events.append({ "msg": D.PART_LABELS[k] + (" popped open" if k == "bonnet" else (" cracked" if k.begins_with("light") else " hanging loose")), "lvl": 1, "cos": true })
 	if amt > 0.1 and (wf > 0.45 or kind == "roll"):
 		var g0: float = P.glass; P.glass = maxf(0.0, P.glass - amt * 0.9)
 		if g0 > 0.75 and P.glass <= 0.75:
-			events.append({ "msg": "Windscreen cracked", "lvl": 1 }); Sound.glass(self)
+			events.append({ "msg": "Windscreen cracked", "lvl": 1, "cos": true }); Sound.glass(self)
 		if g0 > 0.12 and P.glass <= 0.12:
-			events.append({ "msg": "Windscreen shattered", "lvl": 2 }); Sound.glass(self)
+			events.append({ "msg": "Windscreen shattered", "lvl": 2, "cos": true }); Sound.glass(self)
 			if Fx.i: Fx.i.shards(self, a - 0.6, 0.0, 26)
 	if amt > 0.2 and Fx.i: Fx.i.shards(self, lx, ly, mini(18, int(amt * 20)))
 	for i in 4:
