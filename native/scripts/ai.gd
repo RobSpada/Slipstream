@@ -62,10 +62,12 @@ func _set_t(t: float) -> void:
 	# past the car's own limit (t > 1) a rival gets hidden headroom - more power, a little more grip - so it can
 	# still match a fast player in an upgraded car
 	var x := maxf(0.0, t - 1.0)
-	car.ai_power = 1.0 + x * 1.6; car.ai_grip = 1.0 + x * 0.35
+	# (headroom is mostly grip - braking later, carrying more through the turns - and only a sliver of power:
+	# a rival that simply out-drags you down every straight feels like a cheat, and is one)
+	car.ai_power = 1.0 + minf(0.05, x * 0.25); car.ai_grip = 1.0 + minf(0.3, x * 0.45)
 	# (not on an oval: there the pack runs flat out on equal engines, and the pace is set by the speed cap and
 	# the draft - hidden power there made rivals launch away and then come back like a train)
-	if T.kind == "oval": car.ai_power = 1.0 + x * 0.06; car.ai_grip = 1.0 + x * 0.05
+	if T.kind == "oval": car.ai_power = 1.0 + minf(0.02, x * 0.06); car.ai_grip = 1.0 + x * 0.05
 	var s := t / 0.9
 	spd = clampf(s, 0.42, 1.03 * sqrt(car.ai_grip))   # corners: never crawling; the quickest right at the grip limit
 	thr_cap = clampf(1.0 - (0.95 - s) * 1.0, 0.3, 1.0)
@@ -277,7 +279,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# with the speed the air lets this car carry (its draft, its train): a long line does go faster
 	# (the same engine as yours: a rival on its own is as quick as you on your own, give or take a per cent -
 	# the draft is all the difference, and a line of them is a lot quicker than one car)
-	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.03 * nudge, 0.975, 1.01) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
+	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.01 * nudge, 0.975, 1.0) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]

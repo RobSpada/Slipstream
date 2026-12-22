@@ -119,8 +119,9 @@ func _gaps(_cars: Array) -> void:
 	for ai in ais:
 		var g: float = (ai.car.prog - player.prog) * T.ds
 		var want := 0.0
-		if g < -15.0: want = minf(0.3, (-g - 15.0) / 150.0)   # (from just 15 m back: the first car behind leads the queue)
-		elif g > CLOSE: want = -minf(0.15, (g - CLOSE) / 400.0)
+		# (only a car properly dropped - well out of the fight - gets a little extra, and never enough to fly past)
+		if g < -60.0: want = minf(0.08, (-g - 60.0) / 600.0)
+		elif g > CLOSE: want = -minf(0.12, (g - CLOSE) / 400.0)
 		ai.nudge = lerpf(ai.nudge, want, 0.35)
 
 func apply(force: bool) -> void:

@@ -1566,6 +1566,10 @@ func _packstat(trk: String) -> void:
 				lanes[c] = lk
 				samples += 1
 				if c.tow > 0.3: draft_t += 1
+				if absf(R.T.curv[c.idx]) < 0.002 and c.pit == 0 and not c.wrecked:
+					var key := "fast_p" if c.is_player else "fast_a"
+					var k2 := "clean" if c.aero_k < 0.04 else "draft"
+					set_meta(key + k2, float(get_meta(key + k2, 0.0)) + c.speed); set_meta(key + k2 + "n", int(get_meta(key + k2 + "n", 0)) + 1)
 			if R.p_lane != last_pl: p_changes += 1; last_pl = R.p_lane
 		if steps % 600 == 0: await get_tree().process_frame
 	var hits := 0; var wrecks := 0
@@ -1573,6 +1577,11 @@ func _packstat(trk: String) -> void:
 		hits += c.hits
 		if c.wrecked: wrecks += 1
 	print("PACK %s update %.2f ms per step" % [trk, upd_us / 1000.0 / maxf(1, steps)])
+	for k3 in ["clean", "draft"]:
+		var pn := maxi(1, int(get_meta("fast_p" + k3 + "n", 0))); var an := maxi(1, int(get_meta("fast_a" + k3 + "n", 0)))
+		print("SPEED %s straights %s: you %.1f km/h (%d) rivals %.1f km/h (%d)" % [trk, k3, float(get_meta("fast_p" + k3, 0.0)) / pn * 3.6, pn, float(get_meta("fast_a" + k3, 0.0)) / an * 3.6, an])
+	var aps := R.ais.filter(func(a): return not a.car.is_player).map(func(a): return "%.3f/%.2f" % [a.car.ai_power, a.nudge])
+	print("SPEED power/nudge: %s | your top %.1f, rival top %.1f" % [" ".join(aps.slice(0, 8)), R.player.top_speed() * 3.6, R.ais[0].car.top_speed() * 3.6 if not R.ais[0].car.is_player else 0.0])
 	if R.caution != null: print("CAUTIONS %s: %d, hits under yellow %d, wrecks under yellow %d, laps now %d, towed %d" % [trk, R.caution.count, int(get_meta("cz_hits", 0)), int(get_meta("cz_wr", 0)), R.cfg.laps, R.cars.filter(func(q): return q.towed).size()])
 	if R.pits != null:
 		var od := R.order(); var ln := "PITS %s:" % trk
