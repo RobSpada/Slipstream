@@ -536,6 +536,36 @@ func build(road_mat: Material, dim: float) -> void:
 		lb.shaded = false; lb.double_sided = true; lb.alpha_cut = Label3D.ALPHA_CUT_DISABLED
 		R.add_child(lb)
 
+# ---------------- the pit wall is solid ----------------
+## a car on either side of the pit wall stays on its side: the corners are pushed back out with the same bounce,
+## scrape and damage as any wall (and its two ends are solid too)
+func wall_collide(c: Car, h: float) -> void:
+	if c.idx < 0 or c.towed: return
+	var w0 := RIN + 6.0; var w1 := lane_len - 6.0
+	var r := rel(c)
+	if r < w0 - 4.0 or r > w1 + 4.0: return
+	var lc := isg * T.lateral_at(c.idx, c.x, c.y)   # (measured toward the infield)
+	if absf(lc - WALL) > c.L2 + 1.0: return
+	var side := 1.0 if lc > WALL else -1.0          # pit road side, or track side
+	var cs := cos(c.hd); var sn := sin(c.hd)
+	for q in [[c.L2, c.W2], [c.L2, -c.W2], [-c.L2, -c.W2], [-c.L2, c.W2], [0.0, c.W2], [0.0, -c.W2]]:
+		var wx: float = c.x + cs * q[0] - sn * q[1]; var wy: float = c.y + sn * q[0] + cs * q[1]
+		var i := T.nearest_idx(wx, wy, c.idx, 6)
+		var rq := wrapf(i * T.ds - S0, 0.0, lapm)
+		var lq := isg * T.lateral_at(i, wx, wy)
+		var half := 0.2
+		if rq >= w0 and rq <= w1:
+			var pen := (WALL + half - lq) if side > 0.0 else (lq - (WALL - half))
+			if pen > 0.0 and pen < 2.5:
+				var nx := T.nx[i] * isg * side; var ny := T.ny[i] * isg * side
+				Car.wall_hit(c, wx, wy, nx, ny, pen, h)
+		elif absf(lq - WALL) < half + 0.05:
+			# the wall's end, head on
+			var de := w0 - rq if rq < w0 else rq - w1
+			if de < 0.6:
+				var fx := T.tx[i] * (-1.0 if rq < w0 else 1.0); var fy := T.ty[i] * (-1.0 if rq < w0 else 1.0)
+				Car.wall_hit(c, wx, wy, fx, fy, 0.6 - de, h)
+
 # ---------------- the way in, lit up while you're coming in ----------------
 var guide: MeshInstance3D
 var guide_mat: ShaderMaterial

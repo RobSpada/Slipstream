@@ -1242,6 +1242,24 @@ func _styleframe(spec: String) -> void:
 		while R.time < 600.0 and not (cz4.phase >= czshot and cz4.t_phase > (1.0 if czshot != 1 else 3.0) and (czshot != 2 or cz4.pc_state == 2)): R._update(1.0 / 60.0)
 		print("CZSHOT phase %d pc %d t %.1f" % [cz4.phase, cz4.pc_state, R.time])
 		if argv.has("--pcview"): R.player = cz4.pc; R.paused = true
+	if argv.has("--wallhit") and R.pits != null:
+		# fire the player at the pit wall from the track side and from pit road: it must never get through
+		while R.time < float(p[3]): R._update(1.0 / 60.0)
+		for side: float in [-1.0, 1.0]:
+			var Pw := R.player; var pt: Pits = R.pits
+			var bi := int(wrapf(pt.S0 + pt.RIN + 60.0, 0.0, R.T.N * R.T.ds) / R.T.ds) % R.T.N
+			var q := R.T.P(bi, pt.isg * (pt.WALL + side * 3.0))
+			var th := atan2(R.T.ty[bi], R.T.tx[bi]); var into := -side * pt.isg
+			var tn := Vector2(R.T.nx[bi], R.T.ny[bi]) * into
+			var dv := (Vector2(R.T.tx[bi], R.T.ty[bi]) * cos(0.45) + tn * sin(0.45)).normalized()
+			Pw.x = q.x; Pw.y = q.y; Pw.px = q.x; Pw.py = q.y; Pw.hd = atan2(dv.y, dv.x); Pw.phd = Pw.hd
+			Pw.vx = dv.x * 55.0; Pw.vy = dv.y * 55.0; Pw.idx = bi; Pw.spin_t = 0.0
+			var worst := -99.0
+			for k in 120:
+				R._update(1.0 / 60.0)
+				var lq: float = pt.isg * R.T.lateral_at(Pw.idx, Pw.x, Pw.y)
+				worst = maxf(worst, (lq - pt.WALL) * -side)
+			print("WALLHIT from %s: deepest past the wall line %.2f m (car half width %.2f), wall hits %d" % ["track" if side < 0 else "pit road", worst, Pw.W2, Pw.wall_hits])
 	if argv.has("--spinshot"):
 		while R.time < float(p[3]): R._update(1.0 / 60.0)
 		var P5 := R.player; P5.w += 2.6; P5.spin_t = 1.0

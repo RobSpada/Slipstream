@@ -1982,7 +1982,9 @@ func _update(dt: float) -> void:
 					for b in range(a + 1, cars.size()):
 						if not cars[b].towed: Car.car_collide(cars[a], cars[b])
 			for c in cars:
-				if not c.towed: Car.wall_collide(c, T, h)
+				if not c.towed:
+					Car.wall_collide(c, T, h)
+					if pits != null: pits.wall_collide(c, h)
 			if pacer != null and (caution == null or (not caution.is_on() and caution.cool < 0.0)): pacer.step(h, time, cars)
 			_stats(h)
 			for c in cars:

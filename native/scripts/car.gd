@@ -912,29 +912,34 @@ static func wall_collide(car: Car, T: Track, dt: float) -> void:
 		var wl := T.wall(i, signf(dd))
 		if absf(dd) <= wl: continue
 		var pen: float = absf(dd) - wl; var sg := -1.0 if dd > 0 else 1.0; var nx := T.nx[i] * sg; var ny := T.ny[i] * sg
-		var rx := wx - car.x; var ry := wy - car.y
-		var vpx := car.vx - car.w * ry; var vpy := car.vy + car.w * rx
-		var vn := vpx * nx + vpy * ny
-		car.x += nx * pen; car.y += ny * pen
-		if vn >= 0: continue
-		var rn := rx * ny - ry * nx; var im := 1.0 / car.mass + rn * rn / car.I
-		var j := -(1.0 + 0.22) * vn / im
-		car.vx += j * nx / car.mass; car.vy += j * ny / car.mass; car.w += rn * j / car.I
-		var tx := -ny; var ty := nx; var vt := vpx * tx + vpy * ty; var rt := rx * ty - ry * tx
-		var jt := clampf(-vt / (1.0 / car.mass + rt * rt / car.I), -0.45 * j, 0.45 * j)
-		car.vx += jt * tx / car.mass; car.vy += jt * ty / car.mass; car.w += rt * jt / car.I
-		if -vn > 3: car.wall_hits += 1
-		if car.oval_aero and -vn > 1.5 and car.speed > 25.0:
-			# brushing the outside wall at oval speed unsettles the car: grip goes for a moment, it can come
-			# off the wall sideways into the pack
-			car.spin_t = maxf(car.spin_t, clampf(-vn * 0.12, 0.0, 0.9))
-		if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn * (1.35 if car.oval_aero else 1.0), "wall")
-		elif absf(vt) > 3:
-			car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
-			# grinding along the barrier: a steady fountain of sparks thrown back along the wall
-			if Fx.i:
-				Fx.i.spark(wx, wy, 0.4, 2 + int(absf(vt) / 12.0), car.vx, car.vy)
-				if car.is_player: Fx.i.rumble(0.18)
+		wall_hit(car, wx, wy, nx, ny, pen, dt)
+
+## one corner of a car pushed back out of a wall (normal n points away from the wall), with the bounce, the scrape
+## and the damage - the track's walls and the pit wall alike
+static func wall_hit(car: Car, wx: float, wy: float, nx: float, ny: float, pen: float, dt: float) -> void:
+	var rx := wx - car.x; var ry := wy - car.y
+	var vpx := car.vx - car.w * ry; var vpy := car.vy + car.w * rx
+	var vn := vpx * nx + vpy * ny
+	car.x += nx * pen; car.y += ny * pen
+	if vn >= 0: return
+	var rn := rx * ny - ry * nx; var im := 1.0 / car.mass + rn * rn / car.I
+	var j := -(1.0 + 0.22) * vn / im
+	car.vx += j * nx / car.mass; car.vy += j * ny / car.mass; car.w += rn * j / car.I
+	var tx := -ny; var ty := nx; var vt := vpx * tx + vpy * ty; var rt := rx * ty - ry * tx
+	var jt := clampf(-vt / (1.0 / car.mass + rt * rt / car.I), -0.45 * j, 0.45 * j)
+	car.vx += jt * tx / car.mass; car.vy += jt * ty / car.mass; car.w += rt * jt / car.I
+	if -vn > 3: car.wall_hits += 1
+	if car.oval_aero and -vn > 1.5 and car.speed > 25.0:
+		# brushing the outside wall at oval speed unsettles the car: grip goes for a moment, it can come
+		# off the wall sideways into the pack
+		car.spin_t = maxf(car.spin_t, clampf(-vn * 0.12, 0.0, 0.9))
+	if -vn > 1.2: car.impact(wx, wy, nx, ny, -vn * (1.35 if car.oval_aero else 1.0), "wall")
+	elif absf(vt) > 3:
+		car.scuff(wx, wy, minf(0.25, absf(vt) * dt * 0.6))
+		# grinding along the barrier: a steady fountain of sparks thrown back along the wall
+		if Fx.i:
+			Fx.i.spark(wx, wy, 0.4, 2 + int(absf(vt) / 12.0), car.vx, car.vy)
+			if car.is_player: Fx.i.rumble(0.18)
 
 ## corners for this physics step, worked out once per car (not once per pair); Race calls it before the pair tests
 var cn: Array = []; var brad2 := 0.0
