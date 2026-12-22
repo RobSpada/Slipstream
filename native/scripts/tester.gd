@@ -1485,23 +1485,46 @@ func _packstat(trk: String) -> void:
 					c7.set_meta("h_was", c7.hits)
 				if steps % 240 == 0:
 					var worst: Car = null; var we := -1.0
-					for k5 in 2:
-						for i5 in cz.lanes[k5].size():
-							var c6: Car = cz.lanes[k5][i5]
-							var e6 := absf(cz.behind(c6) - (Caution.PC_GAP + i5 * Caution.ROWG))
-							if e6 > we: we = e6; worst = c6
+					for i5 in cz.seq.size():
+						var c6: Car = cz.seq[i5]
+						var e6 := absf(cz.behind(c6) - cz.slot_b(i5))
+						if e6 > we: we = e6; worst = c6
 					if worst != null: print("     WORST %s err %.0f spd %.1f lat %.1f stuck %.1f facing %.2f thr %.2f brk %.2f lost %s spin %.2f" % [worst.name, we, worst.speed, worst.lat_now, float(cz.stuck.get(worst, 0.0)), absf(wrapf(worst.hd - atan2(R.T.ty[worst.idx], R.T.tx[worst.idx]), -PI, PI)), worst.throttle, worst.brake, str(worst.lost), worst.spin_t])
+			if cz.phase == 1 and int(get_meta("cz_ph", 0)) == 0:
+				set_meta("cz_y", cz.seq.duplicate()); set_meta("cz_pitted", [])
+			if cz.is_on():
+				var pl8: Array = get_meta("cz_pitted", [])
+				for c8: Car in R.cars:
+					if (c8.pit != 0 or c8.wrecked or float(cz.turn_t.get(c8, 0.0)) > 0.0) and not pl8.has(c8): pl8.append(c8)
+				set_meta("cz_pitted", pl8)
+			if cz.phase == 0 and int(get_meta("cz_ph", 0)) == 4:
+				# who moved up under yellow? (only among cars that stayed out and never spun)
+				var y: Array = get_meta("cz_y", []); var pl9: Array = get_meta("cz_pitted", [])
+				var clean := y.filter(func(q): return not pl9.has(q))
+				var now := cz.seq.filter(func(q): return clean.has(q))
+				var gains := 0
+				for q in now:
+					if now.find(q) < clean.find(q) - 0: pass
+				for a9 in clean.size():
+					for b9 in range(a9 + 1, clean.size()):
+						if now.has(clean[a9]) and now.has(clean[b9]) and now.find(clean[b9]) < now.find(clean[a9]): gains += 1
+				var od9 := R.order()
+				print("  ORDER at green: %s" % " ".join(od9.slice(0, 12).map(func(q): return q.name.substr(0, 4))))
+				print("  ORDER yellow:   %s" % " ".join(y.slice(0, 12).map(func(q): return q.name.substr(0, 4))))
+				print("  SEQ yellow: %s" % " ".join(clean.map(func(q): return q.name.substr(0, 4))))
+				print("  SEQ green:  %s" % " ".join(now.map(func(q): return q.name.substr(0, 4))))
+				print("  PASSES under yellow among cars that stayed out: %d (pitted/spun %d)" % [gains, pl9.size()])
 			if cz.phase != int(get_meta("cz_ph", 0)):
 				print("  t=%.1f CAUTION phase %d -> %d (pc %d) laps %d" % [t, int(get_meta("cz_ph", 0)), cz.phase, cz.pc_state, R.cfg.laps])
 				set_meta("cz_ph", cz.phase)
 			if cz.is_on() and steps % 120 == 0:
 				var emax := 0.0; var nl := 0; var wr := 0
-				for k5 in 2:
-					for i5 in cz.lanes[k5].size():
-						var c6: Car = cz.lanes[k5][i5]; nl += 1
-						emax = maxf(emax, absf(cz.behind(c6) - (Caution.PC_GAP + i5 * Caution.ROWG)))
+				for i5 in cz.seq.size():
+					var c6: Car = cz.seq[i5]; nl += 1
+					emax = maxf(emax, absf(cz.behind(c6) - cz.slot_b(i5)))
 				for c6 in R.cars: if c6.wrecked and not c6.towed: wr += 1
 				var Pq: Car = R.player
+				if cz.phase == 4 and cz.seq.size() > 0: print("     ph4 lead %s rel %.0f spd %.1f thr %.2f brk %.2f rev %s turn %.1f lat %.1f behind %.0f" % [cz.seq[0].name, R.pits.rel(cz.seq[0]), cz.seq[0].speed, cz.seq[0].throttle, cz.seq[0].brake, str(cz.seq[0].reverse), float(cz.turn_t.get(cz.seq[0], 0.0)), cz.seq[0].lat_now, cz.behind(cz.seq[0])])
 				print("     cz ph%d pc%d lines %d/%d maxerr %.0f wrecks %d | you lane %d spd %.0f behind %.0f pit %d" % [cz.phase, cz.pc_state, cz.lanes[0].size(), cz.lanes[1].size(), emax, wr, 0 if cz.lanes[0].has(Pq) else (1 if cz.lanes[1].has(Pq) else -1), Pq.speed * 3.6, cz.behind(Pq), Pq.pit])
 		if R.pits != null and steps % 600 == 0:
 			var Pp: Car = R.player

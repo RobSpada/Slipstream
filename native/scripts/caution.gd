@@ -26,7 +26,9 @@ var cool := -1.0               # (no new caution for a moment after a restart)
 var lap_dirty := false         # the player's current lap ran under yellow (the pacer ignores it)
 var V := 28.0                  # pace speed
 var ref := 0.0                 # the formation's front point (arc metres, unwrapped) - the pace car once it's out
-var lanes := [[], []]          # the two lines: inside, outside
+var seq: Array = []            # the running order under yellow - frozen when it came out; nobody moves up in it
+var lane_of := {}              # car -> 0 inside / 1 outside line (by position: odd places inside, even outside)
+var lanes := [[], []]          # the two lines (from seq and lane_of, in order)
 var lat_of := PackedFloat32Array([0.0, 0.0])   # their lateral positions
 var stop_t := {}               # car -> seconds stopped on the track
 var tow_t := {}                # wreck -> seconds since the caution came out for it
@@ -155,8 +157,8 @@ func frame(dt: float) -> void:
 			var lined := _lined()
 			lined_t = lined_t + dt if lined else 0.0
 			if phase == 2 and clear and t > 15.0 and (lined_t > 2.0 or t_phase > 32.0):
-				_phase(3)
-				R.hud.toast("Pace car in this lap", 1)
+				_phase(3); _restart_lines()
+				R.hud.toast("Pace car in this lap - line up for the restart", 1)
 		3:
 			if pc_state >= 3: _phase(4); R.hud.toast("Restart coming - green at the line", 1)
 		4:
@@ -198,21 +200,30 @@ func _caution(why: Car) -> void:
 		var a0: float = arcs[k]; var a1: float = arcs[(k + 1) % arcs.size()] + (lapm if k == arcs.size() - 1 else 0.0)
 		if a1 - a0 > gmax: gmax = a1 - a0; front = a0
 	ref = front + 30.0
-	lanes = [[], []]   # (filled when the cars are taken over, from where they are then)
+	# the order the moment the yellow flies: where everyone is on the road, from the front (a car a lap down keeps
+	# its place on the road; it's a lap down anyway). Odd places take the inside line, even the outside.
+	cs.sort_custom(func(a, b): return behind(a) < behind(b))
+	seq = cs.duplicate(); lane_of.clear()
+	for k in seq.size(): lane_of[seq[k]] = k % 2
+	_lanes()
 	var nm: String = why.name if not why.is_player else "You"
 	R.hud.toast("CAUTION - %s %s. Safety car" % [nm, "wrecked" if why.wrecked else "stopped on track"], 2)
 	R.hud.flash("CAUTION", Color("ffd84a"))
 	Haptics.pulse(2, 30)
 	if pits != null: pc_state = 0
 
-## the two lines, from where the cars are: each takes the line it's nearer, the front car of the field first
+## taken over: the cars start for their places (the order is the one from the moment of the yellow)
 func _form() -> void:
-	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
-	cs.sort_custom(func(a, b): return behind(a) < behind(b))
+	for c: Car in seq: hold[c] = c.lat_now; sc_speed[c] = c.speed
+	_line_up()
+
+func _lanes() -> void:
 	lanes = [[], []]
-	for c: Car in cs:
-		var k := 0 if absf(c.lat_now - lat_of[0]) <= absf(c.lat_now - lat_of[1]) else 1
-		lanes[k].append(c); hold[c] = c.lat_now; sc_speed[c] = c.speed
+	for c: Car in seq: lanes[int(lane_of.get(c, 0))].append(c)
+
+## the slot for the k-th car of the order: side by side in pairs behind the pace car
+func slot_b(k: int) -> float:
+	return PC_GAP + int(k / 2) * ROWG + float(k % 2) * 1.0
 
 ## no green-flag finish? push the distance out: always two laps after the restart
 func _extend() -> void:
@@ -224,37 +235,43 @@ func _extend() -> void:
 		if not extended:
 			extended = true; R.hud.toast("Overtime - two laps after the restart", 1)
 
-## keep the two lines in order (by where the cars really are), the newcomers slotted in, and balanced
+## the order under yellow: cars that go to pit road (or crash out) leave it; nobody moves up except past them.
+## A car coming back (off pit road, or going again after a spin) takes its place where it is on the road - behind
+## everyone who went by meanwhile. A car that has dropped back (stopped, turning round, crawling) loses its places
+## to the cars that are now ahead of it on the road.
 func _line_up() -> void:
-	for k in 2:
-		lanes[k] = lanes[k].filter(func(c): return _active(c) and c.pit == 0)
-	var inl: Array = lanes[0] + lanes[1]
+	seq = seq.filter(func(c): return _active(c) and c.pit == 0)
 	for c: Car in R.cars:
-		if _active(c) and c.pit == 0 and not inl.has(c):
-			# back from pit road (or back on the move): the line it's nearest to, or the shorter one
-			var k := 0 if absf(c.lat_now - lat_of[0]) < absf(c.lat_now - lat_of[1]) else 1
-			if lanes[k].size() > lanes[1 - k].size() + 1: k = 1 - k
-			lanes[k].append(c); hold[c] = c.lat_now
-	for k in 2:
-		lanes[k].sort_custom(func(a, b): return behind(a) < behind(b))
-	# balance from the tail: the last car of the longer line moves across
-	for k in 2:
-		if lanes[k].size() > lanes[1 - k].size() + 1:
-			var c: Car = lanes[k].pop_back(); lanes[1 - k].append(c)
+		if _active(c) and c.pit == 0 and not seq.has(c):
+			var b := behind(c); var at := seq.size()
+			for k in seq.size():
+				if behind(seq[k]) > b: at = k; break
+			seq.insert(at, c); hold[c] = c.lat_now
+			lane_of[c] = 0 if absf(c.lat_now - lat_of[0]) < absf(c.lat_now - lat_of[1]) else 1
+	# a car that's dropped right out of it (stopped a long way back, turning round) goes to the tail
+	for k in range(seq.size() - 2, -1, -1):
+		var a0: Car = seq[k]
+		var slow0 := a0.speed < V * 0.4 or float(turn_t.get(a0, 0.0)) > 0.0
+		if slow0 and behind(a0) - slot_b(k) > 200.0: seq.remove_at(k); seq.append(a0)
+	for k in seq.size() - 1:
+		var a: Car = seq[k]; var b2: Car = seq[k + 1]
+		var slow := a.speed < V * 0.4 or float(turn_t.get(a, 0.0)) > 0.0
+		if slow and behind(a) > behind(b2) + 8.0: seq[k] = b2; seq[k + 1] = a
+	_lanes()
+
+## lining up for the restart: odd places inside, even outside again (the order has changed since the yellow)
+func _restart_lines() -> void:
+	for k in seq.size(): lane_of[seq[k]] = k % 2
+	_lanes()
 
 func _front() -> Car:
-	var best: Car = null; var bb := 1e9
-	for k in 2:
-		if lanes[k].size() > 0 and behind(lanes[k][0]) < bb: bb = behind(lanes[k][0]); best = lanes[k][0]
-	return best
+	return seq[0] if seq.size() > 0 else null
 
 func _lined() -> bool:
-	var n := 0; var ok := 0
-	for k in 2:
-		for i in lanes[k].size():
-			var c: Car = lanes[k][i]
-			n += 1
-			if absf(behind(c) - (PC_GAP + i * ROWG)) < 14.0 and absf(c.lat_now - lat_of[k]) < 2.0: ok += 1
+	var n := seq.size(); var ok := 0
+	for i in n:
+		var c: Car = seq[i]
+		if absf(behind(c) - slot_b(i)) < 14.0 and absf(c.lat_now - lat_of[int(lane_of.get(c, 0))]) < 2.0: ok += 1
 	return n == 0 or ok >= int(n * 0.85)
 
 ## wrecks are towed once nobody's close to them - out of sight if possible
@@ -316,8 +333,8 @@ func step(h: float) -> void:
 		var f := _front()
 		if f != null: lead_v = minf(V, prof[f.idx])
 	ref += lead_v * h
-	if phase == 1 and pc_state == 0:
-		# (no pace car yet: the front point stays ahead of whoever's at the front, however fast they're still going)
+	if phase == 1 and pc_state == 0 and t <= TAKE + 0.5:
+		# (the first moments: the front point stays ahead of whoever's at the front, however fast they're still going)
 		for c: Car in R.cars:
 			if not _active(c) or c.pit != 0: continue
 			var d := wrapf(arc(c) - ref, -lapm * 0.5, lapm * 0.5)
@@ -328,11 +345,10 @@ func step(h: float) -> void:
 		for c: Car in R.cars:
 			if _active(c) and c.pit == 0 and c.speed > V: c.throttle = 0.0
 		return
-	for k in 2:
-		for i in lanes[k].size():
-			var c: Car = lanes[k][i]
-			if c.pit != 0: continue
-			_drive(c, k, i, h)
+	for i in seq.size():
+		var c: Car = seq[i]
+		if c.pit != 0: continue
+		_drive(c, int(lane_of.get(c, 0)), i, h)
 
 func _pace_car(h: float) -> void:
 	if pits == null: return
@@ -376,7 +392,7 @@ func _pace_car(h: float) -> void:
 
 ## one car in the formation: hold its slot in its line, at the pace, off the cars around it
 func _drive(c: Car, k: int, i: int, h: float) -> void:
-	var tgt_b := PC_GAP + i * ROWG + (0.0 if k == 0 else 1.0)
+	var tgt_b := slot_b(i)
 	var b := behind(c)
 	var err := b - tgt_b                               # > 0: behind its slot
 	var lv := V * (1.2 if phase == 3 else 1.0) if phase != 4 else minf(V, prof[c.idx])
@@ -384,9 +400,16 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, 14.0)   # (no pace car yet: close up gently)
 	vt = minf(vt, prof[c.idx])
 	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6 and c.speed > 10.0: vt = minf(vt, maxf(c.speed - 2.0, 8.0))   # (sliding off its line: ease off)
-	# the car in front in this line
+	# never by the car ahead in the order (it may be in the other line): level with it at most
+	# (unless it has stopped or is turning round: then it's driven past, and loses its place)
 	if i > 0:
-		var o: Car = lanes[k][i - 1]
+		var po: Car = seq[i - 1]
+		if po.speed > V * 0.4 and float(turn_t.get(po, 0.0)) <= 0.0 and float(stuck.get(po, 0.0)) < 1.0:
+			vt = minf(vt, po.speed + (b - behind(po) + 0.5) * 0.8)
+	# the car in front in this line
+	var li: int = lanes[k].find(c)
+	if li > 0:
+		var o: Car = lanes[k][li - 1]
 		var d := b - behind(o)
 		vt = minf(vt, o.speed + (d - 10.0) * 0.9)
 	# anything else close in front and in the way (a car swapping lines, someone slow)

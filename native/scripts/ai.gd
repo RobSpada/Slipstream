@@ -326,37 +326,48 @@ func _update_oval(dt: float, cars: Array) -> void:
 					threat = o; tgap = -dd
 			if threat != null and lane_free(nk, cars, -5.5, 6.0) and randf() < dt * 1.2 * bold:
 				lane_k = nk; lane_t = randf_range(2.0, 3.5); break
+	# --- the line: rivals run in as few lines as they can, as long as they can - in a train, nose to tail, nobody
+	# weaving. A car only pulls out when it has the run on the car in front (it's closing, it's right on it), and
+	# then for a lane that's open or going quicker; the car behind it, its backup, goes with it (above) and the two
+	# make a new line - quick if it gathers more cars, slow and soon back in if not. A car out on its own in clean
+	# air goes and joins the nearest line, the longest one in reach.
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
-		lane_t = randf_range(0.8, 2.6) / bold
-		var want_move := (held and randf() < 0.85 * bold) or randf() < 0.06
-		# in clean air with a car just up the road in the next lane: tuck in behind it and ride its draft
-		# (and on my own: go and find a line - the longest one in reach)
-		if not want_move and (a[1] == null or float(a[0]) > 30.0) and randf() < 0.85:
+		lane_t = randf_range(2.5, 5.0) / bold
+		var closing: bool = a[1] != null and float(a[0]) < 14.0 and c.speed > (a[1] as Car).speed + 0.8 and vt_free > (a[1] as Car).speed + 1.2
+		var want_move := held and closing and randf() < 0.7 * bold
+		var alone: bool = a[1] == null or float(a[0]) > 45.0
+		if not want_move and alone:
+			# count the cars just up the road in each lane in reach, and slot in at the back of the biggest line
 			var best_k := -1; var best_n := 0
-			for sd in [-1, 1]:
+			for sd in [-1, 1, -2, 2]:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
+				if absi(sd) == 2 and not lane_free(lane_k + signi(sd), cars, -9.0, 9.0): continue
 				var na := lane_ahead(nk, cars)
-				if na[1] != null and float(na[0]) > 6.0 and float(na[0]) < 45.0 and lane_free(nk, cars, -9.0, float(na[0]) - 5.5):
-					var tn: int = (na[1] as Car).train_n
-					if tn > best_n: best_n = tn; best_k = nk
-			if best_k >= 0: lane_k = best_k
+				if na[1] == null or float(na[0]) < 7.0 or float(na[0]) > 70.0: continue
+				if not lane_free(nk, cars, -10.0, float(na[0]) - 6.0): continue
+				var tn: int = (na[1] as Car).train_n + 1 - absi(sd) / 2
+				if tn > best_n: best_n = tn; best_k = nk
+			if best_k >= 0: lane_k = lane_k + signi(best_k - lane_k); lane_t = randf_range(1.2, 2.2)
 		if want_move:
-			var sides := [-1, 1] if randf() < 0.5 else [1, -1]
-			for sd in sides:
+			var best_k := -1; var best_s := -1e9
+			for sd in [-1, 1]:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
 				# (now and then a rival moves over on a car it hasn't quite cleared - that's how the big ones start)
 				var risky := randf() < 0.2 * (1.25 - skill) * bold
 				if not lane_free(nk, cars, -3.0 if risky else -9.0, 7.0): continue
-				if risky and not lane_free(nk, cars, -9.0, 7.0): risky_t = 1.6
 				var na := lane_ahead(nk, cars)
-				# worth it: open air, or a line that's further up the road or going quicker
-				var better: bool = na[1] == null
-				if not better and a[1] != null:
-					better = float(na[0]) > float(a[0]) + 6.0 or (na[1] as Car).speed > (a[1] as Car).speed + 0.5
-				if better:
-					lane_k = nk; break
+				# worth it: open air, or a line further up the road and going quicker than ours
+				var sc := 0.0
+				if na[1] == null: sc = 2.0
+				elif float(na[0]) > float(a[0]) + 8.0 and (na[1] as Car).speed > (a[1] as Car).speed - 0.3: sc = 1.0 + 0.2 * (na[1] as Car).train_n
+				elif (na[1] as Car).speed > (a[1] as Car).speed + 0.8: sc = 1.0 + 0.2 * (na[1] as Car).train_n
+				else: continue
+				if sc > best_s:
+					best_s = sc; best_k = nk
+					if risky and not lane_free(nk, cars, -9.0, 7.0): risky_t = 1.6
+			if best_k >= 0: lane_k = best_k; lane_t = randf_range(3.0, 6.0) / bold
 	# mid-move and somebody is suddenly there alongside: back to the lane we came from
 	risky_t -= dt
 	if not settled and risky_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5):
