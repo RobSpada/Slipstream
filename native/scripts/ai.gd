@@ -213,7 +213,7 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 ## Pack racing: every driver holds a lane and sits in the draft of the car ahead in it, nose to tail. When the
 ## line it's in is holding it up it looks for a gap in a lane alongside - only one that is clear beside and just
 ## behind - and pulls out to start (or join) another line; caught mid-move by a car arriving there, it goes back.
-var lane_k := -1; var lane_lat := 0.0; var lane_t := 0.0
+var lane_k := -1; var lane_lat := 0.0; var lane_t := 0.0; var run_t := 0.0
 var lane_prof: Array = []   # per lane: grip-limit speed round the oval
 var lane_jit := 0.0         # this driver's own groove inside a lane (lines never look ruled)
 static var oval_vtop := 60.0  # the player's car flat out: rivals' straight-line pace is set against it
@@ -333,10 +333,14 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# then for a lane that's open or going quicker; the car behind it, its backup, goes with it (above) and the two
 	# make a new line - quick if it gathers more cars, slow and soon back in if not. A car out on its own in clean
 	# air goes and joins the nearest line, the longest one in reach.
+	# (a run on the car ahead is used when it comes, not at the next routine look round: checked every half second)
+	run_t -= dt
+	var run_on: bool = held and a[1] != null and float(a[0]) < 16.0 and c.speed > (a[1] as Car).speed + 0.6
+	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 0.5
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
 		lane_t = randf_range(2.5, 5.0) / bold
-		var closing: bool = a[1] != null and float(a[0]) < 14.0 and c.speed > (a[1] as Car).speed + 0.8 and vt_free > (a[1] as Car).speed + 1.2
-		var want_move := held and closing and randf() < 0.7 * bold
+		var closing: bool = a[1] != null and float(a[0]) < 16.0 and c.speed > (a[1] as Car).speed + 0.6 and vt_free > (a[1] as Car).speed + 0.8
+		var want_move := held and closing and randf() < 0.85 * bold
 		var alone: bool = a[1] == null or float(a[0]) > 45.0
 		if not want_move and alone:
 			# count the cars just up the road in each lane in reach, and slot in at the back of the biggest line

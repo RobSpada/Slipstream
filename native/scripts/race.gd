@@ -2569,11 +2569,17 @@ func _tow_oval(h: float) -> void:
 		elif c.tow <= 0.0: c.tow_src = null
 		c.aero_brake = ab[i]
 		c.train_head = cars[head[i]]; var L := size[head[i]]; c.train_n = L
-		# (a car on its own is properly slow: a line of five is ~10% quicker down the straights than a lone car,
-		# its leader included, and carries more through the turns - two cars working together beat one)
-		var a := 0.22 * c.tow + 0.09 * c.push_k + 0.045 * float(mini(L, 8) - 1) - 0.12 * sdr[i]
+		# Real aero: the car at the front punches the hole - it only gains a little from the car tucked under its
+		# bumper and from the line behind it; the cars in the wake gain far more. So a train goes quicker than a
+		# lone car, its leader included, but every car behind has more speed than the leader and can use it: build
+		# the run, pull out, pass on the momentum - even with only one car behind you, or none.
+		var nL := float(mini(L, 8) - 1)
+		var a := 0.0
+		if head[i] == i and L > 1: a = 0.06 * c.push_k + 0.02 * nL                        # leading a line
+		else: a = 0.26 * c.tow + 0.05 * c.push_k + (0.03 * nL if L > 1 else 0.0)        # in someone's wake
+		a -= 0.12 * sdr[i]
 		# (builds quickly, goes slowly: pull out of a line and you carry its speed for a moment - the slingshot)
-		c.aero_k = move_toward(c.aero_k, clampf(a, -0.08, 0.46), h * (1.2 if a > c.aero_k else 0.45))
+		c.aero_k = move_toward(c.aero_k, clampf(a, -0.08, 0.48), h * (1.2 if a > c.aero_k else 0.4))
 
 func _tow(h: float) -> void:
 	if T.kind == "oval": _tow_oval(h); return

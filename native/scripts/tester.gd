@@ -1442,6 +1442,21 @@ func _packstat(trk: String) -> void:
 					ln += " %s gap%.0f lat%.1f v%.0f ak%.2f tn%d;" % [("P" if cq.is_player else str(q + 1)), (R.player.prog - cq.prog) * R.T.ds, cq.lat_now, cq.speed * 3.6, cq.aero_k, cq.train_n]
 				print(ln)
 			if first_pass < 0 and t > 8.0 and R.order().find(R.player) > 0: first_pass = t; print("  leader passed at t=%.1f" % t)
+			var ld0: Car = R.order()[0]
+			if t > 8.0 and has_meta("ld") and get_meta("ld") != ld0: set_meta("ldchg", int(get_meta("ldchg", 0)) + 1)
+			set_meta("ld", ld0)
+			if t > 8.0 and int(t * 60.0) % 60 == 0:
+				var od := R.order(); var sg := ""
+				for q in od: sg += "%s," % q.name.substr(0, 2)
+				if has_meta("od_prev"):
+					var pv: Array = get_meta("od_prev"); var sw := 0
+					for q in od.size(): if q < pv.size() and pv[q] != od[q]: sw += 1
+					set_meta("swaps", int(get_meta("swaps", 0)) + sw)
+				set_meta("od_prev", od)
+				for q in od:
+					if q.train_n > 1:
+						var rk := "akl" if q.train_head == q else "akf"
+						set_meta(rk, float(get_meta(rk, 0.0)) + q.aero_k); set_meta(rk + "n", int(get_meta(rk + "n", 0)) + 1)
 			if t > 8.0:
 				set_meta("lead_n", int(get_meta("lead_n", 0)) + 1)
 				if R.order().find(R.player) == 0: set_meta("lead_p1", int(get_meta("lead_p1", 0)) + 1)
@@ -1619,6 +1634,7 @@ func _packstat(trk: String) -> void:
 		var pn := maxi(1, int(get_meta("fast_p" + k3 + "n", 0))); var an := maxi(1, int(get_meta("fast_a" + k3 + "n", 0)))
 		print("SPEED %s straights %s: you %.1f km/h (%d) rivals %.1f km/h (%d)" % [trk, k3, float(get_meta("fast_p" + k3, 0.0)) / pn * 3.6, pn, float(get_meta("fast_a" + k3, 0.0)) / an * 3.6, an])
 	var aps := R.ais.filter(func(a): return not a.car.is_player).map(func(a): return "%.3f/%.2f" % [a.car.ai_power, a.nudge])
+	print("DRAFT lead changes %d, position swaps %d, aero leader %.3f follower %.3f" % [int(get_meta("ldchg", 0)), int(get_meta("swaps", 0)), float(get_meta("akl", 0.0)) / maxi(1, int(get_meta("akln", 0))), float(get_meta("akf", 0.0)) / maxi(1, int(get_meta("akfn", 0)))])
 	print("SPEED power/nudge: %s | your top %.1f, rival top %.1f" % [" ".join(aps.slice(0, 8)), R.player.top_speed() * 3.6, R.ais[0].car.top_speed() * 3.6 if not R.ais[0].car.is_player else 0.0])
 	var lostp := 0; var dsum := 0
 	for c9: Car in R.cars:
