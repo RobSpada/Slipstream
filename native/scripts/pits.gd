@@ -219,6 +219,20 @@ func _ai_rejoin(c: Car) -> void:
 	for ai in R.ais:
 		if ai.car == c: ai.lane_k = -1
 
+## the caution skip: a stop that would have been made over the skipped laps is done at once
+func complete_now(c: Car) -> void:
+	var left := maxf(0.0, laps_left(c) - 0.3)
+	c.fuel = clampf((left + 0.6) * BURN_LAP, c.fuel, 1.0)
+	if c.pit_svc != "f":
+		c.wear = 0.0 if c.pit_svc == "4" else c.wear * 0.45
+		for w in c.dmg.wheels:
+			if w.punct and not w.off: w.punct = false; w.hp = maxf(w.hp, 0.8)
+		c.recompute()
+	_crew_off(c)
+	c.pit = 0; c.pit_req = false; c.pit_t = 0.0
+	if c.is_player: R.p_lane = -1
+	else: _ai_rejoin(c)
+
 func _start_service(c: Car) -> void:
 	var left := maxf(0.0, laps_left(c) - 0.3)
 	c.pit_fuel_to = clampf((left + 0.6) * BURN_LAP, c.fuel, 1.0)

@@ -10,6 +10,8 @@ var car: Car; var T: Track; var skill: float
 var base: float; var offset: float; var want: float
 var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var fails := 0; var free_t := 0.0; var rev_at := Vector2.ZERO
 var rescue: Callable   # (set by the race: lift a hopelessly stuck car back onto the track, out of sight)
+var dbg_t := 0.0; var dbg_p: Car
+var follow_t := 0.0   # moving over behind the car in front as part of a line: no second thoughts meanwhile
 var pit_ok: Callable   # (set by the race: may this car be called in to pit road now)
 var _rs := 0.0; var noise := 0.0; var noise_t := 0.0
 var profile := PackedFloat32Array(); var li := -1
@@ -27,8 +29,10 @@ var line_eff := 1.0
 var diag := {}
 var slot := 0.0; var nudge := 0.0; var pace := 0.8; var spd := 0.85; var thr_cap := 1.0
 
+static var by_car := {}   # car -> its driver (so a line can move together)
+
 func _init(c: Car, t: Track, sk: float) -> void:
-	car = c; T = t; skill = sk
+	car = c; T = t; skill = sk; by_car[c] = self
 	var R := RandomNumberGenerator.new(); R.randomize()
 	line_k = R.randf_range(0.55, 1.0)
 	apex = R.randi_range(-3, 3)
@@ -241,15 +245,37 @@ func _gap_m(o: Car) -> float:
 	return dd * T.ds
 
 ## no car in lane k from `back` metres behind to `fwd` metres ahead of us
-func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
+## the car right behind (tucked in, same line) moves over with us, and the one behind it, ...
+func _bring(c: Car, from_k: int, to_k: int, cars: Array, depth: int) -> void:
+	if depth <= 0: return
+	var L := T.lanes()
+	var best: Car = null; var bd := 15.0
+	for o: Car in cars:
+		if o == c or o.is_player or o.wrecked or o.pit != 0 or o.yielding: continue
+		var d := wrapf((c.idx - o.idx) * T.ds, -T.N * T.ds * 0.5, T.N * T.ds * 0.5)
+		if d > 3.0 and d < bd and absf(o.lat_now - L[from_k]) < 1.8: best = o; bd = d
+	if best == null or not by_car.has(best): return
+	var dr: AIDriver = by_car[best]
+	if dr.lane_k != from_k: return
+	# (room for it there, the car it follows apart - a line move is one car after another into the same gap)
+	if not dr.lane_free(to_k, cars, -6.0, 3.5, false, c): return
+	dr.lane_k = to_k; dr.lane_t = randf_range(4.0, 6.0); dr.run_t = 2.0; dr.follow_t = 2.5; best.run_hold = 7.0
+	if Q.flag("passdbg"): print("   BRING %s -> lane %d (behind %s by %.1f)" % [best.name, to_k, c.name, bd]); dr.dbg_t = 6.0; dr.dbg_p = R_player(cars)
+	dr._bring(best, from_k, to_k, cars, depth - 1)
+
+static func R_player(cars: Array) -> Car:
+	for o: Car in cars: if o.is_player: return o
+	return null
+
+func lane_free(k: int, cars: Array, back: float, fwd: float, pred := true, skip: Car = null) -> bool:
 	var L := T.lanes()
 	var mid := (L[k] + car.lat_now) * 0.5
 	for o: Car in cars:
-		if o == car or (o.wrecked and absf(o.lat_now) > T.hw + 1.0): continue   # (a wreck on the track is in the way)
+		if o == car or o == skip or (o.wrecked and absf(o.lat_now) > T.hw + 1.0): continue   # (a wreck on the track is in the way)
 		var dd := _gap_m(o)
 		# (the gap a move takes ~1.5 s to make: a quicker car coming up that lane needs more room behind, a slower
 		# one in it ahead is reached sooner - most of the side-swipes were moves into a gap that closed mid-move)
-		var cl := o.speed - car.speed
+		var cl := (o.speed - car.speed) if pred else 0.0
 		var b2 := back - maxf(0.0, cl) * 1.5
 		var f2 := fwd + maxf(0.0, -cl) * 1.2
 		if dd < b2 or dd > f2: continue
@@ -301,7 +327,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# with the speed the air lets this car carry (its draft, its train): a long line does go faster
 	# (the same engine as yours: a rival on its own is as quick as you on your own, give or take a per cent -
 	# the draft is all the difference, and a line of them is a lot quicker than one car)
-	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.01 * nudge, 0.975, 1.0) * pow(1.0 / (1.0 - c.aero_k), 1.0 / 3.0))
+	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.01 * nudge, 0.975, 1.0) * pow(1.0 / ((1.0 - c.aero_k) * c.lane_drag(T)), 1.0 / 3.0))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]
@@ -329,6 +355,10 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# nobody pushes the player along out front: stuck behind you, a rival goes for a way round
 	if a[1] != null and (a[1] as Car).is_player and float(a[0]) < 30.0: held = true
 	lane_t -= dt
+	if dbg_t > 0.0:
+		dbg_t -= dt
+		if fmod(dbg_t, 0.5) < dt:
+			print("   RUN %s gap %.1f lat %.1f/%.1f v %.1f/%.1f aero %.2f/%.2f train %d/%d" % [c.name, _gap_m(dbg_p), c.lat_now, dbg_p.lat_now, c.speed, dbg_p.speed, c.aero_k, dbg_p.aero_k, c.train_n, dbg_p.train_n])
 	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
 	# --- being lapped (or too damaged to race): a quicker car coming up behind - get down to the inside line and
 	# stay there, a touch off the pace, until it's by. No racing it, no blocking, no pulling out.
@@ -399,6 +429,8 @@ func _update_oval(dt: float, cars: Array) -> void:
 		lane_t = randf_range(2.5, 5.0) / bold
 		var closing: bool = a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
 		var want_move := held and closing and randf() < 0.6 * bold
+		if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player and float(a[0]) < 20.0:
+			print("PASSDBG %s gap %.1f vfree %.1f lead %.1f me %.1f held %s closing %s want %s" % [c.name, float(a[0]), vt_free, (a[1] as Car).speed, c.speed, str(held), str(closing), str(want_move)])
 		var alone: bool = a[1] == null or float(a[0]) > 45.0
 		if not want_move and alone:
 			# count the cars just up the road in each lane in reach, and slot in at the back of the biggest line
@@ -420,8 +452,11 @@ func _update_oval(dt: float, cars: Array) -> void:
 				if nk < 0 or nk >= L.size(): continue
 				# (now and then a rival moves over on a car it hasn't quite cleared - that's how the big ones start)
 				var risky := randf() < 0.05 * (1.25 - skill) * bold
-				if not lane_free(nk, cars, -4.0 if risky else -11.0, 8.0): continue
+				if not lane_free(nk, cars, -4.0 if risky else -11.0, 8.0):
+					if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player: print("   PASSDBG %s lane %d not free" % [c.name, nk])
+					continue
 				var na := lane_ahead(nk, cars)
+				if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player: print("   PASSDBG %s lane %d ahead %s" % [c.name, nk, str(na)])
 				# worth it: open air, or a line further up the road and going quicker than ours
 				var sc := 0.0
 				if na[1] == null: sc = 2.0
@@ -431,10 +466,24 @@ func _update_oval(dt: float, cars: Array) -> void:
 				if sc > best_s:
 					best_s = sc; best_k = nk
 					if risky and not lane_free(nk, cars, -9.0, 7.0): risky_t = 1.6
-			if best_k >= 0: lane_k = best_k; lane_t = randf_range(3.0, 6.0) / bold
+			if best_k >= 0:
+				var from_k := lane_k
+				lane_k = best_k; lane_t = randf_range(3.0, 6.0) / bold
+				# a run is made as a line: the cars tucked in behind go with it, so the new line has its push
+				# (one car on its own out of the draft just stalled alongside the leader and fell back in)
+				_bring(c, from_k, best_k, cars, 4)
+				if a[1] != null and float(a[0]) < 16.0: c.run_hold = 7.0
+				if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player: dbg_t = 8.0; dbg_p = a[1]
+	# cleared the car on the inside (or nobody there): back down toward the bottom line - it's the shortest way
+	# round, and the outside line only ever pays while it's passing
+	var dn_k := lane_k + signi(ik - lane_k)
+	if not yielding and not c.pit_req and settled and lane_t <= 0.0 and lane_k != ik and hz_d >= 75.0 and lane_free(dn_k, cars, -7.0, 22.0):
+		lane_k = dn_k; lane_t = randf_range(2.5, 4.0)
 	# mid-move and somebody is suddenly there alongside: back to the lane we came from
 	risky_t -= dt
-	if not settled and risky_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5):
+	# (only for real: someone actually alongside, not just a car we're catching up there)
+	follow_t -= dt
+	if not settled and risky_t <= 0.0 and follow_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5, false):
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
 	# coming in to pit: get down to the inside lane in good time for the pit entry
 	if c.pit_req:

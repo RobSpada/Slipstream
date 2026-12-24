@@ -1603,9 +1603,13 @@ func _packstat(trk: String) -> void:
 					cc.dmg.wheels[1].punct = true; cc.recompute(); print("  CRIPPLED %s" % cc.name)
 		var _h0 := 0
 		for c5 in R.cars: _h0 += c5.hits
+		if argv.has("--holdin") and R.player.pit == 0:
+			# the player holds the bottom line all race (what you did): never moves for anyone
+			var ik9 := 0 if R.T.turn_sg < 0 else R.T.lanes().size() - 1
+			pbot.lane_k = ik9; pbot.lane_t = 5.0
 		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
 		if argv.has("--skipcz") and R.caution != null and R.caution.is_on() and R.caution.t > Caution.TAKE + 1.0 and not R.ff and not has_meta("skipped%d" % R.caution.count):
-			set_meta("skipped%d" % R.caution.count, true); R.skip_caution(); print("  SKIP pressed at t=%.1f phase %d" % [R.time, R.caution.phase])
+			set_meta("skipped%d" % R.caution.count, true); R.skip_caution(); print("  SKIP pressed at t=%.1f -> phase %d green in %.1f s" % [R.time, R.caution.phase, R.caution.green_in()])
 		if R.ff:
 			var ffw := R.ff
 			R._fast_forward(1.0 / 60.0)
@@ -1620,6 +1624,12 @@ func _packstat(trk: String) -> void:
 					if c8.wrecked and not c8.has_meta("wr_seen"): c8.set_meta("wr_seen", true); print("  t=%.1f WRECK UNDER YELLOW %s pit %d spd %.0f" % [t, c8.name, c8.pit, c8.speed * 3.6]); set_meta("cz_wr", int(get_meta("cz_wr", 0)) + 1)
 			for c8: Car in R.cars:
 				if c8.wrecked: c8.set_meta("wr_seen", true)
+			if cz.is_on() and argv.has("--czform") and steps % 300 == 0:
+				var ln := "  FORM t=%.0f ph%d ref %.0f V %.0f | " % [cz.t, cz.phase, cz.ref, cz.V * 3.6]
+				for i9 in cz.seq.size():
+					var c9: Car = cz.seq[i9]
+					ln += "%d%s:L%d lat%.1f e%.0f v%.0f  " % [i9, ("P" if c9 == R.player else ("y" if c9.yielding else "")), int(cz.lane_of.get(c9, -1)), c9.lat_now, cz.behind(c9) - cz.slot_b(i9), c9.speed * 3.6]
+				print(ln)
 			if cz.is_on() and argv.has("--czdbg"):
 				for c7: Car in R.cars:
 					if c7.hits != int(c7.get_meta("h_was", c7.hits)) and int(get_meta("czp", 0)) < 60 and cz.t > 6.0:

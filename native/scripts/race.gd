@@ -1804,13 +1804,13 @@ var boards_at: Array = []
 var brake_zones: Array = []    # [corner entry index, outside sign, straight length before it in samples]
 var ai_tick := 0
 
-## skipping the caution laps: the race runs on at ~8x (each frame does several steps) until 3 s before the
-## green flag, then normal time again - the whole field really drives the laps, nothing is moved by hand
+## (an old fast-forward of the caution laps, no longer used: the skip jumps straight to the restart)
 var ff := false; var _ff_budget := 0.0
 func skip_caution() -> void:
-	if caution == null or not caution.is_on() or ff: return
-	ff = true; Sound.ff_quiet(true)
-	hud.toast("Skipping to the restart…", 0)
+	# straight there (not a fast-forward): see Caution.skip_to_restart
+	if caution == null or not caution.is_on() or player.wrecked or done: return
+	caution.skip_to_restart()
+	for c: Car in cars: c.ix = c.x; c.iy = c.y
 
 func _fast_forward(dt: float) -> void:
 	# as many extra steps as this frame's own time allows (~30 ms of work), never more than 9
@@ -2558,7 +2558,10 @@ func _tow_oval(h: float) -> void:
 			# lose speed - the side draft. Running alone up front with a line coming alongside costs you
 			if absf(d) < 5.0 and lat > 1.6 and lat < 5.0:
 				var k2 := (1.0 - absf(d) / 5.0) * (1.0 - (lat - 1.6) / 3.4)
-				sdr[i] = maxf(sdr[i], k2); sdr[j] = maxf(sdr[j], k2)
+				# (the side draft holds back the car being caught more than the one coming: the car alongside and
+				# a touch behind pulls the air off its quarter - how a run on the outside gets by)
+				var fw := j if d > 0.0 else i; var bk := i if d > 0.0 else j
+				sdr[fw] = maxf(sdr[fw], k2); sdr[bk] = maxf(sdr[bk], k2 * 0.35)
 			if absf(d) < 3.0 or lat > 3.0: continue
 			var cj: Car = cars[j]
 			# c = the car behind, o = the one ahead
@@ -2579,7 +2582,7 @@ func _tow_oval(h: float) -> void:
 				var okv := sqrt(2.0 * 3.0 * maxf(0.0, along - 5.2))
 				if closing > okv: ab[bi] = maxf(ab[bi], clampf((closing - okv) * 2.5, 0.0, 7.0))
 			# nose to tail in one line
-			if along <= 14.0 and lat <= 1.8 and c.speed >= 14.0 and not o.finished and along < aheadd[bi]:
+			if along <= 14.0 and lat <= (2.6 if c.run_hold > 0.0 else 1.8) and c.speed >= 14.0 and not o.finished and along < aheadd[bi]:
 				aheadd[bi] = along; aheadi[bi] = oi
 	var size := PackedInt32Array(); size.resize(n)
 	for i in n: size[i] = 1
@@ -2602,11 +2605,13 @@ func _tow_oval(h: float) -> void:
 		# the run, pull out, pass on the momentum - even with only one car behind you, or none.
 		var nL := float(mini(L, 8) - 1)
 		var a := 0.0
-		if head[i] == i and L > 1: a = 0.06 * c.push_k + 0.02 * nL                        # leading a line
+		if head[i] == i and L > 1: a = 0.06 * c.push_k + 0.045 * nL                       # leading a line (a longer line is a faster line)
 		else: a = 0.26 * c.tow + 0.05 * c.push_k + (0.03 * nL if L > 1 else 0.0)        # in someone's wake
-		a -= 0.12 * sdr[i]
+		a -= 0.16 * sdr[i]
+		c.run_hold = maxf(0.0, c.run_hold - h)
 		# (builds quickly, goes slowly: pull out of a line and you carry its speed for a moment - the slingshot)
-		c.aero_k = move_toward(c.aero_k, clampf(a, -0.08, 0.48), h * (1.2 if a > c.aero_k else 0.4))
+		# (a run carries: the tow bleeds away over a couple of seconds once you pull out, not in one)
+		c.aero_k = move_toward(c.aero_k, clampf(a, -0.08, 0.48), h * (1.2 if a > c.aero_k else (0.07 if c.run_hold > 0.0 else 0.18)))
 
 func _tow(h: float) -> void:
 	if T.kind == "oval": _tow_oval(h); return

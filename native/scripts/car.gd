@@ -55,6 +55,7 @@ func tyre_grip() -> float:
 var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
+var run_hold := 0.0  # oval: making a run (pulled out of a line to pass) - the speed it built carries longer
 var yielding := false # oval: lapped or crippled, getting out of the way at the bottom of the track
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
 var draft_k := 1.0    # how much drag the draft takes off (road: a big slingshot)
@@ -138,6 +139,10 @@ func lat_mu(spd: float) -> float:
 	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip * tyre_grip()
 
 ## flat-out speed on the level with no draft (engine power against drag and rolling resistance)
+func lane_drag(T: Track) -> float:
+	if T == null or idx < 0 or T.kind != "oval": return 1.0
+	return pow(clampf(1.0 - T.curv_s(idx) * lat_now, 0.85, 1.15), -3.0)
+
 func top_speed() -> float:
 	var v := 40.0
 	for it in 30:
@@ -215,6 +220,9 @@ func step(dt: float, T: Track) -> void:
 	# while you are on the gas (coasting in a tow still slows you down)
 	var tw := tow * clampf(thr * 1.5, 0.0, 1.0)
 	var dragk := (1.0 - aero_k) if oval_aero else (1.0 - minf(0.85, 0.6 * tw * draft_k + 0.07 * push_k))
+	# (an oval's high line is longer round the bends but carries more speed through them - the banking and the
+	# wider arc: the bottom is still the shortest way, but not by so much that a run up top can never get by)
+	if oval_aero: dragk *= lane_drag(T)
 	var Fx := Feng - signf(lvx) * (Fb + roll + ebrake) * clampf(absf(lvx) / 0.6, 0, 1) - 0.5 * RHO * cdA * dragk * lvx * absf(lvx)
 	if tw > 0 and lvx > 0: Fx += tw * tow_pull * mass * G * 0.09 * clampf((lvx - 12.0) / 15.0, 0.0, 1.0)
 	if aero_brake > 0.0 and lvx > 5.0: Fx -= mass * aero_brake

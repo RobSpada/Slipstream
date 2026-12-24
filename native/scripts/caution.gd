@@ -172,7 +172,9 @@ func frame(dt: float) -> void:
 				if c.wrecked and not c.towed: clear = false
 			var lined := _lined()
 			lined_t = lined_t + dt if lined else 0.0
-			if phase == 2 and clear and t > 10.0 and (lined_t > 1.5 or t_phase > 20.0):
+			# (the pace car stays out until the field is really together in its two lines - a long while only if
+			# something keeps it from closing up)
+			if phase == 2 and clear and t > 10.0 and (lined_t > 1.5 or t_phase > 60.0):
 				_phase(3); _restart_lines()
 				R.hud.toast("Pace car in this lap - line up for the restart", 1)
 		3:
@@ -260,8 +262,9 @@ func _crippled(c: Car) -> bool:
 	if slowc.has(c): return true
 	for w in c.dmg.wheels:
 		if w.off or w.punct: return true
-	if c.top_speed() < V * 1.15: return true
-	return float(lag_t.get(c, 0.0)) > 4.0
+	# (judged on the damage only: a car flat out catching up to its place is "short of the speed asked" too -
+	# taking that for a cripple put half the field on the slow line, and the field never closed up)
+	return c.top_speed() < V * 1.15
 
 func _line_up(dt := 0.0) -> void:
 	# a crippled car leaves the order for the apron: it can't keep its place, and in the line it was something for
@@ -293,6 +296,7 @@ func _line_up(dt := 0.0) -> void:
 		var a: Car = seq[k]; var b2: Car = seq[k + 1]
 		var slow := a.speed < V * 0.4 or float(turn_t.get(a, 0.0)) > 0.0
 		if slow and behind(a) > behind(b2) + 8.0: seq[k] = b2; seq[k + 1] = a
+	# (re-set below: the two lines always follow the order - left, right, left, right)
 	# a car that is physically a good way ahead of the one before it in the order, for a while, can't be got back
 	# behind it without a stop on track: the road order stands
 	for k in seq.size() - 1:
@@ -302,6 +306,9 @@ func _line_up(dt := 0.0) -> void:
 			inv_t[b2] = float(inv_t.get(b2, 0.0)) + dt
 			if inv_t[b2] > 4.0: seq[k] = b2; seq[k + 1] = a; inv_t[b2] = 0.0
 		else: inv_t[b2] = 0.0
+	# two by two in the order, always (a stale lane from before a reshuffle put two cars in one line on one row:
+	# neither could reach its place, and the field never lined up)
+	for k in seq.size(): lane_of[seq[k]] = k % 2
 	_lanes()
 
 ## lining up for the restart: odd places inside, even outside again (the order has changed since the yellow)
@@ -479,8 +486,11 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	var b := behind(c)
 	var err := b - tgt_b                               # > 0: behind its slot
 	var lv := pace() if phase != 4 else minf(V, prof[c.idx])
-	var vt := lv + clampf(err * 0.45, -lv * 0.6, 18.0)
-	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, 14.0)   # (no pace car yet: close up gently)
+	# a car well back from its place closes up properly - up to near racing speed down the straights (the old
+	# +65 km/h cap left the back of a strung-out field still hundreds of metres adrift at the restart)
+	var catch_v := maxf(18.0, c.top_speed() * 0.85 - lv)
+	var vt := lv + clampf(err * 0.45, -lv * 0.6, catch_v)
+	if phase == 1 and err > 0.0: vt = lv + clampf(err * 0.3, 0.0, maxf(14.0, catch_v * 0.8))   # (no pace car yet)
 	vt = minf(vt, prof[c.idx])
 	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6 and c.speed > 10.0: vt = minf(vt, maxf(c.speed - 2.0, 8.0))   # (sliding off its line: ease off)
 	# never by the car ahead in the order (it may be in the other line): level with it at most
@@ -569,10 +579,59 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 5.0, 0.1, 1.0)
 	else: c.throttle = 0.35; c.brake = 0.0
-	# flat out and still well short of the speed asked, out in clear road: it can't keep up
-	lag_t[c] = float(lag_t.get(c, 0.0)) + h if (c.throttle > 0.9 and c.speed < vt - 5.0 and c.speed > 3.0 and err > 30.0) else 0.0
 
 ## for the HUD: the line of the caution panel
+## the caution skip: straight to 3 s before the green - what the slow laps would have done is done at once (the
+## wrecks towed away, every stop made, the field lined up two by two behind the order it held), the pace car
+## gone in, and the restart rolling
+func skip_to_restart() -> void:
+	if not is_on() or pits == null: return
+	for c: Car in R.cars:
+		if c.wrecked and not c.towed and not c.is_player: _tow_away(c)
+	var pitted: Array = []
+	for c: Car in R.cars:
+		if not _active(c): continue
+		if c.pit != 0 or c.pit_req: pits.complete_now(c); pitted.append(c)
+	# the order: the order held, then the cars that stopped (in the order they were in), then any cripple
+	var order: Array = seq.filter(func(c): return _active(c) and not pitted.has(c) and not slowc.has(c))
+	for c: Car in R.order():
+		if _active(c) and not order.has(c) and pitted.has(c) and not slowc.has(c): order.append(c)
+	for c: Car in R.order():
+		if _active(c) and not order.has(c): order.append(c)
+	slowc.clear()
+	seq = order
+	for k in seq.size(): lane_of[seq[k]] = k % 2
+	_lanes()
+	# where the leader is: 3 s short of the green flag point
+	var lv := V
+	var gr := wrapf(-GREEN_BEFORE - pits.S0, 0.0, lapm)
+	if gr < pits.RIN + 60.0: gr = pits.RIN + 60.0
+	var r0 := gr - 3.0 * lv
+	ref = pits.S0 + r0 + slot_b(0)
+	for k in seq.size():
+		var c: Car = seq[k]
+		var a := wrapf(pits.S0 + r0 - (slot_b(k) - slot_b(0)), 0.0, lapm)
+		var a_old := arc(c)
+		var tot := float(c.laps) * lapm + a_old + wrapf(a - a_old, -lapm * 0.5, lapm * 0.5)
+		_put(c, a, lat_of[k % 2], lv)
+		c.laps = int(floorf(tot / lapm)); c.prog = c.laps * T.N + c.idx
+		hold[c] = lat_of[k % 2]; sc_speed[c] = lv; stuck.erase(c); turn_t.erase(c)
+	# the pace car is in and parked
+	pc_state = 4; pc_v = 0.0; _place_pc(park_r, true)
+	t = maxf(t, TAKE + 1.0); _phase(4); lined_t = 2.0
+	R.hud.toast("Restart - green at the line", 1)
+
+## a car set down at track distance a, lateral lat, at speed v along the road
+func _put(c: Car, a: float, lat: float, v: float) -> void:
+	var fi := a / T.ds; var i := int(floorf(fi)) % T.N; var f := fi - floorf(fi)
+	var j := (i + 1) % T.N
+	var p := T.P(i, lat).lerp(T.P(j, lat), f)
+	var hd := atan2(T.ty[i], T.tx[i])
+	c.x = p.x; c.y = p.y; c.px = p.x; c.py = p.y; c.hd = hd; c.phd = hd
+	c.vx = cos(hd) * v; c.vy = sin(hd) * v; c.w = 0.0; c.speed = v
+	c.idx = i; c.lat_now = lat; c.lane_tgt = lat
+	c.throttle = 0.4; c.brake = 0.0; c.steer_in = 0.0
+
 ## seconds until the green flag (INF until the restart is under way)
 func green_in() -> float:
 	if phase != 4: return INF
