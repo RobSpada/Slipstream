@@ -31,6 +31,10 @@ var lane_of := {}              # car -> 0 inside / 1 outside line (by position: 
 var lanes := [[], []]          # the two lines (from seq and lane_of, in order)
 var lat_of := PackedFloat32Array([0.0, 0.0])   # their lateral positions
 var stop_t := {}               # car -> seconds stopped on the track
+var spun_t := {}               # car -> seconds sideways / backwards on the track
+var slow_t := {}               # car -> seconds crawling on the track
+var flagged := {}              # cars that have brought out a yellow for crawling already (once is enough)
+var dmg_ref := {}              # car -> its damage a moment ago (a sudden rise is a crash)
 var tow_t := {}                # wreck -> seconds since the caution came out for it
 var called := {}               # car -> the caution it's already made its pit call in
 var stuck := {}                # car -> seconds going nowhere under yellow
@@ -190,23 +194,63 @@ func frame(dt: float) -> void:
 func _phase(p: int) -> void:
 	phase = p; t_phase = 0.0
 
-## look out for trouble: a wreck, or a car stopped on the racing surface
+## look out for trouble, like race control: a wreck, a car spun round or crawling on the racing surface, a car stopped
+## there, or a crash - a sudden lump of damage, to one car hard or to several at once
 func _watch(dt: float) -> void:
+	for c: Car in R.cars:
+		var dv := _dmg(c)
+		dmg_ref[c] = move_toward(float(dmg_ref.get(c, dv)), dv, dt * 0.05)
 	if R.time < 4.0 or cool > 0.0 or R.player.wrecked: return
 	for c: Car in R.cars:
 		if c.finished: return   # (the race is over: no cautions in the cool-down lap)
-	var why: Car = null
+	var why: Car = null; var what := ""
+	var hit: Array = []
+	var pace := 0.0
+	for c: Car in R.cars:
+		if not c.wrecked and c.pit == 0: pace = maxf(pace, c.speed)
 	for c: Car in R.cars:
 		if c.towed or c.finished or c.retired: continue
 		if c.wrecked and c.pit == 0:
-			why = c; break
-		if c.pit == 0 and c.speed < 2.0 and absf(c.lat_now) < T.hw + 1.0:
+			why = c; what = "wrecked"; break
+		var on_track := c.pit == 0 and absf(c.lat_now) < T.hw + 2.0
+		if not on_track:
+			stop_t[c] = 0.0; spun_t[c] = 0.0; slow_t[c] = 0.0
+			continue
+		# stopped
+		if c.speed < 2.0:
 			stop_t[c] = float(stop_t.get(c, 0.0)) + dt
-			if stop_t[c] > 2.5: why = c; break
+			if stop_t[c] > 2.0: why = c; what = "stopped on track"; break
 		else: stop_t[c] = 0.0
-	if why != null: _caution(why)
+		# spun: well sideways or facing back down the track
+		var i := c.idx
+		var dh := absf(wrapf(c.hd - atan2(T.ty[i], T.tx[i]), -PI, PI))
+		if dh > 1.15:
+			spun_t[c] = float(spun_t.get(c, 0.0)) + dt
+			if spun_t[c] > 0.7: why = c; what = "spun"; break
+		else: spun_t[c] = maxf(0.0, float(spun_t.get(c, 0.0)) - dt * 2.0)
+		# crawling where everyone else is flat out
+		if pace > 30.0 and c.speed < pace * 0.35:
+			slow_t[c] = float(slow_t.get(c, 0.0)) + dt
+			if slow_t[c] > 2.0 and not flagged.has(c): why = c; what = "slow on track"; break
+		else: slow_t[c] = 0.0
+		var jump := _dmg(c) - float(dmg_ref.get(c, 0.0))
+		if jump > 0.3: why = c; what = "crashed"; break
+		if jump > 0.12: hit.append(c)
+	if why == null and hit.size() >= 2:
+		hit.sort_custom(func(a, b): return _dmg(a) > _dmg(b))
+		why = hit[0]; what = "crashed - %d cars involved" % hit.size()
+	if why != null: _caution(why, what)
 
-func _caution(why: Car) -> void:
+## how hurt a car is, all told (body, engine, wheels)
+func _dmg(c: Car) -> float:
+	var d: Dictionary = c.dmg; var z: Dictionary = d.zone
+	var v := float(z.f) + float(z.r) + float(z.l) + float(z.rt) + (1.0 - float(d.get("engine", 1.0)))
+	for k in 4:
+		var wv: Dictionary = d.wheels[k]
+		v += (1.0 - float(wv.hp)) + (0.4 if wv.punct else 0.0) + (1.0 if wv.off else 0.0)
+	return v
+
+func _caution(why: Car, what := "") -> void:
 	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear(); inv_t.clear(); slowc.clear(); lag_t.clear()
 	tow_t.clear()
 	# the formation's front: just ahead of the car at the front of the field (after the biggest gap round the lap)
@@ -225,7 +269,10 @@ func _caution(why: Car) -> void:
 	for k in seq.size(): lane_of[seq[k]] = k % 2
 	_lanes()
 	var nm: String = why.name if not why.is_player else "You"
-	R.hud.toast("CAUTION - %s %s. Safety car" % [nm, "wrecked" if why.wrecked else "stopped on track"], 2)
+	if Q.flag("czdbg") or Q.flag("czwhy"): print("  CAUTION OUT t=%.1f: %s %s" % [R.time, nm, what])
+	R.hud.toast("CAUTION - %s %s. Safety car" % [nm, what if what != "" else ("wrecked" if why.wrecked else "stopped on track")], 2)
+	if what == "slow on track": flagged[why] = true
+	spun_t.clear(); slow_t.clear(); stop_t.clear()
 	R.hud.flash("CAUTION", Color("ffd84a"))
 	Haptics.pulse(2, 30)
 	if pits != null: pc_state = 0

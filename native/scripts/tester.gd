@@ -1597,6 +1597,12 @@ func _packstat(trk: String) -> void:
 				if vc.is_player: vc = od2[mini(9, od2.size() - 1)]
 				vc.dmg.engine = 0.0; vc.wrecked = true; vc.w += 1.5
 				print("  WRECK forced: %s lat %.1f spd %.0f" % [vc.name, vc.lat_now, vc.speed * 3.6])
+			if av2.begins_with("--spinat=") and steps == int(float(av2.substr(9)) * 60):
+				# a big spin mid-pack, nobody wrecked: race control should still call it
+				var od5 := R.order(); var sc: Car = od5[mini(6, od5.size() - 1)]
+				if sc.is_player: sc = od5[mini(7, od5.size() - 1)]
+				sc.w += 4.0; sc.spin_t = 1.0
+				print("  SPIN forced: %s spd %.0f" % [sc.name, sc.speed * 3.6])
 			if av2.begins_with("--cripple=") and steps == int(6.0 * 60):
 				var od3 := R.order()
 				for q in int(av2.substr(10)):
@@ -1621,6 +1627,7 @@ func _packstat(trk: String) -> void:
 			var _h1 := 0
 			for c5 in R.cars: _h1 += c5.hits
 			if cz.is_on(): set_meta("cz_hits", int(get_meta("cz_hits", 0)) + _h1 - _h0)
+			if cz.is_on() and cz.t > 6.0: set_meta("cz_hits_l", int(get_meta("cz_hits_l", 0)) + _h1 - _h0)
 			if cz.is_on() and cz.t > Caution.TAKE + 1.0:
 				for c8: Car in R.cars:
 					if c8.wrecked and not c8.has_meta("wr_seen"): c8.set_meta("wr_seen", true); print("  t=%.1f WRECK UNDER YELLOW %s pit %d spd %.0f" % [t, c8.name, c8.pit, c8.speed * 3.6]); set_meta("cz_wr", int(get_meta("cz_wr", 0)) + 1)
@@ -1750,7 +1757,7 @@ func _packstat(trk: String) -> void:
 		dsum += c9.dmg.dents.size()
 		for k9 in c9.dmg.parts: if c9.dmg.parts[k9] <= 0.0: lostp += 1
 	print("DAMAGE %s: parts lost %d (%.1f a car), dents %.1f a car, tyres cut by fenders %d" % [trk, lostp, lostp / float(R.cars.size()), dsum / float(R.cars.size()), R.cars.filter(func(q): return q.rub_t.any(func(v): return v > 9.0)).size()])
-	if R.caution != null: print("CAUTIONS %s: %d, hits under yellow %d, wrecks under yellow %d, laps now %d, towed %d" % [trk, R.caution.count, int(get_meta("cz_hits", 0)), int(get_meta("cz_wr", 0)), R.cfg.laps, R.cars.filter(func(q): return q.towed).size()])
+	if R.caution != null: print("CAUTIONS %s: %d, hits under yellow %d (%d after the first 6 s), wrecks under yellow %d, laps now %d, towed %d" % [trk, R.caution.count, int(get_meta("cz_hits", 0)), int(get_meta("cz_hits_l", 0)), int(get_meta("cz_wr", 0)), R.cfg.laps, R.cars.filter(func(q): return q.towed).size()])
 	if R.pits != null:
 		var od := R.order(); var ln := "PITS %s:" % trk
 		for q in od.size():
