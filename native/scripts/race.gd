@@ -1745,7 +1745,7 @@ func _build_cars() -> void:
 		if car.is_player:
 			player = car; car.steer_boost = 1.15   # the player's car turns in a little harder than the AI's
 		else:
-			ais.append(AIDriver.new(car, T, e.get("skill", 0.9)))
+			ais.append(AIDriver.new(car, T, e.get("skill", 0.9))); ais[-1].rescue = _rescue
 			Sound.attach_rival(car)
 
 ## per-car light rig: glow on every headlamp, a tail glow each side, one beam pool per headlamp and, on a wet
@@ -2157,7 +2157,10 @@ func _update(dt: float) -> void:
 		else: hud.banner("Wrecked — DNF" if P.wrecked else "Finished · P%d" % (order().find(P) + 1))
 	if done:
 		end_timer -= dt
-		if end_timer <= 0: finish_race()
+		# wrecked: the race isn't left - the field races on behind a card (race again / results / menu)
+		if P.wrecked and not P.finished and not Q.flag("autoend"):
+			if end_timer <= 0 and not hud.dnf_ui: hud.dnf_menu(true)
+		elif end_timer <= 0: finish_race()
 	hud.update_hud(self, dt)
 
 func _track(c: Car) -> void:
@@ -2686,6 +2689,21 @@ func _stats(h: float) -> void:
 		var p := order().find(P) + 1
 		if p < _last_pos and time > 2.0: overtakes += _last_pos - p
 		_last_pos = p
+
+## a rival hopelessly wedged off the track (a dozen tries at backing out, ~20 s) is lifted back onto the racing
+## line a little up the road - never anywhere near the player's view, and only into a clear stretch
+func _rescue(c: Car) -> bool:
+	if c.is_player or c.wrecked or c.idx < 0 or player == null: return false
+	if Vector2(c.x - player.x, c.y - player.y).length() < 160.0: return false
+	var i := (c.idx + 3) % T.N
+	var p := T.P(i, T.line[i])
+	for o in cars:
+		if o != c and Vector2(o.x - p.x, o.y - p.y).length() < 25.0: return false
+	if Vector2(p.x - player.x, p.y - player.y).length() < 160.0: return false
+	c.x = p.x; c.y = p.y; c.px = p.x; c.py = p.y; c.idx = i
+	c.hd = atan2(T.ty[i], T.tx[i]); c.phd = c.hd
+	c.vx = 0.0; c.vy = 0.0; c.w = 0.0; c.speed = 0.0
+	return true
 
 func finish_race() -> void:
 	if not active: return

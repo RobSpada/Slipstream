@@ -62,6 +62,9 @@ func _on_start(cfg: Dictionary) -> void:
 	hud.retire_pressed.connect(func():
 		get_tree().paused = false; race.paused = false; hud.pause_menu(false); race.retire())
 	hud.restart_pressed.connect(retry)
+	# out of the race: the result is booked either way; "results" shows the results screen, "menu" goes home
+	hud.results_pressed.connect(func(): skip_results = false; race.finish_race())
+	hud.menu_pressed.connect(func(): skip_results = true; race.finish_race())
 	hud.quit_pressed.connect(func():
 		get_tree().paused = false; Sound.stop_all(); _cleanup(); _back_to_menu(); ui.quick())
 	await race.start(cfg, hud)
@@ -72,24 +75,32 @@ func _on_start(cfg: Dictionary) -> void:
 	Sound.music("race")
 
 func _pause() -> void:
-	if race == null or not race.active: return
-	race.pause(); get_tree().paused = true
+	# (only when the race really paused: after a finish or a wreck there's no pause menu, and pausing the tree
+	# anyway froze the game with nothing on screen to get out of it - an app switch or a tap on pause did it)
+	if race == null or not race.active or race.done: return
+	race.pause()
+	if not race.paused: return
+	get_tree().paused = true
 	race.process_mode = Node.PROCESS_MODE_ALWAYS
 
+var skip_results := false
 func _end(cfg: Dictionary, out: Dictionary) -> void:
 	_cleanup(); _back_to_menu()
+	var home := skip_results; skip_results = false
 	if cfg.mode in ["trial", "daily"]:
-		_end_trial(cfg, out); return
+		_end_trial(cfg, out, home); return
 	var cash := 0
 	if cfg.mode != "career" and not out.dnf:
 		# quick races pay too (a third of career prize money)
 		cash = int(round(D.PRIZES[mini(out.playerPos, D.PRIZES.size()) - 1] * 0.35 / 10.0)) * 10; Save.S.money += cash
 	if out.has("stats"): out.rep = Progress.award(out.stats)
-	if cfg.mode == "career": ui.after_champ(out)
+	if cfg.mode == "career":
+		if not ui.after_champ(out, not home): ui.title()   # (the season's last round still shows the final standings)
+	elif home: Save.save(); ui.title()
 	else: ui.results(out, { "mode": "quick", "cash": cash })
 
 ## time trial / daily race: keep the best lap and its ghost, pay new medals or today's daily reward
-func _end_trial(cfg: Dictionary, out: Dictionary) -> void:
+func _end_trial(cfg: Dictionary, out: Dictionary, home := false) -> void:
 	var daily: bool = cfg.mode == "daily"
 	var tg: Array = cfg.targets; var lap: float = out.get("run_best", 0.0)
 	var key: String = ("daily:" + cfg.daily.key) if daily else cfg.trackId
@@ -108,7 +119,8 @@ func _end_trial(cfg: Dictionary, out: Dictionary) -> void:
 		out.rep = Progress.award(out.stats)
 		if info.daily_paid: Progress.add_xp(int(cfg.daily.xp), out.rep); out.rep.xp += int(cfg.daily.xp)
 	Save.save()
-	ui.trial_results(out, info)
+	if home: ui.title()
+	else: ui.trial_results(out, info)
 
 func _cleanup() -> void:
 	if race:

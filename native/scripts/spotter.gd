@@ -65,6 +65,10 @@ func tick(dt: float) -> void:
 		if not said_start and R.time > -5.5: said_start = true; say("start", 1)
 		return
 	if not said_green: said_green = true; say("green", 3)
+	if P.wrecked:
+		# out of it: the radio goes quiet (no "clear high" over a burning car)
+		if not fin: fin = true; later.clear(); queued = ""
+		return
 	if P.finished:
 		if not fin:
 			fin = true; later.clear(); queued = ""

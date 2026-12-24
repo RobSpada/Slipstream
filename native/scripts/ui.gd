@@ -884,6 +884,10 @@ func champ(ti: int) -> void:
 			race_champ(), true, not Save.driveable(Save.S.cars[id].dmg))))
 
 func race_champ() -> void:
+	if Save.S.champ == null: title(); return
+	if main_ref: main_ref.again = race_champ   # (race again = this round over, from the car as it was)
+	# (a car that can't be driven doesn't go out: it would be a DNF on the grid)
+	if not Save.driveable(Save.S.cars[Save.S.current].dmg): garage(); return
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var rd: Dictionary = t.rounds[ch.round]; var c: Dictionary = Save.S.cars[Save.S.current]
 	var me := { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(Save.S.cars[Save.S.current]) }
 	var ais := []
@@ -895,7 +899,7 @@ func race_champ() -> void:
 		order = ais + [me]; order.sort_custom(func(a, b): return ch.pts[a.name] < ch.pts[b.name])
 	start_race.emit({ "mode": "career", "trackId": rd.track, "laps": rd.laps, "grid": order, "weather": D.random_weather(), "time": D.random_time() })
 
-func after_champ(out: Dictionary) -> void:
+func after_champ(out: Dictionary, show := true) -> bool:
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var c: Dictionary = Save.S.cars[Save.S.current]
 	c.dmg = out.dmg
 	var qq := Save.repair_quote(Save.S.current)
@@ -921,7 +925,8 @@ func after_champ(out: Dictionary) -> void:
 		finale = { "place": place, "bonus": bonus, "unlock": unlock, "next": D.TIERS[ladder[mini(rk + 1, ladder.size() - 1)]].name, "ch": ch.duplicate(true) }
 		Save.S.champ = null
 	Save.save()
-	results(out, { "earned": earned, "mode": "career", "finale": finale, "tier": t })
+	if show or finale != null: results(out, { "earned": earned, "mode": "career", "finale": finale, "tier": t }); return true
+	return false
 
 func results(out: Dictionary, info: Dictionary) -> void:
 	screen = "title"; layout("Results", "")
@@ -943,7 +948,7 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		var dot := ColorRect.new(); dot.color = Color.html(r.color); dot.custom_minimum_size = Vector2(5, 18); dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(dot)
 		row.add_child(lbl(("YOU" if me else r.name), 16, Color.WHITE, fi if me else fb))
 		var cn := lbl(r.carName, 13, Color(1, 1, 1, 0.6) if me else MUTED); cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(cn)
-		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else "+1 lap"), 15, INK, fb))
+		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else ("Running" if out.dnf else "+1 lap")), 15, INK, fb))
 		if info.mode == "career":
 			var pt := lbl(str(0 if r.dnf else D.points_for(r.pos)), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
 	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))

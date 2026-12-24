@@ -34,6 +34,7 @@ var stop_t := {}               # car -> seconds stopped on the track
 var tow_t := {}                # wreck -> seconds since the caution came out for it
 var called := {}               # car -> the caution it's already made its pit call in
 var stuck := {}                # car -> seconds going nowhere under yellow
+var inv_t := {}                # car -> seconds it has been well up the road of the car before it in the order
 var turn_t := {}               # car -> seconds left of turning itself round
 var hold := {}                 # car -> its steered line (eases across, never jumps)
 var lined_t := 0.0
@@ -134,9 +135,15 @@ func _active(c: Car) -> bool:
 func arc(c: Car) -> float:
 	return pits.arc(c) if pits != null else c.idx * T.ds
 
-## metres behind the front of the formation (0 .. a lap)
+## metres behind the front of the formation (-15% .. 85% of a lap: a car that has got a little ahead of the front
+## point is just ahead, not a whole lap back - on a short bowl a full field fills most of the lap, and the wrap
+## had cars racing round to "catch up" through the field, or waiting for a car that was really behind them)
 func behind(c: Car) -> float:
-	return wrapf(ref - arc(c), 0.0, lapm)
+	return wrapf(ref - arc(c), -lapm * 0.15, lapm * 0.85)
+
+## how far o is up the road from c (+ ahead, - behind), the short way round
+func _ahead(c: Car, o: Car) -> float:
+	return wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
 
 func frame(dt: float) -> void:
 	if green_t >= 0.0: green_t += dt
@@ -152,7 +159,7 @@ func frame(dt: float) -> void:
 	t += dt; t_phase += dt
 	if t0 <= TAKE and t > TAKE: _form()
 	_tow(dt)
-	if t > TAKE: _line_up()
+	if t > TAKE: _line_up(dt)
 	_extend()
 	_pit_calls()
 	match phase:
@@ -196,7 +203,7 @@ func _watch(dt: float) -> void:
 	if why != null: _caution(why)
 
 func _caution(why: Car) -> void:
-	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear()
+	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear(); inv_t.clear()
 	tow_t.clear()
 	# the formation's front: just ahead of the car at the front of the field (after the biggest gap round the lap)
 	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
@@ -246,7 +253,7 @@ func _extend() -> void:
 ## A car coming back (off pit road, or going again after a spin) takes its place where it is on the road - behind
 ## everyone who went by meanwhile. A car that has dropped back (stopped, turning round, crawling) loses its places
 ## to the cars that are now ahead of it on the road.
-func _line_up() -> void:
+func _line_up(dt := 0.0) -> void:
 	seq = seq.filter(func(c): return _active(c) and c.pit == 0)
 	for c: Car in R.cars:
 		if _active(c) and c.pit == 0 and not seq.has(c):
@@ -264,6 +271,15 @@ func _line_up() -> void:
 		var a: Car = seq[k]; var b2: Car = seq[k + 1]
 		var slow := a.speed < V * 0.4 or float(turn_t.get(a, 0.0)) > 0.0
 		if slow and behind(a) > behind(b2) + 8.0: seq[k] = b2; seq[k + 1] = a
+	# a car that is physically a good way ahead of the one before it in the order, for a while, can't be got back
+	# behind it without a stop on track: the road order stands
+	for k in seq.size() - 1:
+		var a: Car = seq[k]; var b2: Car = seq[k + 1]
+		# (same line only: in the other line the car behind in the order just drops back and lets it by)
+		if _ahead(a, b2) > 12.0 and absf(a.lat_now - b2.lat_now) < 2.2:
+			inv_t[b2] = float(inv_t.get(b2, 0.0)) + dt
+			if inv_t[b2] > 4.0: seq[k] = b2; seq[k + 1] = a; inv_t[b2] = 0.0
+		else: inv_t[b2] = 0.0
 	_lanes()
 
 ## lining up for the restart: odd places inside, even outside again (the order has changed since the yellow)
@@ -418,16 +434,20 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	if absf(c.lat_now - float(hold.get(c, c.lat_now))) > 1.6 and c.speed > 10.0: vt = minf(vt, maxf(c.speed - 2.0, 8.0))   # (sliding off its line: ease off)
 	# never by the car ahead in the order (it may be in the other line): level with it at most
 	# (unless it has stopped or is turning round: then it's driven past, and loses its place)
+	# (only if it really is up the road: a car "ahead" in the order that is physically behind is never waited for
+	# at a standstill - that was a deadlock, whole lines creeping at walking pace waiting for each other)
 	if i > 0:
 		var po: Car = seq[i - 1]
-		if po.speed > V * 0.4 and float(turn_t.get(po, 0.0)) <= 0.0 and float(stuck.get(po, 0.0)) < 1.0:
-			vt = minf(vt, po.speed + (b - behind(po) + 0.5) * 0.8)
+		var dp := _ahead(c, po)
+		if dp > -0.5 and po.speed > V * 0.4 and float(turn_t.get(po, 0.0)) <= 0.0 and float(stuck.get(po, 0.0)) < 1.0:
+			vt = minf(vt, po.speed + (dp + 0.5) * 0.8)
 	# the car in front in this line
 	var li: int = lanes[k].find(c)
 	if li > 0:
 		var o: Car = lanes[k][li - 1]
-		var d := b - behind(o)
-		vt = minf(vt, o.speed + (d - 10.0) * 0.9)
+		var d := _ahead(c, o)
+		if d > 0.0: vt = minf(vt, o.speed + (d - 10.0) * 0.9)
+	vt = maxf(vt, minf(lv * 0.35, prof[c.idx]) if err < 40.0 else vt)
 	# anything else close in front and in the way (a car swapping lines, someone slow)
 	for o: Car in R.cars:
 		if o == c or o.towed or o.pit != 0 or o.wrecked: continue   # (wrecks: steered round, below)

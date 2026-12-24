@@ -8,6 +8,8 @@ signal resume_pressed
 signal retire_pressed
 signal quit_pressed
 signal restart_pressed
+signal results_pressed
+signal menu_pressed
 
 const MAG := Color("b866c9")   # soft orchid: the game's accent, eased off for the calm look
 const INK := Color("15171b")
@@ -20,6 +22,7 @@ var wheel_ang := 0.0
 var toasts: Array = []; var banner_txt := ""; var banner_t := 0.0
 var lights_n := 0; var lights_go := false; var lights_vis := false
 var paused_ui := false
+var dnf_ui := false     # wrecked out of the race: race again / results / menu, over the live race
 var t_upd := 0.0
 var info := { "pos": 1, "n": 9, "lap": 1, "laps": 3, "time": 0.0, "spd": 0, "eng": 1.0 }
 var map_pts := PackedVector2Array(); var map_rect := Rect2(); var map_cache := PackedVector2Array(); var map_key := Rect2()
@@ -36,7 +39,7 @@ func _ready() -> void:
 	font_i = FontVariation.new(); font_i.base_font = base; font_i.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 720 }
 
 func begin(r) -> void:
-	race = r; toasts.clear(); banner_txt = ""; lights_vis = true; paused_ui = false
+	race = r; toasts.clear(); banner_txt = ""; lights_vis = true; paused_ui = false; dnf_ui = false
 	pos_prev = 0; pos_t = 9.0; lap_prev = 0; lap_t = 9.0; lap_txt = ""; gap_s = -1.0
 	tut = not bool(Save.S.opt.get("tut", false)); tut_step = 0; tut_t = 0.0; tut_hold = 0.0; steered = false
 	var b: Rect2 = r.T.bounds
@@ -72,7 +75,7 @@ func _zone(p: Vector2) -> String:
 func _gui_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
 		ev = ev.duplicate(); ev.position -= so
-	if paused_ui:
+	if paused_ui or dnf_ui:
 		_menu_input(ev); return
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
@@ -561,6 +564,29 @@ func _draw_hud() -> void:
 		_text(Vector2(brr.position.x, brr.position.y + 35 * u), banner_txt.to_upper(), int(26 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bw2)
 	if paused_ui:
 		_flush_text(); _draw_menu()
+	elif dnf_ui:
+		_flush_text(); _draw_dnf()
+
+## out of the race (wrecked): the race carries on behind; you choose what's next, without leaving it
+func dnf_menu(on: bool) -> void:
+	dnf_ui = on; touches.clear(); banner_txt = ""; queue_redraw()
+
+func _draw_dnf() -> void:
+	var s := _sz(); var u := s.y / 390.0
+	_fill(Rect2(Vector2.ZERO, s), Color(0.1, 0.09, 0.13, 0.45))
+	var career: bool = race.cfg.mode == "career"
+	var card := Rect2(s.x / 2 - 150 * u, s.y / 2 - 134 * u, 300 * u, 268 * u)
+	_panel(card, Color(0.17, 0.16, 0.21, 0.96), 14 * u)
+	_slant(Rect2(card.position.x + 24 * u, card.position.y + 46 * u, 80 * u, 5 * u), BAD, 0.6)
+	_slant(Rect2(card.position.x + 108 * u, card.position.y + 46 * u, 22 * u, 5 * u), YEL, 0.6)
+	_text(card.position + Vector2(24 * u, 38 * u), ("WRECKED" if race.trial else "WRECKED · DNF"), int(26 * u), Color.WHITE, font_i)
+	_text(card.position + Vector2(24 * u, 66 * u), "The DNF counts and the damage stays unless you race again." if career else ("Your best lap so far is kept." if race.trial else "Your race is over."), int(10 * u), MUTE, font_b)
+	menu_btns = [["RACE AGAIN", "restart"], ["RESULTS", "results"], ["MENU", "menu"]]
+	for k in menu_btns.size():
+		var br := Rect2(card.position.x + 24 * u, card.position.y + (82 + k * 60) * u, card.size.x - 48 * u, 48 * u)
+		menu_btns[k].append(br)
+		_slant(br, MAG if k == 0 else Color(0.26, 0.245, 0.31), 0.2)
+		_text(br.position + Vector2(0, 32 * u), menu_btns[k][0], int(18 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
 
 # ---------------- pause menu ----------------
 ## Rally pace notes: the co-driver's next call at the top of the screen - which way, how fast (6 flat out .. 1 slow,
@@ -899,6 +925,8 @@ func _menu_input(ev: InputEvent) -> void:
 					"retire": retire_pressed.emit()
 					"quit": quit_pressed.emit()
 					"restart": restart_pressed.emit()
+					"results": results_pressed.emit()
+					"menu": menu_pressed.emit()
 
 ## On the grid, before and during the start lights: a bouncing YOU tag over the player's car and a pulsing ring
 ## round it on the tarmac, so you know which car is yours before the lights go out.

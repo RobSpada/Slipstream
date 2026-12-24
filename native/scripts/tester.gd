@@ -31,6 +31,8 @@ func _ready() -> void:
 	elif args.has("prog"): await _prog()
 	elif args.has("soak"):
 		await _soak(args.soak)
+	elif args.has("dnfflow"):
+		await _dnfflow(args.dnfflow)
 	elif args.has("audiocap"):
 		await _audiocap(args.audiocap)
 		await _frames(5)
@@ -79,6 +81,9 @@ func _ready() -> void:
 					if R.done and R.end_timer <= 0.05:
 						R.active = true; R.finish_race(); await _frames(3); ok = true; break
 					if steps % 600 == 0: await get_tree().process_frame
+					if steps % 1800 == 0 and argv.has("--csdbg"):
+						var cz = R.caution; var ld: Car = R.order()[0]
+						print("  CS t=%.0f lead %s laps %d/%d | you laps %d spd %.1f pit %d towed %s | cz %s" % [R.time, ld.name, ld.laps, R.cfg.laps, R.player.laps, R.player.speed, R.player.pit, str(R.player.towed), ("ph%d pc%d t%.0f %s" % [cz.phase, cz.pc_state, cz.t_phase, cz.status()]) if cz != null else "-"])
 				print("CAREER tier %d round %d (%s): %s, money %+d, xp level %d" % [ti, rnd + 1, trk, "ok" if ok else "DID NOT FINISH", Save.S.money - m0, Progress.level()])
 				if not ok: print("  player laps=%d/%d idx=%d spd=%.1f wrecked=%s finished=%s t=%.1f lat=%.1f" % [R.player.laps, R.cfg.laps, R.player.idx, R.player.speed, R.player.wrecked, R.player.finished, R.time, R.T.lateral_at(R.player.idx, R.player.x, R.player.y)])
 				if not ok: break
@@ -611,6 +616,7 @@ func _soak(spec: String) -> void:
 						if c.finished or c.wrecked or c.retired or R.time < 3: stuck[c] = 0.0; continue
 						stuck[c] = (stuck.get(c, 0.0) + 0.5) if c.speed < 1.0 else 0.0
 						worst_stuck = maxf(worst_stuck, stuck[c])
+						if stuck[c] == 8.0: print("  STUCK %s t=%.0f idx=%d lat=%.1f hw=%.1f eng=%.2f thr=%.2f brk=%.2f rev=%s lost=%s wheels_off=%d hd_vs_trk=%.2f grass=%s" % [c.name, R.time, c.idx, R.T.lateral_at(c.idx, c.x, c.y), R.T.hw, c.dmg.engine, c.throttle, c.brake, str(c.reverse), str(c.lost), c.dmg.wheels.filter(func(w): return w.off).size(), wrapf(c.hd - atan2(R.T.ty[c.idx], R.T.tx[c.idx]), -PI, PI), str(c.wheels.any(func(w): return w.grass or w.gravel))])
 				if steps % 600 == 0: await get_tree().process_frame
 				if main.race == null or not is_instance_valid(R) or R.is_queued_for_deletion():
 					done = true; break
@@ -620,6 +626,59 @@ func _soak(spec: String) -> void:
 			if not done and main.race != null:
 				main._cleanup(); main._back_to_menu()
 			await _frames(3)
+
+## QA: a quick race played in real time where the player's car is wrecked: what the game does next
+func _dnfflow(spec: String) -> void:
+	var p := spec.split(",")
+	if argv.has("--fresh"): Save.reset()
+	Save.S.opt.tut = true
+	var grid := []
+	for k in 7: grid.append({ "name": D.DRIVERS[k], "carId": "kestrel", "color": D.AI_COLORS[k], "up": {}, "skill": 0.85 })
+	grid.insert(3, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
+	var mode := p[2] if p.size() > 2 else "quick"
+	if mode.begins_with("career"):
+		Save.S.money = 50000
+		var ti := int(mode.split(":")[1]) if mode.contains(":") else 0
+		main.ui.new_champ(ti); main.ui.race_champ(); await _frames(3)
+		var wt := 0
+		while (main.race == null or not main.race.active) and wt < 3000: await get_tree().process_frame; wt += 1
+	else: await main._on_start({ "mode": mode, "trackId": p[0], "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race
+	var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.8, true); R.ais.append(bot)
+	var t0 := Time.get_ticks_msec(); var wrecked := false
+	# fast-forward to the crash (stepping by hand), then let the game run on its own from there
+	R.active = false
+	while R.time < 4.5: R._update(1.0 / 60.0)
+	R.active = true
+	while Time.get_ticks_msec() - t0 < 150000:
+		await get_tree().process_frame
+		if main.race == null: break
+		if not wrecked and R.time > 4.0:
+			wrecked = true
+			if p.size() > 1 and p[1] == "explode": R.player.explode(); R.player.recompute()
+			else: R.player.dmg.engine = 0.0; R.player.recompute()
+			print("DNF forced at race t=%.1f wrecked=%s" % [R.time, R.player.wrecked])
+		if Time.get_ticks_msec() % 3000 < 20: print("  t=%.1f done=%s end_timer=%.2f active=%s paused=%s tree_paused=%s" % [R.time, R.done, R.end_timer, R.active, R.paused, get_tree().paused])
+		if wrecked and is_instance_valid(main.hud) and main.hud.dnf_ui and not has_meta("dnf_card"):
+			set_meta("dnf_card", true); await _frames(5); await _snap("dnf_card")
+			var act := "menu" if argv.has("--dnfmenu") else ("restart" if argv.has("--dnfagain") else "results")
+			print("DNF card up at t=%.1f, pressing %s" % [R.time, act])
+			var bi := ["restart", "results", "menu"].find(act)
+			if argv.has("--dnftap") and main.hud.menu_btns.size() > bi and main.hud.menu_btns[bi].size() > 2: await _tap((main.hud.menu_btns[bi][2] as Rect2).get_center())
+			else: main.hud.emit_signal({ "menu": "menu_pressed", "restart": "restart_pressed", "results": "results_pressed" }[act])
+			await _frames(5)
+			if act == "restart":
+				var wt2 := 0
+				while (main.race == null or not main.race.active) and wt2 < 3000: await get_tree().process_frame; wt2 += 1
+				print("DNF again: new race=%s mode=%s track=%s" % [main.race != null, main.race.cfg.mode if main.race else "-", main.race.cfg.trackId if main.race else "-"])
+				break
+	await _frames(30)
+	print("DNF after: race=%s screen=%s tree_paused=%s ui_visible=%s" % [main.race != null, main.ui.screen, get_tree().paused, main.ui_layer.visible])
+	await _snap("dnf_after")
+	if argv.has("--dnfnext"):
+		print("DNF next: showroom refresh"); main.showroom.refresh(true); await _frames(10)
+		print("DNF next: title"); main.ui.title(); await _frames(20); await _snap("dnf_title")
+		print("DNF next: garage"); main.ui.garage(); await _frames(20); await _snap("dnf_garage")
 
 ## real-time race with a bot driving the player, for capturing the in-game sound with --write-movie
 func _audiocap(spec: String) -> void:
@@ -971,11 +1030,14 @@ func _pausequit(mode: String) -> void:
 	grid.append({ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	if mode == "career":
 		main.ui.new_champ(0); main.ui.race_champ()   # the real path: a championship round
+		await _frames(3)
+		var wt := 0
+		while (main.race == null or not main.race.active) and wt < 3000: await get_tree().process_frame; wt += 1
 	else:
 		await main._on_start({ "mode": mode, "trackId": "harbour", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	await _frames(20)
 	var s: Vector2 = main.hud.size; var u := s.y / 390.0
-	print("PQ hud size ", s, " paused_ui=", main.hud.paused_ui)
+	print("PQ hud size ", s, " paused_ui=", main.hud.paused_ui, " done=", main.race.done, " wrecked=", main.race.player.wrecked, " t=", main.race.time, " eng=", main.race.player.dmg.engine)
 	await _tap(Vector2(s.x - 26 * u, 28 * u))
 	await _frames(3)
 	print("PQ after pause tap: paused_ui=", main.hud.paused_ui, " tree_paused=", get_tree().paused, " btns=", main.hud.menu_btns)

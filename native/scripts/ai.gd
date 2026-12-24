@@ -8,7 +8,9 @@ extends RefCounted
 
 var car: Car; var T: Track; var skill: float
 var base: float; var offset: float; var want: float
-var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var noise := 0.0; var noise_t := 0.0
+var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var fails := 0; var free_t := 0.0; var rev_at := Vector2.ZERO
+var rescue: Callable   # (set by the race: lift a hopelessly stuck car back onto the track, out of sight)
+var _rs := 0.0; var noise := 0.0; var noise_t := 0.0
 var profile := PackedFloat32Array(); var li := -1
 # personality
 var line_k := 1.0        # 1 = full ideal line, lower = tidier, more central line
@@ -114,15 +116,27 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 		c.throttle = 0; c.brake = 1; c.steer_in = 0; return
 	var sp := c.speed; var i := c.idx
 	if rev_t > 0:
-		rev_t -= dt; c.reverse = true; c.throttle = 0.7; c.brake = 0; c.steer_in = -rev_steer; return
+		rev_t -= dt; c.reverse = true; c.throttle = 0.7; c.brake = 0; c.steer_in = -rev_steer
+		if rev_t <= 0.0:
+			# did backing up get it anywhere? if not, the next try goes the other way
+			var moved := Vector2(c.x - rev_at.x, c.y - rev_at.y).length()
+			if moved < 1.0: fails += 1
+			else: fails = maxi(0, fails - 1)
+		return
 	c.reverse = false
+	if sp > 6.0: free_t += dt
+	if free_t > 3.0: fails = 0; free_t = 0.0
 	var fx := cos(c.hd); var fy := sin(c.hd)
 	var along := fx * T.tx[i] + fy * T.ty[i]
 	if race_time > 2 and sp < 1.2: stuck += dt
 	else: stuck = maxf(0.0, stuck - dt * 0.5)
 	if stuck > 1.4 or (along < -0.3 and sp < 5 and race_time > 2):
-		stuck = 0; rev_t = 1.4
+		stuck = 0; free_t = 0.0
+		# wedged for good (a dozen tries, ~20 s): put back on the track - but only well away from the player's view
+		if fails >= 10 and rescue.is_valid() and rescue.call(c): fails = 0; return
+		rev_t = 1.4 + 0.3 * float(fails % 3); rev_at = Vector2(c.x, c.y)
 		rev_steer = 1.0 if (fx * T.ty[i] - fy * T.tx[i]) > 0 else -1.0
+		if fails % 2 == 1: rev_steer = -rev_steer
 		return
 	if T.kind == "oval":
 		_update_oval(dt, cars); return
