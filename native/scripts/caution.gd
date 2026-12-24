@@ -35,6 +35,8 @@ var tow_t := {}                # wreck -> seconds since the caution came out for
 var called := {}               # car -> the caution it's already made its pit call in
 var stuck := {}                # car -> seconds going nowhere under yellow
 var inv_t := {}                # car -> seconds it has been well up the road of the car before it in the order
+var slowc := {}                # car -> true: too damaged to run at pace - it rides on the apron, out of everyone's way
+var lag_t := {}                # car -> seconds it has failed to make the speed asked of it
 var turn_t := {}               # car -> seconds left of turning itself round
 var hold := {}                 # car -> its steered line (eases across, never jumps)
 var lined_t := 0.0
@@ -203,7 +205,7 @@ func _watch(dt: float) -> void:
 	if why != null: _caution(why)
 
 func _caution(why: Car) -> void:
-	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear(); inv_t.clear()
+	phase = 1; t = 0.0; t_phase = 0.0; count += 1; lap_dirty = true; lined_t = 0.0; stuck.clear(); hold.clear(); sc_speed.clear(); turn_t.clear(); inv_t.clear(); slowc.clear(); lag_t.clear()
 	tow_t.clear()
 	# the formation's front: just ahead of the car at the front of the field (after the biggest gap round the lap)
 	var cs: Array = R.cars.filter(func(c): return _active(c) and c.pit == 0)
@@ -253,10 +255,30 @@ func _extend() -> void:
 ## A car coming back (off pit road, or going again after a spin) takes its place where it is on the road - behind
 ## everyone who went by meanwhile. A car that has dropped back (stopped, turning round, crawling) loses its places
 ## to the cars that are now ahead of it on the road.
+## too damaged to run at the pace (a wheel off, a flat, an engine down on power, or plainly failing to keep up)
+func _crippled(c: Car) -> bool:
+	if slowc.has(c): return true
+	for w in c.dmg.wheels:
+		if w.off or w.punct: return true
+	if c.top_speed() < V * 1.15: return true
+	return float(lag_t.get(c, 0.0)) > 4.0
+
 func _line_up(dt := 0.0) -> void:
-	seq = seq.filter(func(c): return _active(c) and c.pit == 0)
+	# a crippled car leaves the order for the apron: it can't keep its place, and in the line it was something for
+	# everyone (you included) to run into. It rides round low and slow, at the back.
+	for c: Car in slowc.keys():
+		if c.pit != 0: slowc.erase(c); lag_t.erase(c)   # (in for repairs: it comes back judged afresh)
+	for c: Car in seq:
+		if not slowc.has(c) and _crippled(c):
+			slowc[c] = true; hold[c] = c.lat_now
+			# (brought in to pit road to be fixed - you too: you're being driven anyway)
+			if pits != null and not c.pit_req:
+				c.pit_req = true
+				if c.is_player: R.hud.toast("Too damaged for the pace - you're brought in to pit road", 1)
+			elif c.is_player: R.hud.toast("Too damaged for the pace - kept low, out of the way", 1)
+	seq = seq.filter(func(c): return _active(c) and c.pit == 0 and not slowc.has(c))
 	for c: Car in R.cars:
-		if _active(c) and c.pit == 0 and not seq.has(c):
+		if _active(c) and c.pit == 0 and not seq.has(c) and not slowc.has(c):
 			var b := behind(c); var at := seq.size()
 			for k in seq.size():
 				if behind(seq[k]) > b: at = k; break
@@ -372,6 +394,35 @@ func step(h: float) -> void:
 		var c: Car = seq[i]
 		if c.pit != 0: continue
 		_drive(c, int(lane_of.get(c, 0)), i, h)
+	for c: Car in slowc:
+		if _active(c) and c.pit == 0: _drive_slow(c, h)
+
+## a crippled car under yellow: down on the apron below the line, at what it can manage, never into anyone
+func _drive_slow(c: Car, h: float) -> void:
+	# (the bottom of the racing surface - not the apron, where the cars going to pit road run)
+	var low := isg * (T.hw - 1.3)
+	if c.pit_req and c.pit_ahead < 520.0: low = isg * minf(T.hw * 0.6, T.hw - 2.2)
+	var cur: float = hold.get(c, c.lat_now)
+	var dirn := signf(low - cur)
+	var free := true
+	for o: Car in R.cars:
+		if o == c or o.towed: continue
+		var d := _ahead(c, o); var dl := (o.lat_now - c.lat_now) * dirn
+		if absf(d) < 7.0 and dl > 0.0 and dl < 3.4: free = false; break
+	if free: cur = move_toward(cur, low, 2.2 * h)
+	if absf(cur - c.lat_now) > 3.0: cur = move_toward(c.lat_now, cur, 3.0)
+	hold[c] = cur
+	var vt := minf(V * 0.7, prof[c.idx])
+	for o: Car in R.cars:
+		if o == c or o.towed or o.pit != 0: continue
+		var d := _ahead(c, o)
+		if d > 0.0 and d < 30.0 and absf(o.lat_now - c.lat_now) < 2.4: vt = minf(vt, o.speed + (d - 8.0) * 0.8)
+	vt = maxf(vt, 0.0)
+	c.reverse = false
+	c.steer_in = AIDriver.lane_steer(c, T, cur)
+	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0
+	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 5.0, 0.1, 1.0)
+	else: c.throttle = 0.35; c.brake = 0.0
 
 func _pace_car(h: float) -> void:
 	if pits == null: return
@@ -466,13 +517,14 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	var want: float = lat_of[k]
 	if c.pit_req and c.pit_ahead < 520.0: want = isg * minf(T.hw * 0.6, T.hw - 2.2)
 	# a wreck ahead: go round it
+	# (and a crippled car running slow: the same - round it, not into the back of it)
 	for o: Car in R.cars:
-		if not o.wrecked or o.towed: continue
+		if o.towed or not (o.wrecked or slowc.has(o)): continue
 		var d := wrapf(arc(o) - arc(c), -lapm * 0.5, lapm * 0.5)
 		if d > -6.0 and d < 110.0 and absf(o.lat_now - want) < 3.8:
 			var up := o.lat_now + 4.4; var dn := o.lat_now - 4.4
 			want = up if absf(up) < T.hw - 1.2 and (absf(dn) >= T.hw - 1.2 or absf(up - want) < absf(dn - want)) else dn
-			vt = minf(vt, 16.0)
+			if o.wrecked: vt = minf(vt, 16.0)
 			# still lined up with it close in: creep by, never into it
 			if d > 0.0 and d < 12.0 and absf(o.lat_now - c.lat_now) < 2.4: vt = minf(vt, 3.0)
 	var cur: float = hold.get(c, c.lat_now)
@@ -517,9 +569,22 @@ func _drive(c: Car, k: int, i: int, h: float) -> void:
 	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 5.0, 0.1, 1.0)
 	else: c.throttle = 0.35; c.brake = 0.0
+	# flat out and still well short of the speed asked, out in clear road: it can't keep up
+	lag_t[c] = float(lag_t.get(c, 0.0)) + h if (c.throttle > 0.9 and c.speed < vt - 5.0 and c.speed > 3.0 and err > 30.0) else 0.0
 
 ## for the HUD: the line of the caution panel
+## seconds until the green flag (INF until the restart is under way)
+func green_in() -> float:
+	if phase != 4: return INF
+	var lead := _front()
+	if lead == null: return INF
+	var gr := wrapf(-GREEN_BEFORE - pits.S0, 0.0, lapm)
+	if gr < pits.RIN + 60.0: gr = pits.RIN + 60.0
+	var d := wrapf(gr - pits.rel(lead), 0.0, lapm)
+	return d / maxf(lead.speed, 5.0)
+
 func status() -> String:
+	if slowc.has(R.player): return "Too damaged for the pace: kept low, out of the way"
 	match phase:
 		1: return "Hold position - your car is driven for you"
 		2:

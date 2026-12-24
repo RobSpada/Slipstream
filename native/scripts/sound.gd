@@ -22,6 +22,8 @@ var player_layers: Array = []     # [rpm_index][on/off] players
 var env := {}
 var pool: Array[AudioStreamPlayer] = []; var pool_k := 0
 var gear := 1; var rpm := 1000.0; var shift_t := 0.0; var crackle_t := 0.0; var prev_thr := 0.0
+var wob := 0.0; var wob_v := 0.0
+var talk := 0.0     # the spotter is on the radio: everything else dips (set by the spotter while it speaks)
 var load_s := 0.0; var lim_t := 0.0; var lim_cut := false; var duck := 0.0; var bov_t := 0.0
 var cur_spec := ""
 
@@ -112,6 +114,13 @@ func set_volumes(sfx: float, music: float) -> void:
 	AudioServer.set_bus_volume_db(bus_music, linear_to_db(maxf(music * 0.8, 0.0001))); AudioServer.set_bus_mute(bus_music, music <= 0.001)
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), false)
 
+## quiet while the race fast-forwards (the caution skip): engines and effects off, then back as they were
+func ff_quiet(on: bool) -> void:
+	var sfx: float = float(Save.S.opt.get("sfx", 1.0))
+	for b in ["SFX", "Engine"]:
+		var i := AudioServer.get_bus_index(b)
+		if i >= 0: AudioServer.set_bus_mute(i, on or sfx <= 0.001)
+
 func set_muted(m: bool) -> void:
 	muted = m
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), m)
@@ -167,7 +176,15 @@ func update(race, dt: float) -> void:
 	# load follows the pedal with a short attack and a slightly slower release (the intake and exhaust settle);
 	# an upshift cuts the ignition for a beat
 	var want := thr * (0.0 if shift_t > 0 else 1.0)
-	load_s += (want - load_s) * minf(1.0, dt * (14.0 if want > load_s else 8.0))
+	# (driven for you under the pace car the pedal works in small corrections: heard as-is that flipped the engine
+	# between its on-load and overrun recordings several times a second - a loopy, fluttering drone. There it's
+	# smoothed right out, like a driver holding a steady part-throttle.)
+	var auto: bool = race.caution != null and race.caution.controls(P)
+	load_s += (want - load_s) * minf(1.0, dt * ((1.6 if want > load_s else 1.2) if auto else (14.0 if want > load_s else 8.0)))
+	# a little life in a steady note: the revs drift a fraction (a real engine never holds dead still) so the short
+	# recorded loops don't repeat bar for bar at a constant speed
+	wob_v += (randf() * 2.0 - 1.0) * dt * 0.06 - wob_v * dt * 1.5
+	wob = clampf(wob + wob_v * dt, -0.012, 0.012) * (1.0 - dt * 0.4)
 	# rev limiter: fuel cut chattering at ~16 Hz when held against the redline
 	lim_t -= dt
 	if rpm > E.red * 0.985 and thr > 0.6:
@@ -180,11 +197,12 @@ func update(race, dt: float) -> void:
 	for i in RPMS.size() - 1:
 		if rpm >= RPMS[i] and rpm <= RPMS[i + 1]: pos = i + (rpm - RPMS[i]) / (RPMS[i + 1] - RPMS[i])
 	if rpm > RPMS[RPMS.size() - 1]: pos = RPMS.size() - 1
-	var eng_vol := 0.9 * (0.35 if P.dmg.engine < 0.3 and randf() < 0.1 else 1.0)
+	var eng_vol := 0.9 * (0.35 if P.dmg.engine < 0.3 and randf() < 0.1 else 1.0) * (1.0 - 0.5 * talk)
+	talk = maxf(0.0, talk - dt * 2.5)
 	for i in RPMS.size():
 		# equal-power crossfade between the two nearest layers, so the level doesn't dip between them
 		var wgt: float = cos(clampf(absf(pos - i), 0.0, 1.0) * PI * 0.5)
-		var pitch: float = clampf(rpm / RPMS[i], 0.5, 2.0)
+		var pitch: float = clampf(rpm * (1.0 + wob) / RPMS[i], 0.5, 2.0)
 		for j in 2:
 			var p: AudioStreamPlayer = player_layers[i][j]
 			# off-throttle: the overrun recordings are quieter than the on-load ones, so they get lifted - the engine
@@ -258,15 +276,23 @@ func update(race, dt: float) -> void:
 		var r: float = clampf(Ec.idle + absf(c.fwd_speed) / 75.0 * (Ec.red - Ec.idle) * 1.4, Ec.idle, Ec.red)
 		var bi := 0
 		for i in RPMS.size(): if absf(RPMS[i] - r) < absf(RPMS[bi] - r): bi = i
-		var key := "eng_%s_%d_%s" % [c.spec.id, bi, "on" if c.throttle > 0.4 else "off"]
+		# on/off load with a wide gap (no flicker between recordings on small pedal corrections), each car a touch
+		# detuned from the next (a field at the same speed under yellow otherwise droned in unison)
+		var on: bool = src.get_meta("on", true)
+		if on and c.throttle < 0.2: on = false
+		elif not on and c.throttle > 0.55: on = true
+		src.set_meta("on", on)
+		if not src.has_meta("det"): src.set_meta("det", randf_range(0.965, 1.035))
+		var key := "eng_%s_%d_%s" % [c.spec.id, bi, "on" if on else "off"]
 		if src.get_meta("key", "") != key:
-			var pp := src.get_playback_position() if src.playing else 0.0
+			var pp := src.get_playback_position() if src.playing else randf() * 0.5
 			src.stream = streams.get(key); src.set_meta("key", key); src.play(pp)
-		_vp(src, -3.0 if c.throttle > 0.4 else -8.0, clampf(r / RPMS[bi], 0.5, 2.0))
+		_vp(src, (-3.0 if on else -8.0) - 6.0 * talk, clampf(r * float(src.get_meta("det")) / RPMS[bi], 0.5, 2.0))
 
 func _loop(k: String, v: float, pitch: float) -> void:
 	var p: AudioStreamPlayer = env[k]
 	if p.stream == null: return
+	v *= 1.0 - 0.45 * talk
 	if v < 0.002:
 		if p.volume_db > -79.0: p.volume_db = -80.0   # turned down, not paused (see the engine layers)
 		return

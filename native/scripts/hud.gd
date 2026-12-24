@@ -22,7 +22,8 @@ var wheel_ang := 0.0
 var toasts: Array = []; var banner_txt := ""; var banner_t := 0.0
 var lights_n := 0; var lights_go := false; var lights_vis := false
 var paused_ui := false
-var dnf_ui := false     # wrecked out of the race: race again / results / menu, over the live race
+var dnf_ui := false
+var skip_r := Rect2()    # the caution "skip to restart" button (empty when not shown)     # wrecked out of the race: race again / results / menu, over the live race
 var t_upd := 0.0
 var info := { "pos": 1, "n": 9, "lap": 1, "laps": 3, "time": 0.0, "spd": 0, "eng": 1.0 }
 var map_pts := PackedVector2Array(); var map_rect := Rect2(); var map_cache := PackedVector2Array(); var map_key := Rect2()
@@ -62,6 +63,7 @@ func _zone(p: Vector2) -> String:
 	var s := _sz(); var u := s.y / 390.0
 	if p.distance_to(Vector2(s.x - 26 * u, 28 * u)) < 24 * u: return "pause"
 	if p.distance_to(Vector2(s.x - 26 * u, 72 * u)) < 22 * u: return "zoom"
+	if skip_r.size.x > 0.0 and skip_r.grow(6 * u).has_point(p): return "skip"
 	if race != null and race.pits != null:
 		var pr := _pit_rects(s, u)
 		for k in pr:
@@ -86,6 +88,8 @@ func _gui_input(ev: InputEvent) -> void:
 				Haptics.tick(10); Sound.click(); race.pit_toggle(); return
 			if z.begins_with("svc"):
 				Haptics.tick(8); Sound.click(); race.pit_set(z.substr(3)); return
+			if z == "skip":
+				Haptics.tick(8); Sound.click(); race.skip_caution(); return
 			if z == "zoom":
 				Haptics.tick(8); Sound.click(); race.zoom = (race.zoom + 1) % 3; Save.S.zoom = race.zoom; Save.save(); return
 			if z != "":
@@ -735,7 +739,18 @@ func _draw_caution(u: float, s: Vector2, x0: float, y0: float) -> void:
 		var head := "CAUTION · SAFETY CAR" if cz.phase < 3 else ("CAUTION · PACE CAR IN" if cz.phase == 3 else "RESTART")
 		_text(r.position + Vector2(32 * u, 16 * u), head, int(10 * u), Color("1f2236"), font_i)
 		_text(r.position + Vector2(32 * u, 31 * u), cz.status(), int(8 * u), Color(0.12, 0.13, 0.2, 0.85), font_b)
-	elif cz.green_t >= 0.0 and cz.green_t < 2.5:
+		# skip the slow laps (to 3 s before the green)
+		if not race.ff and cz.t > Caution.TAKE and cz.green_in() > 5.0 and not race.player.wrecked:
+			skip_r = Rect2(r.position.x, r.end.y + 6 * u, r.size.x, 30 * u)
+			_slant(skip_r, Color(0.1, 0.11, 0.16, 0.85), 0.14)
+			_text(skip_r.position + Vector2(0, 20 * u), "SKIP TO RESTART  ››", int(11 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, skip_r.size.x)
+		else: skip_r = Rect2()
+		if race.ff:
+			var fr := Rect2(r.position.x, r.end.y + 6 * u, r.size.x, 30 * u)
+			_slant(fr, Color(0.1, 0.11, 0.16, 0.85), 0.14)
+			_text(fr.position + Vector2(0, 20 * u), "SKIPPING  ›››", int(11 * u), Color(YEL, 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0)), font_i, HORIZONTAL_ALIGNMENT_CENTER, fr.size.x)
+	else: skip_r = Rect2()
+	if not cz.is_on() and cz.green_t >= 0.0 and cz.green_t < 2.5:
 		var a := clampf((2.5 - cz.green_t) / 0.6, 0.0, 1.0)
 		_slant(r, Color(GOOD, 0.92 * a), 0.14)
 		_text(r.position + Vector2(0, 26 * u), "GREEN FLAG", int(15 * u), Color(0.08, 0.2, 0.12, a), font_i, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

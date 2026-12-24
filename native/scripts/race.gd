@@ -1746,6 +1746,7 @@ func _build_cars() -> void:
 			player = car; car.steer_boost = 1.15   # the player's car turns in a little harder than the AI's
 		else:
 			ais.append(AIDriver.new(car, T, e.get("skill", 0.9))); ais[-1].rescue = _rescue
+			ais[-1].pit_ok = func(c2: Car) -> bool: return pits != null and c2.pit == 0 and not c2.finished
 			Sound.attach_rival(car)
 
 ## per-car light rig: glow on every headlamp, a tail glow each side, one beam pool per headlamp and, on a wet
@@ -1803,12 +1804,32 @@ var boards_at: Array = []
 var brake_zones: Array = []    # [corner entry index, outside sign, straight length before it in samples]
 var ai_tick := 0
 
+## skipping the caution laps: the race runs on at ~8x (each frame does several steps) until 3 s before the
+## green flag, then normal time again - the whole field really drives the laps, nothing is moved by hand
+var ff := false; var _ff_budget := 0.0
+func skip_caution() -> void:
+	if caution == null or not caution.is_on() or ff: return
+	ff = true; Sound.ff_quiet(true)
+	hud.toast("Skipping to the restart…", 0)
+
+func _fast_forward(dt: float) -> void:
+	# as many extra steps as this frame's own time allows (~30 ms of work), never more than 9
+	var t_end := Time.get_ticks_usec() + 22000
+	for k in 9:
+		if not ff: break
+		if caution == null or not caution.is_on() or player.wrecked or done or caution.green_in() < 3.0:
+			ff = false; Sound.ff_quiet(false); break
+		_update(1.0 / 60.0)
+		if Time.get_ticks_usec() > t_end: break
+
 func _process(dt: float) -> void:
 	if not active: return
 	_govern(dt)
 	dt = _even_dt(minf(dt, 0.05))
 	var t0 := Q.t(); var ts := t0
-	if not paused: _update(dt)
+	if not paused:
+		_update(dt)
+		if ff: _fast_forward(dt)
 	Q.add("update", t0); t0 = Q.t()
 	_draw(dt)
 	Q.add("draw", t0); Q.frame()

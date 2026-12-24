@@ -10,6 +10,7 @@ var car: Car; var T: Track; var skill: float
 var base: float; var offset: float; var want: float
 var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var fails := 0; var free_t := 0.0; var rev_at := Vector2.ZERO
 var rescue: Callable   # (set by the race: lift a hopelessly stuck car back onto the track, out of sight)
+var pit_ok: Callable   # (set by the race: may this car be called in to pit road now)
 var _rs := 0.0; var noise := 0.0; var noise_t := 0.0
 var profile := PackedFloat32Array(); var li := -1
 # personality
@@ -242,11 +243,18 @@ func _gap_m(o: Car) -> float:
 ## no car in lane k from `back` metres behind to `fwd` metres ahead of us
 func lane_free(k: int, cars: Array, back: float, fwd: float) -> bool:
 	var L := T.lanes()
+	var mid := (L[k] + car.lat_now) * 0.5
 	for o: Car in cars:
 		if o == car or (o.wrecked and absf(o.lat_now) > T.hw + 1.0): continue   # (a wreck on the track is in the way)
 		var dd := _gap_m(o)
-		if dd < back or dd > fwd: continue
+		# (the gap a move takes ~1.5 s to make: a quicker car coming up that lane needs more room behind, a slower
+		# one in it ahead is reached sooner - most of the side-swipes were moves into a gap that closed mid-move)
+		var cl := o.speed - car.speed
+		var b2 := back - maxf(0.0, cl) * 1.5
+		var f2 := fwd + maxf(0.0, -cl) * 1.2
+		if dd < b2 or dd > f2: continue
 		if absf(o.lat_now - L[k]) < 2.4 or absf(o.lane_tgt - L[k]) < 1.6: return false
+		if absf(dd) < 5.5 and absf(o.lat_now - mid) < 1.9: return false   # (someone in the way across)
 	return true
 
 ## the nearest car ahead in lane k: [distance, car] (distance 1e9 when the lane is open)
@@ -322,15 +330,48 @@ func _update_oval(dt: float, cars: Array) -> void:
 	if a[1] != null and (a[1] as Car).is_player and float(a[0]) < 30.0: held = true
 	lane_t -= dt
 	var settled := absf(lane_lat - L[lane_k] - lane_jit) < 0.25
+	# --- being lapped (or too damaged to race): a quicker car coming up behind - get down to the inside line and
+	# stay there, a touch off the pace, until it's by. No racing it, no blocking, no pulling out.
+	var ik := 0 if T.turn_sg < 0 else L.size() - 1
+	var yielding := false
+	var crip: bool = c.top_speed() < oval_vtop * 0.93 or c.dmg.wheels.any(func(w): return w.punct or w.off)
+	# (limping - a flat, a wheel gone, no power: it pits at once and nurses the car round at the bottom meanwhile;
+	# at racing speed a car on a flat slid up into everyone alongside)
+	if crip:
+		yielding = true
+		if not c.pit_req and pit_ok.is_valid() and pit_ok.call(c): c.pit_req = true
+		vt = minf(vt, vt_free * 0.82)
+	for o: Car in cars:
+		if o == c or o.wrecked or o.pit != 0 or o.finished: continue
+		var db := -_gap_m(o)              # how far behind us it is
+		if db < 0.0 or db > 90.0: continue
+		var lapping: bool = o.prog > c.prog + T.N * 0.5
+		if lapping or (crip and o.speed > c.speed + 2.0):
+			yielding = true; break
+	if yielding:
+		run_t = 0.6; lane_t = maxf(lane_t, 1.0)
+		if lane_k != ik:
+			var nk3 := lane_k + signi(ik - lane_k)
+			if lane_free(nk3, cars, -6.0, 5.0): lane_k = nk3
+		elif settled: vt *= 0.985
+	held = held and not yielding
+	c.yielding = yielding
+	# --- a car getting out of the way ahead in my line (lapped, or limping): don't sit on its bumper and don't
+	# squeeze by on the inside - take the next line up, as soon as it's clear
+	if not yielding and a[1] != null and (a[1] as Car).yielding and float(a[0]) < 70.0:
+		var up := lane_k - signi(ik - lane_k) if lane_k == ik else lane_k
+		if up != lane_k and up >= 0 and up < L.size():
+			if lane_free(up, cars, -9.0, 8.0): lane_k = up; lane_t = randf_range(2.0, 3.0)
+			else: vt = minf(vt, (a[1] as Car).speed + (float(a[0]) - 9.0) * 0.5)
 	# --- working together: a draft line moves as one. The car ahead in my line pulls out to pass - go with it,
 	# right on its bumper (a line that splits up when it pulls out loses the run it built)
-	if settled and hz_d >= 75.0 and a[1] != null and float(a[0]) < 16.0:
+	if settled and not yielding and hz_d >= 75.0 and a[1] != null and float(a[0]) < 16.0:
 		var lead: Car = a[1]
 		var lk := T.lane_near(lead.lane_tgt) if absf(lead.lane_tgt) < 50.0 else lane_k
 		if lk != lane_k and absf(lead.lane_tgt - L[lane_k]) > 2.0 and lane_free(lk, cars, -6.0, float(a[0]) - 4.0) and randf() < dt * 6.0 * (0.6 + 0.4 * bold):
 			lane_k = lk; lane_t = randf_range(1.5, 3.0)
 	# --- blocking: leading my line and a quicker run is coming up the next lane - move over and shut the door
-	if settled and hz_d >= 75.0 and (a[1] == null or float(a[0]) > 26.0) and lane_t < 1.2:
+	if settled and not yielding and hz_d >= 75.0 and (a[1] == null or float(a[0]) > 26.0) and lane_t < 1.2:
 		for sd in [-1, 1]:
 			var nk: int = lane_k + sd
 			if nk < 0 or nk >= L.size(): continue
@@ -340,7 +381,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 				var dd := _gap_m(o)
 				if dd > -26.0 and dd < -7.0 and absf(o.lat_now - L[nk]) < 1.6 and o.speed > c.speed + 1.5 and o.train_n >= 2:
 					threat = o; tgap = -dd
-			if threat != null and lane_free(nk, cars, -5.5, 6.0) and randf() < dt * 1.2 * bold:
+			if threat != null and lane_free(nk, cars, -8.0, 6.0) and randf() < dt * 0.8 * bold:
 				lane_k = nk; lane_t = randf_range(2.0, 3.5); break
 	# --- the line: rivals run in as few lines as they can, as long as they can - in a train, nose to tail, nobody
 	# weaving. A car only pulls out when it has the run on the car in front (it's closing, it's right on it), and
@@ -353,11 +394,11 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# sitting in the tow is pinned to the speed of the car in front, so "is it already quicker" never came true and
 	# a line of rivals just followed the leader round)
 	var run_on: bool = held and a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
-	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 0.5
+	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 1.2
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
 		lane_t = randf_range(2.5, 5.0) / bold
 		var closing: bool = a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
-		var want_move := held and closing and randf() < 0.85 * bold
+		var want_move := held and closing and randf() < 0.6 * bold
 		var alone: bool = a[1] == null or float(a[0]) > 45.0
 		if not want_move and alone:
 			# count the cars just up the road in each lane in reach, and slot in at the back of the biggest line
@@ -378,8 +419,8 @@ func _update_oval(dt: float, cars: Array) -> void:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
 				# (now and then a rival moves over on a car it hasn't quite cleared - that's how the big ones start)
-				var risky := randf() < 0.2 * (1.25 - skill) * bold
-				if not lane_free(nk, cars, -3.0 if risky else -9.0, 7.0): continue
+				var risky := randf() < 0.05 * (1.25 - skill) * bold
+				if not lane_free(nk, cars, -4.0 if risky else -11.0, 8.0): continue
 				var na := lane_ahead(nk, cars)
 				# worth it: open air, or a line further up the road and going quicker than ours
 				var sc := 0.0
@@ -397,14 +438,17 @@ func _update_oval(dt: float, cars: Array) -> void:
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
 	# coming in to pit: get down to the inside lane in good time for the pit entry
 	if c.pit_req:
-		var ik := 0 if T.turn_sg < 0 else L.size() - 1
+		ik = 0 if T.turn_sg < 0 else L.size() - 1
 		if lane_k != ik:
 			var nk2 := lane_k + signi(ik - lane_k)
 			# close to the entry: squeeze down into any gap, and lift to drop in behind if there isn't one
 			var late := c.pit_ahead < 320.0
 			if lane_free(nk2, cars, -3.0 if late else -4.5, 3.0 if late else 4.5): lane_k = nk2
 			elif late: vt *= 0.93
-	lane_lat = move_toward(lane_lat, L[lane_k] + lane_jit, (5.0 if hz_d < 75.0 else 2.6) * dt)
+	# (giving way: right down at the bottom of the track, below the inside line)
+	var lane_aim: float = L[lane_k] + lane_jit
+	if yielding and lane_k == ik: lane_aim = float(T.turn_sg) * (T.hw - 1.6)
+	lane_lat = move_toward(lane_lat, lane_aim, (5.0 if hz_d < 75.0 else 2.0) * dt)
 	c.lane_tgt = lane_lat
 	# door to door: give a car alongside its room
 	var aim := lane_lat

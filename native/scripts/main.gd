@@ -123,6 +123,7 @@ func _end_trial(cfg: Dictionary, out: Dictionary, home := false) -> void:
 	else: ui.trial_results(out, info)
 
 func _cleanup() -> void:
+	Sound.ff_quiet(false)   # (in case the race was left mid caution-skip)
 	if race:
 		race.queue_free(); race = null
 	if hud_layer:

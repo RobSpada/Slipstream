@@ -1595,9 +1595,21 @@ func _packstat(trk: String) -> void:
 				if vc.is_player: vc = od2[mini(9, od2.size() - 1)]
 				vc.dmg.engine = 0.0; vc.wrecked = true; vc.w += 1.5
 				print("  WRECK forced: %s lat %.1f spd %.0f" % [vc.name, vc.lat_now, vc.speed * 3.6])
+			if av2.begins_with("--cripple=") and steps == int(6.0 * 60):
+				var od3 := R.order()
+				for q in int(av2.substr(10)):
+					var cc: Car = od3[mini(3 + q * 4, od3.size() - 1)]
+					if argv.has("--crippleyou") and q == 0: cc = R.player
+					cc.dmg.wheels[1].punct = true; cc.recompute(); print("  CRIPPLED %s" % cc.name)
 		var _h0 := 0
 		for c5 in R.cars: _h0 += c5.hits
 		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
+		if argv.has("--skipcz") and R.caution != null and R.caution.is_on() and R.caution.t > Caution.TAKE + 1.0 and not R.ff and not has_meta("skipped%d" % R.caution.count):
+			set_meta("skipped%d" % R.caution.count, true); R.skip_caution(); print("  SKIP pressed at t=%.1f phase %d" % [R.time, R.caution.phase])
+		if R.ff:
+			var ffw := R.ff
+			R._fast_forward(1.0 / 60.0)
+			if ffw and not R.ff: print("  SKIP ended at t=%.1f phase %d green in %.1f s" % [R.time, R.caution.phase, R.caution.green_in()])
 		if R.caution != null:
 			var cz: Caution = R.caution
 			var _h1 := 0

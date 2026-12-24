@@ -29,7 +29,7 @@ func _init(race: Node) -> void:
 func vol() -> float: return float(Save.S.opt.get("spotter", 0.85))
 
 func say(k: String, prio: int = 1, cd: float = 0.0) -> void:
-	if vol() <= 0.0 or (Sound.muted and not Q.flag("spotdbg")): return
+	if vol() <= 0.0 or (Sound.muted and not Q.flag("spotdbg")) or R.ff: return
 	if cool.get(k, 0.0) > 0.0: return
 	if not Sound.streams.has("spot_" + k): return
 	if ply.playing and prio <= cur_prio:
@@ -38,11 +38,11 @@ func say(k: String, prio: int = 1, cd: float = 0.0) -> void:
 		return
 	if cd > 0.0: cool[k] = cd
 	ply.stream = Sound.streams["spot_" + k]
-	ply.volume_db = linear_to_db(maxf(0.0001, vol() * 1.15))
+	ply.volume_db = linear_to_db(maxf(0.0001, vol() * 1.7))
 	ply.play(); cur_prio = prio
 	if k.begins_with("inside") or k.begins_with("outside") or k.begins_with("three"): ep_said = true
 	if Q.flag("spotdbg"): print("SPOT %6.1f  %s" % [R.time, k])
-	Sound.duck = maxf(Sound.duck, 0.55)
+	Sound.duck = maxf(Sound.duck, 0.7); Sound.talk = 1.0
 
 func _pick(a: String, b: String) -> String: return a if randf() < 0.5 else b
 
@@ -55,7 +55,7 @@ func tick(dt: float) -> void:
 	for i in range(later.size() - 1, -1, -1):
 		later[i][0] -= dt
 		if later[i][0] <= 0.0: say(later[i][1], later[i][2]); later.remove_at(i)
-	if ply.playing: Sound.duck = maxf(Sound.duck, 0.5)
+	if ply.playing: Sound.duck = maxf(Sound.duck, 0.7); Sound.talk = 1.0
 	elif queued != "":
 		var k := queued; var p := q_prio; queued = ""; q_prio = -1
 		if q_age < 1.6: say(k, p)

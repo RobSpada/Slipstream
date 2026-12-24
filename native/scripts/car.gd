@@ -55,6 +55,7 @@ func tyre_grip() -> float:
 var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
+var yielding := false # oval: lapped or crippled, getting out of the way at the bottom of the track
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
 var draft_k := 1.0    # how much drag the draft takes off (road: a big slingshot)
 var tow_pull := 1.0   # road: the tow also pulls you along; on an oval the draft is just less drag
@@ -1121,13 +1122,13 @@ static func car_collide(A: Car, B: Car) -> void:
 		# moment - hook a rear corner and it spins, and the cars behind have to find a way through
 		var kick := clampf(sp + 0.35 * absf(vt), 0.0, 12.0)
 		A.w -= ran * j / A.I * 1.0; B.w += rbn * j / B.I * 1.0
-		var ta := clampf((kick - 2.6) * 0.18, 0.0, 1.2)   # (rubbing doors isn't enough; a proper knock is)
+		var ta := clampf((kick - 4.0) * 0.13, 0.0, 1.1)   # (rubbing doors isn't enough; a proper knock is)
 		# (a hit from behind on the rear corner - rather than square on the bumper - is what hooks a car)
 		A.spin_t = maxf(A.spin_t, ta * (0.6 + 0.8 * clampf(absf(ran) / A.L2, 0.0, 1.0)))
 		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))
 	if Q.flag("logcontact") and sp > 1.0:
 		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
-		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s" % [d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player)])
+		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s %s|%s pit%d%d lat%.1f,%.1f sp%d%d" % [d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player), A.name, B.name, A.pit, B.pit, A.lat_now, B.lat_now, int(A.spin_t > 0.0), int(B.spin_t > 0.0)])
 	if sp > 1.0:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged
