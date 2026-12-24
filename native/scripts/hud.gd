@@ -308,12 +308,14 @@ func _draw() -> void:
 	Q.add("hud", _pt)
 	last_us = Q.t() - _pt
 
-const GLASS := Color(0.17, 0.16, 0.21, 0.62)
-const GLASS_HI := Color(0.17, 0.16, 0.21, 0.78)
+const GLASS := Color(0.12, 0.115, 0.15, 0.74)
+const GLASS_HI := Color(0.12, 0.115, 0.15, 0.86)
 const MUTE := Color(1, 1, 1, 0.6)
 const YEL := Color("f0cf72")
 const GOOD := Color("86d3a2")
 const BAD := Color("e8878d")
+const BLUE := Color("7cc4ff")
+var tow_a := 0.0
 
 ## a HUD plate: rounded corners, batched with the rest (drawn from the disc texture)
 func _slant(r: Rect2, col: Color, k := 0.22) -> void:
@@ -330,73 +332,148 @@ var pos_prev := 0; var pos_t := 9.0; var pos_dir := 0
 var lap_prev := 0; var lap_t := 9.0; var lap_txt := ""
 var gap_s := -1.0
 
+const CH := 44.0          # height of a top-left plate
+var left_y := 0.0         # where the left column's next plate goes (this frame)
+var dmg_a := 0.0          # the damage plate fades in when the car is hurt
+
+func _any_punct(d: Dictionary) -> bool:
+	for i in 4:
+		if d.wheels[i].punct or d.wheels[i].off: return true
+	return false
+
+## a glass plate of columns: a small label over a value in each, each column as wide as its widest text
+func _cols_card(p: Vector2, cols: Array, u: float) -> Rect2:
+	var lsz := int(9 * u); var vsz := int(16 * u)
+	var ws := []; var tw := 0.0
+	for c in cols:
+		var w: float = maxf(font_b.get_string_size(c[0], HORIZONTAL_ALIGNMENT_LEFT, -1, lsz).x, font_i.get_string_size(c[1], HORIZONTAL_ALIGNMENT_LEFT, -1, vsz).x)
+		ws.append(w); tw += w
+	var pad := 13 * u; var gap := 16 * u
+	var r := Rect2(p, Vector2(tw + pad * 2 + gap * maxf(0, cols.size() - 1), CH * u))
+	_panel(r, GLASS, 11 * u)
+	var x := r.position.x + pad
+	for k in cols.size():
+		if k > 0: _fill(Rect2(x - gap / 2 - 0.5 * u, r.position.y + 10 * u, 1 * u, r.size.y - 20 * u), Color(1, 1, 1, 0.12))
+		_text(Vector2(x, r.position.y + 16 * u), cols[k][0], lsz, Color(1, 1, 1, 0.62), font_b)
+		_text(Vector2(x, r.position.y + 35 * u), cols[k][1], vsz, cols[k][2], font_i)
+		x += float(ws[k]) + gap
+	return r
+
+## a plate of label · bar · value rows (fuel, tyres)
+func _gauge_card(p: Vector2, rows: Array, u: float, bg: Color) -> Rect2:
+	var lsz := int(9 * u); var vsz := int(11 * u)
+	var lw := 0.0; var vw := 0.0
+	for rw in rows:
+		lw = maxf(lw, font_b.get_string_size(rw[0], HORIZONTAL_ALIGNMENT_LEFT, -1, lsz).x)
+		vw = maxf(vw, font_b.get_string_size(rw[1], HORIZONTAL_ALIGNMENT_LEFT, -1, vsz).x)
+	var bar := 44 * u; var rh := 17 * u
+	var r := Rect2(p, Vector2(12 * u + lw + 9 * u + bar + 9 * u + vw + 12 * u, 8 * u + rh * rows.size() + 4 * u))
+	_panel(r, bg, 10 * u)
+	for k in rows.size():
+		var y := r.position.y + 8 * u + k * rh
+		_text(Vector2(r.position.x + 12 * u, y + 11 * u), rows[k][0], lsz, Color(1, 1, 1, 0.62), font_b)
+		var bb := Rect2(r.position.x + 12 * u + lw + 9 * u, y + 5 * u, bar, 6 * u)
+		_panel(bb, Color(1, 1, 1, 0.14), 3 * u)
+		if float(rows[k][2]) > 0.02: _panel(Rect2(bb.position, Vector2(maxf(bb.size.y, bb.size.x * float(rows[k][2])), bb.size.y)), rows[k][3], 3 * u)
+		_text(Vector2(bb.end.x + 9 * u, y + 12 * u), rows[k][1], vsz, Color.WHITE, font_b)
+	return r
+
 func _draw_hud() -> void:
 	if race == null: return
 	var s := _sz(); var u := s.y / 390.0; var P = race.player
 	_draw_you(u)
 	var x0 := 10 * u; var y0 := 10 * u
-	# --- top-left: position plate (pops and shows an arrow when it changes), lap + time plate, gap ahead ---
+	# --- top-left: one timing strip - the position block, then LAP · TIME · GAP in measured columns (labels over
+	# values, every column as wide as its widest text, so nothing can run into anything else however long the race) ---
 	var pos_s := ("DAILY" if race.cfg.mode == "daily" else "TRIAL") if race.trial else "P%d" % info.pos
 	var pk := 1.0 + 0.18 * maxf(0.0, 1.0 - pos_t * 3.0)
 	var psz := int(26 * u)
 	var pw: float = font_i.get_string_size(pos_s, HORIZONTAL_ALIGNMENT_LEFT, -1, psz).x
-	var pc := Rect2(x0, y0, pw + 44 * u, 40 * u)
+	var nw: float = 0.0 if race.trial else font_i.get_string_size("/%d" % info.n, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * u)).x
+	var pc := Rect2(x0, y0, pw + nw + 26 * u, CH * u)
 	var pcol := MAG
 	if pos_t < 1.2 and pos_dir != 0: pcol = pcol.lerp(GOOD if pos_dir > 0 else BAD, 0.6 * (1.0 - pos_t / 1.2))
-	_slant(pc.grow(2 * u * (pk - 1.0) * 6), pcol)
-	_text(pc.position + Vector2(12 * u, 30 * u), pos_s, psz, Color.WHITE, font_i)
-	if not race.trial: _text(pc.position + Vector2(13 * u + pw, 30 * u), "/%d" % info.n, int(12 * u), Color(1, 1, 1, 0.8), font_i)
+	_panel(pc.grow(2 * u * (pk - 1.0) * 6), pcol, 11 * u)
+	_text(pc.position + Vector2(12 * u, 32 * u), pos_s, psz, Color.WHITE, font_i)
+	if not race.trial: _text(pc.position + Vector2(13 * u + pw, 32 * u), "/%d" % info.n, int(12 * u), Color(1, 1, 1, 0.85), font_i)
 	if pos_t < 1.2 and pos_dir != 0:
-		var ax := pc.end.x + 4 * u; var ay := pc.position.y + 20 * u; var a := 1.0 - pos_t / 1.2
-		var tri := PackedVector2Array([Vector2(ax, ay + 6 * u), Vector2(ax + 12 * u, ay + 6 * u), Vector2(ax + 6 * u, ay - 6 * u)]) if pos_dir > 0 else PackedVector2Array([Vector2(ax, ay - 6 * u), Vector2(ax + 12 * u, ay - 6 * u), Vector2(ax + 6 * u, ay + 6 * u)])
-		draw_colored_polygon(tri, Color(GOOD if pos_dir > 0 else BAD, a))
-	var lc := Rect2(pc.end.x + (18 if pos_t < 1.2 and pos_dir != 0 else 4) * u, y0, 96 * u, 40 * u)
-	_slant(lc, GLASS)
-	_text(lc.position + Vector2(14 * u, 15 * u), "LAP %d/%d" % [info.lap, info.laps], int(10 * u), YEL if info.lap == info.laps and info.laps > 1 else MUTE, font_b)
+		var ax := pc.end.x - 8 * u; var ay := pc.position.y + 9 * u; var a := 1.0 - pos_t / 1.2
+		var tri := PackedVector2Array([Vector2(ax - 5 * u, ay + 4 * u), Vector2(ax + 5 * u, ay + 4 * u), Vector2(ax, ay - 4 * u)]) if pos_dir > 0 else PackedVector2Array([Vector2(ax - 5 * u, ay - 4 * u), Vector2(ax + 5 * u, ay - 4 * u), Vector2(ax, ay + 4 * u)])
+		draw_colored_polygon(tri, Color(Color.WHITE, a))
+	var cols := []
 	var lap_now: float = maxf(0.0, race.time - race.lap_start) if race.trial and race.player.laps >= 0 else info.time
-	_text(lc.position + Vector2(12 * u, 33 * u), D.fmt_time(lap_now), int(15 * u), Color.WHITE, font_i)
+	if not race.trial or info.laps > 1:
+		cols.append(["FINAL LAP" if info.lap == info.laps and info.laps > 1 else "LAP", "%d/%d" % [info.lap, info.laps], YEL if info.lap == info.laps and info.laps > 1 else Color.WHITE])
+	cols.append(["LAP TIME" if race.trial else "TIME", D.fmt_time(lap_now), Color.WHITE])
 	if race.trial:
 		var pb: float = float(race.cfg.get("pb", 0.0))
-		var bc := Rect2(lc.end.x + 4 * u, y0, 104 * u, 40 * u)
-		_slant(bc, GLASS)
-		_text(bc.position + Vector2(14 * u, 15 * u), "BEST " + (D.fmt_time(pb) if pb > 0.0 else "—"), int(10 * u), MUTE, font_b)
+		cols.append(["BEST", D.fmt_time(pb) if pb > 0.0 else "—", Color.WHITE])
 		if race.has_delta and race.player.laps >= 0:
 			var dl: float = race.delta
-			_text(bc.position + Vector2(12 * u, 33 * u), ("−" if dl < 0 else "+") + "%.2f" % absf(dl), int(15 * u), GOOD if dl < 0 else BAD, font_i)
-		elif race.player.laps < 0: _text(bc.position + Vector2(12 * u, 33 * u), "flying lap", int(12 * u), MUTE, font_b)
-	elif gap_s >= 0.0 and info.pos > 1 and race.time > 3.0:
-		var gc := Rect2(lc.end.x + 4 * u, y0, 78 * u, 40 * u)
-		_slant(gc, GLASS)
-		_text(gc.position + Vector2(14 * u, 15 * u), "AHEAD", int(10 * u), MUTE, font_b)
-		_text(gc.position + Vector2(12 * u, 33 * u), "+%.1fs" % gap_s, int(15 * u), YEL if gap_s < 1.0 else Color.WHITE, font_i)
+			cols.append(["DELTA", ("−" if dl < 0 else "+") + "%.2f" % absf(dl), GOOD if dl < 0 else BAD])
+	elif info.pos > 1 and race.time > 3.0 and gap_s >= 0.0:
+		cols.append(["AHEAD", "+%.1fs" % gap_s, YEL if gap_s < 1.0 else Color.WHITE])
+	elif info.pos == 1 and race.time > 3.0 and info.n > 1:
+		cols.append(["AHEAD", "LEADER", GOOD])
+	_cols_card(Vector2(pc.end.x + 5 * u, y0), cols, u)
+	var ly := y0 + (CH + 6) * u      # the left column fills down from here: gauges, damage, caution, notes
+	# fuel and tyres (ovals: the race is long enough to need a stop)
+	var gr := Rect2()
+	if race.pits != null and P != null:
+		var pt: Pits = race.pits
+		var fl := pt.fuel_laps(P); var left := pt.laps_left(P)
+		var short := fl < left + 0.15 and fl < 1.2
+		var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 140.0)
+		var fcol := GOOD if fl > 2.5 else (YEL if fl > 1.2 else BAD)
+		var tcol := GOOD.lerp(YEL, clampf(P.wear / 0.5, 0, 1)).lerp(BAD, clampf((P.wear - 0.5) / 0.4, 0, 1))
+		gr = _gauge_card(Vector2(x0, ly), [["FUEL", "%.1f laps" % fl, clampf(P.fuel, 0, 1), fcol], ["TYRES", "%d%%" % int(round((1.0 - P.wear) * 100)), clampf(1.0 - P.wear, 0, 1), tcol]], u, Color(BAD, 0.45 + 0.3 * blink) if short else GLASS)
+	# --- damage: only once the car is actually hurt (over 10% anywhere, a wheel gone or cut, the engine down) ---
+	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
+	var worst: float = maxf(maxf(float(z.f), float(z.r)), maxf(float(z.l), float(z.rt)))
+	var whurt := false
+	for i in 4:
+		var wv0: Dictionary = d.wheels[i]
+		if wv0.off or wv0.punct or wv0.hp < 0.9: whurt = true
+	var hurt: bool = worst > 0.1 or whurt or float(info.eng) < 0.9 or (note_t > 0.0 and note_txt != "")
+	dmg_a = move_toward(dmg_a, 1.0 if hurt else 0.0, get_process_delta_time() * 4.0)
+	if dmg_a > 0.01:
+		var hv := maxf(worst, 1.0 - float(info.eng))
+		# the latest thing that broke, for a moment; otherwise the worst lasting problem
+		var sub := ""; var subc := Color(1, 1, 1, dmg_a)
+		if note_t > 0.0 and note_txt != "": sub = note_txt; subc = Color(1, 0.84, 0.66, clampf(note_t / 0.4, 0.0, 1.0) * dmg_a)
+		elif _any_punct(d): sub = "Puncture"; subc = Color(BAD, dmg_a)
+		elif info.eng < 0.9: sub = "Engine %d%%" % int(round(info.eng * 100)); subc = Color(_dmg_col(1.0 - info.eng), dmg_a)
+		elif whurt: sub = "Wheel damage"
+		elif worst > 0.1: sub = "Bodywork"
+		var ssz2 := int(11 * u)
+		var sw2: float = font_b.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssz2).x
+		# (beside the fuel and tyres when there are any: one row, so the column stays short)
+		var dg := Rect2(gr.end.x + 6 * u if gr.size.x > 0 else x0, ly, maxf(112 * u, 50 * u + sw2), gr.size.y if gr.size.y > 0 else 46 * u)
+		_panel(dg, Color(GLASS, GLASS.a * dmg_a), 10 * u)
+		var cxp := dg.position.x + 20 * u; var top := dg.position.y + (dg.size.y - 30 * u) / 2
+		var bw := 11 * u; var bh := 30 * u
+		var zc := func(v: float) -> Color: return Color(1, 1, 1, 0.28 * dmg_a) if v < 0.08 else Color(_dmg_col(v), dmg_a)
+		_fill(Rect2(cxp - bw / 2, top, bw, bh * 0.3), zc.call(z.f)); _fill(Rect2(cxp - bw / 2, top + bh * 0.7, bw, bh * 0.3), zc.call(z.r))
+		_fill(Rect2(cxp - bw / 2, top + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.l)); _fill(Rect2(cxp + bw * 0.04, top + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.rt))
+		for i in 4:
+			var wv: Dictionary = d.wheels[i]; var wx := cxp + (-1 if i % 2 == 0 else 1) * (bw / 2 + 4 * u); var wy := top + (1 if i < 2 else 21) * u
+			var c := Color(0.9, 0.2, 0.2, 0.5) if wv.off else (_dmg_col(0.9) if wv.punct else (Color(1, 1, 1, 0.28) if wv.hp > 0.92 else _dmg_col(1.0 - wv.hp)))
+			_fill(Rect2(wx - 2.5 * u, wy, 5 * u, 8 * u), Color(c, c.a * dmg_a))
+		var tx := dg.position.x + 40 * u
+		_text(Vector2(tx, top + 9 * u), "DAMAGE", int(9 * u), Color(1, 1, 1, 0.62 * dmg_a), font_b)
+		if hv > 0.1: _text(Vector2(tx + font_b.get_string_size("DAMAGE  ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(9 * u)).x, top + 9 * u), "%d%%" % int(round(hv * 100)), int(9 * u), Color(_dmg_col(hv), dmg_a), font_b)
+		_text(Vector2(tx, top + 26 * u), sub, ssz2, subc, font_b)
+		if gr.size.x <= 0.0: ly = dg.end.y + 6 * u
+	if gr.size.x > 0.0: ly = gr.end.y + 6 * u
+	left_y = ly
 	if race.T.kind == "rally": _draw_notes(u, s)
 	elif race.T.kind == "oval" and not lights_vis:   # (the start lights sit there during the countdown)
 		var _sp := Q.t(); _draw_spotter(u, s); Q.add("h_spot", _sp)
-	# --- damage glyph (only the parts that are hurt light up) ---
-	var d: Dictionary = P.dmg; var z: Dictionary = d.zone
-	var dg := Rect2(x0, y0 + 46 * u, 30 * u, 44 * u)
-	_panel(dg, GLASS, 8 * u)
-	var cxp := dg.position.x + dg.size.x / 2; var top := dg.position.y + 6 * u
-	var bw := 10 * u; var bh := 30 * u
-	var zc := func(v: float) -> Color: return Color(1, 1, 1, 0.3) if v < 0.08 else _dmg_col(v)
-	_fill(Rect2(cxp - bw / 2, top + 2 * u, bw, bh * 0.3), zc.call(z.f)); _fill(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.7, bw, bh * 0.3), zc.call(z.r))
-	_fill(Rect2(cxp - bw / 2, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.l)); _fill(Rect2(cxp + bw * 0.04, top + 2 * u + bh * 0.32, bw * 0.46, bh * 0.36), zc.call(z.rt))
-	for i in 4:
-		var wv: Dictionary = d.wheels[i]; var wx := cxp + (-1 if i % 2 == 0 else 1) * (bw / 2 + 3.5 * u); var wy := top + (3 if i < 2 else 23) * u
-		var c := Color(0.9, 0.2, 0.2, 0.5) if wv.off else (_dmg_col(0.9) if wv.punct else (Color(1, 1, 1, 0.3) if wv.hp > 0.92 else _dmg_col(1.0 - wv.hp)))
-		_fill(Rect2(wx - 2 * u, wy, 4 * u, 8 * u), c)
-	if info.eng < 0.995:
-		var ep := Vector2(dg.end.x + 5 * u, dg.position.y + 14 * u) if race.pits == null else Vector2(dg.position.x, dg.end.y + (70 if race.caution != null and (race.caution.is_on() or race.caution.green_t < 2.5 and race.caution.green_t >= 0.0) else 24) * u)
-		_text(ep, "ENG %d%%" % int(round(info.eng * 100)), int(10 * u), _dmg_col(1.0 - info.eng), font_b)
-	if note_t > 0.0 and note_txt != "":
-		var na := clampf(note_t / 0.4, 0.0, 1.0)
-		var ny := dg.end.y + (100 if race.pits != null else 16) * u
-		_text_sh(Vector2(x0, ny), note_txt, int(10 * u), Color(1, 0.82, 0.6, na), font_b)
-	if Save.S.opt.get("fps", false): _text(Vector2(x0, dg.end.y + 12 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
+	if Save.S.opt.get("fps", false): _text(Vector2(s.x - 150 * u, 96 * u), "%d fps" % Engine.get_frames_per_second(), int(9 * u), MUTE)
 	var _mp := Q.t()
 	# --- top-right: minimap + pause / zoom ---
 	var mr := Rect2(s.x - 150 * u, 10 * u, 96 * u, 70 * u)
-	_panel(mr, Color(0.17, 0.16, 0.21, 0.55), 10 * u)
+	_panel(mr, GLASS, 11 * u)
 	if map_pts.size() > 1:
 		var sc: float = minf((mr.size.x - 16 * u) / map_rect.size.x, (mr.size.y - 16 * u) / map_rect.size.y)
 		var off := mr.position + (mr.size - map_rect.size * sc) / 2
@@ -428,39 +505,48 @@ func _draw_hud() -> void:
 			draw_line(bc + Vector2(3, 3) * u, bc + Vector2(7.5, 7.5) * u, Color.WHITE, 2.4 * u, true)
 	Q.add("h_map", _mp)
 	var _sw := Q.t()
-	# --- speed: a big italic number straight on the scene, a segmented bar under it ---
+	# --- speed: one solid dark plate at the bottom centre - big white number, its unit beside it, the rev-style bar
+	# under it, all on dark (nothing grey on a light background) ---
 	var mph: bool = Save.S.opt.get("mph", false)
 	var spd_s := str(int(round(info.spd * 0.6214)) if mph else info.spd)
 	var ssz := int(34 * u)
+	var unit := "MPH" if mph else "KM/H"
+	var dw: float = font_i.get_string_size("888", HORIZONTAL_ALIGNMENT_LEFT, -1, ssz).x   # fixed width: the plate doesn't jitter
+	var uw: float = font_b.get_string_size(unit, HORIZONTAL_ALIGNMENT_LEFT, -1, int(10 * u)).x
+	var spw := dw + uw + 36 * u
+	var spr := Rect2(s.x / 2 - spw / 2, s.y - 62 * u, spw, 54 * u)
+	_panel(spr, Color(0.07, 0.07, 0.10, 0.78), 12 * u)
 	var sw: float = font_i.get_string_size(spd_s, HORIZONTAL_ALIGNMENT_LEFT, -1, ssz).x
-	var sx := s.x / 2 - (sw + 34 * u) / 2; var sy := s.y - 22 * u
-	# (a soft dark pad behind it: readable over the stands, the snow, a bright sky)
-	_panel(Rect2(s.x / 2 - 60 * u, sy - 32 * u, 120 * u, 44 * u), Color(0.08, 0.08, 0.11, 0.42), 12 * u)
-	_text_sh(Vector2(sx, sy), spd_s, ssz, Color.WHITE, font_i)
-	_text_sh(Vector2(sx + sw + 4 * u, sy), "MPH" if mph else "KM/H", int(10 * u), MUTE, font_b)
-	var segs := 14; var segw := 7.5 * u; var bx := s.x / 2 - segs * segw / 2; var by := s.y - 16 * u
+	var nx := spr.position.x + 14 * u + dw - sw
+	var sy := spr.position.y + 36 * u
+	_text(Vector2(nx, sy), spd_s, ssz, Color.WHITE, font_i)
+	_text(Vector2(spr.position.x + 20 * u + dw, sy), unit, int(10 * u), Color(1, 1, 1, 0.75), font_b)
+	var segs := 16; var bx := spr.position.x + 12 * u; var segw := (spr.size.x - 24 * u) / segs; var by := spr.end.y - 11 * u
 	var frac := clampf(info.spd / 200.0, 0.0, 1.0); var on := int(round(frac * segs))
 	for k in segs:
-		var c := Color(1, 1, 1, 0.16)
-		if k < on: c = Color(1, 1, 1, 0.9).lerp(MAG, float(k) / segs) if k < segs - 3 else Color("e8878d")
-		_slant(Rect2(bx + k * segw, by, segw - 1.5 * u, 5 * u), c, 0.5)
-	# --- slipstream tag above the speed, with the tow strength as a bar ---
+		var c := Color(1, 1, 1, 0.14)
+		if k < on: c = Color(1, 1, 1, 0.95).lerp(MAG.lightened(0.15), float(k) / segs) if k < segs - 3 else Color("f07a83")
+		_panel(Rect2(bx + k * segw, by, segw - 2 * u, 4 * u), c, 1.2 * u)
+	# --- slipstream: a dark tag over the speed plate, blue bar for how strong the tow is ---
 	var tow_v: float = info.get("tow", 0.0)
 	var tt := "SLIPSTREAM"
 	if race.T.kind == "oval":
 		# on an oval: how much the air is helping you, and the line you're part of (the longer, the quicker)
 		var Pc = race.player
 		tow_v = clampf(Pc.aero_k / 0.4, 0.0, 1.0)
-		if Pc.train_n > 1: tt = ("LEADING LINE x%d" if Pc.train_head == Pc else "DRAFT LINE x%d") % Pc.train_n
+		if Pc.train_n > 1: tt = ("LEADING LINE ×%d" if Pc.train_head == Pc else "DRAFT LINE ×%d") % Pc.train_n
 	var ta := smoothstep(0.12, 0.35, tow_v)
-	if race.caution != null and race.caution.is_on(): ta = 0.0   # (no drafting under yellow)
-	if ta > 0.01:
-		var tsz := int(12 * u)
+	tow_a = move_toward(tow_a, ta, get_process_delta_time() * 5.0)
+	if race.caution != null and race.caution.is_on(): tow_a = 0.0   # (no drafting under yellow)
+	if tow_a > 0.01:
+		var tsz := int(11 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
-		var tr := Rect2(s.x / 2 - (tws + 28 * u) / 2, sy - ssz - 26 * u, tws + 28 * u, 21 * u)
-		_slant(tr, Color(0.45, 0.66, 0.86, 0.75 * ta))
-		_fill(Rect2(tr.position.x + 10 * u, tr.end.y - 4 * u, (tr.size.x - 20 * u) * clampf(tow_v, 0, 1), 2.5 * u), Color(1, 1, 1, 0.9 * ta))
-		_text(tr.position + Vector2(14 * u, 14.5 * u), tt, tsz, Color(1, 1, 1, ta), font_i)
+		var tr := Rect2(s.x / 2 - (tws + 30 * u) / 2, spr.position.y - 30 * u, tws + 30 * u, 24 * u)
+		_panel(tr, Color(0.07, 0.07, 0.10, 0.78 * tow_a), 9 * u)
+		_dot(Vector2(tr.position.x + 11 * u, tr.position.y + 10 * u), 3 * u, Color(BLUE, tow_a))
+		_panel(Rect2(tr.position.x + 8 * u, tr.end.y - 6 * u, tr.size.x - 16 * u, 3 * u), Color(1, 1, 1, 0.12 * tow_a), 1.5 * u)
+		_panel(Rect2(tr.position.x + 8 * u, tr.end.y - 6 * u, maxf(3 * u, (tr.size.x - 16 * u) * clampf(tow_v, 0, 1)), 3 * u), Color(BLUE, tow_a), 1.5 * u)
+		_text(tr.position + Vector2(19 * u, 14 * u), tt, tsz, Color(1, 1, 1, tow_a), font_i)
 	# --- steering wheel ---
 	var swp: bool = Save.S.opt.get("swap", false)
 	var wc := Vector2(s.x - 76 * u if swp else 76 * u, s.y - 72 * u); var R := 48 * u
@@ -479,16 +565,16 @@ func _draw_hud() -> void:
 	else:
 		draw_arc(wc, SR, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.5 * u, true)
 		_dot(wc, 22 * u, Color(MAG, 0.35))
-		_text(wc + Vector2(-SR, -SR - 10 * u), "STEER", int(11 * u), Color(1, 1, 1, 0.45), font_i, HORIZONTAL_ALIGNMENT_CENTER, SR * 2)
+		_text_sh(wc + Vector2(-SR, -SR - 10 * u), "STEER", int(11 * u), Color(1, 1, 1, 0.6), font_i, HORIZONTAL_ALIGNMENT_CENTER, SR * 2)
 	# --- pedals: slanted, gas lights up ---
-	var gr := Rect2(14 * u if swp else s.x - 86 * u, s.y - 114 * u, 72 * u, 98 * u)
+	var gasr := Rect2(14 * u if swp else s.x - 86 * u, s.y - 114 * u, 72 * u, 98 * u)
 	var bkr := Rect2(96 * u if swp else s.x - 164 * u, s.y - 84 * u, 70 * u, 68 * u)
 	_slant(bkr, Color(BAD, 0.92) if brk else GLASS, 0.18)
 	_text(bkr.position + Vector2(0, bkr.size.y / 2 + 5 * u), "BRAKE", int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, bkr.size.x)
-	_slant(gr, MAG if gas else Color(MAG, 0.62), 0.14)
-	var chev := gr.position + Vector2(gr.size.x / 2, gr.size.y / 2 - 8 * u)
+	_slant(gasr, MAG if gas else Color(MAG.darkened(0.2), 0.86), 0.14)
+	var chev := gasr.position + Vector2(gasr.size.x / 2, gasr.size.y / 2 - 8 * u)
 	draw_polyline(PackedVector2Array([chev + Vector2(-10, 6) * u, chev + Vector2(0, -4) * u, chev + Vector2(10, 6) * u]), Color.WHITE, 3.4 * u, true)
-	_text(gr.position + Vector2(0, gr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gr.size.x)
+	_text(gasr.position + Vector2(0, gasr.size.y / 2 + 16 * u), "GAS", int(13 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, gasr.size.x)
 	Q.add("h_ctrl", _sw)
 	if race.pits != null: _draw_strategy(u, s, x0, y0)
 	if race.caution != null: _draw_caution(u, s, x0, y0)
@@ -523,7 +609,7 @@ func _draw_hud() -> void:
 		_text(Vector2(tr2.position.x + 8 * u, tr2.position.y + 25 * u), tip[0], tsz2, Color.WHITE, font_b, HORIZONTAL_ALIGNMENT_CENTER, tw2 - 8 * u)
 		var tgt := Rect2()
 		match tip[1]:
-			"gas": tgt = gr
+			"gas": tgt = gasr
 			"brake": tgt = bkr
 			"wheel": tgt = Rect2(wc - Vector2(R, R), Vector2(R, R) * 2)
 		if tgt.size.x > 0:
@@ -675,20 +761,6 @@ func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
 	var fl := pt.fuel_laps(P); var left := pt.laps_left(P)
 	var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 140.0)
 	var short := fl < left + 0.15 and fl < 1.2
-	# gauges
-	var gr := Rect2(x0 + 36 * u, y0 + 46 * u, 112 * u, 44 * u)
-	_panel(gr, Color(BAD, 0.35 + 0.3 * blink) if short else GLASS, 8 * u)
-	_text(gr.position + Vector2(8 * u, 15 * u), "FUEL", int(9 * u), MUTE, font_b)
-	var fcol := GOOD if fl > 2.5 else (YEL if fl > 1.2 else BAD)
-	var fb := Rect2(gr.position.x + 40 * u, gr.position.y + 8 * u, 34 * u, 7 * u)
-	_fill(fb, Color(1, 1, 1, 0.12)); _fill(Rect2(fb.position, Vector2(fb.size.x * clampf(P.fuel, 0, 1), fb.size.y)), fcol)
-	_text(Vector2(fb.end.x + 5 * u, gr.position.y + 15 * u), "%.1f laps" % fl, int(9 * u), Color.WHITE if not short else Color(1, 1, 1, 0.7 + 0.3 * blink), font_b)
-	_text(gr.position + Vector2(8 * u, 34 * u), "TYRES", int(9 * u), MUTE, font_b)
-	var tcol := GOOD.lerp(YEL, clampf(P.wear / 0.5, 0, 1)).lerp(BAD, clampf((P.wear - 0.5) / 0.4, 0, 1))
-	for k in 4:
-		var tx := gr.position.x + 42 * u + (k % 2) * 8 * u + (k / 2) * 0.0; var ty2 := gr.position.y + 25 * u + (k / 2) * 9 * u
-		_fill(Rect2(tx, ty2, 5 * u, 7 * u), tcol)
-	_text(Vector2(gr.position.x + 62 * u, gr.position.y + 34 * u), "%d%%" % int(round((1.0 - P.wear) * 100)), int(9 * u), Color.WHITE, font_b)
 	# PIT button and service choices
 	var pr := _pit_rects(s, u)
 	var pb: Rect2 = pr.pit
@@ -726,7 +798,10 @@ func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
 ## under yellow: a caution plate under the gauges (what's happening, what's next), and a green flash at the restart
 func _draw_caution(u: float, s: Vector2, x0: float, y0: float) -> void:
 	var cz: Caution = race.caution
-	var r := Rect2(x0, y0 + 96 * u, 176 * u, 40 * u)
+	var head := "CAUTION · SAFETY CAR" if cz.phase < 3 else ("CAUTION · PACE CAR IN" if cz.phase == 3 else "RESTART")
+	var st: String = cz.status() if cz.is_on() else ""
+	var cw := maxf(font_i.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * u)).x, font_b.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, int(9 * u)).x)
+	var r := Rect2(x0, left_y, maxf(186 * u, cw + 46 * u), 42 * u)
 	if cz.is_on():
 		var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0)
 		_slant(r, Color(YEL, 0.88 + 0.1 * blink), 0.14)
@@ -736,14 +811,14 @@ func _draw_caution(u: float, s: Vector2, x0: float, y0: float) -> void:
 		var wv := sin(Time.get_ticks_msec() / 120.0) * 1.5 * u
 		draw_colored_polygon(PackedVector2Array([fp + Vector2(2 * u, 0), fp + Vector2(17 * u, wv), fp + Vector2(17 * u, 11 * u + wv), fp + Vector2(2 * u, 11 * u)]), Color("ffe14d"))
 		draw_polyline(PackedVector2Array([fp + Vector2(2 * u, 0), fp + Vector2(17 * u, wv), fp + Vector2(17 * u, 11 * u + wv), fp + Vector2(2 * u, 11 * u)]), Color("1f2236"), 1.2 * u, true)
-		var head := "CAUTION · SAFETY CAR" if cz.phase < 3 else ("CAUTION · PACE CAR IN" if cz.phase == 3 else "RESTART")
-		_text(r.position + Vector2(32 * u, 16 * u), head, int(10 * u), Color("1f2236"), font_i)
-		_text(r.position + Vector2(32 * u, 31 * u), cz.status(), int(8 * u), Color(0.12, 0.13, 0.2, 0.85), font_b)
+		_text(r.position + Vector2(34 * u, 17 * u), head, int(11 * u), Color("1f2236"), font_i)
+		_text(r.position + Vector2(34 * u, 33 * u), st, int(9 * u), Color(0.12, 0.13, 0.2, 0.9), font_b)
 		# skip the slow laps (to 3 s before the green)
 		if not race.ff and cz.t > Caution.TAKE and cz.green_in() > 5.0 and not race.player.wrecked:
-			skip_r = Rect2(r.position.x, r.end.y + 6 * u, r.size.x, 30 * u)
-			_slant(skip_r, Color(0.1, 0.11, 0.16, 0.85), 0.14)
-			_text(skip_r.position + Vector2(0, 20 * u), "SKIP TO RESTART  ››", int(11 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, skip_r.size.x)
+			skip_r = Rect2(r.position.x, r.end.y + 6 * u, 186 * u, 32 * u)
+			_panel(skip_r, GLASS_HI, 10 * u)
+			_panel(Rect2(skip_r.position.x, skip_r.position.y, 4 * u, skip_r.size.y), YEL, 2 * u)
+			_text(skip_r.position + Vector2(0, 21 * u), "SKIP TO RESTART  ››", int(11 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_CENTER, skip_r.size.x)
 		else: skip_r = Rect2()
 		if race.ff:
 			var fr := Rect2(r.position.x, r.end.y + 6 * u, r.size.x, 30 * u)
@@ -763,7 +838,7 @@ func _draw_pit_guide(u: float, s: Vector2) -> void:
 	var inz: bool = T.out_lat(P.lat_now) < 0.3 * T.hw
 	var near: bool = d < 300.0
 	# (solid and big: read at a glance with your thumbs busy)
-	var r := Rect2(s.x / 2 - 132 * u, s.y - 150 * u, 264 * u, 62 * u)
+	var r := Rect2(s.x / 2 - 132 * u, s.y - 160 * u, 264 * u, 62 * u)
 	_panel(r, Color(0.08, 0.1, 0.12, 0.92), 12 * u)
 	_fill(Rect2(r.position.x, r.position.y + 10 * u, 5 * u, r.size.y - 20 * u), GOOD)
 	_text(r.position + Vector2(16 * u, 22 * u), "PIT ENTRY", int(13 * u), Color.WHITE, font_i)

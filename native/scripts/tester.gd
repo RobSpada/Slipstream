@@ -1308,6 +1308,8 @@ func _styleframe(spec: String) -> void:
 	if p.size() > 6: R.cam_mul = float(p[6])
 	var sfb := AIDriver.new(R.player, R.T, 0.95); R.ais.append(sfb)
 	if R.T.kind == "oval": sfb.set_pace(0.95, true)
+	if argv.has("--hurt"):
+		R.player.dmg.zone.f = 0.35; R.player.dmg.zone.l = 0.15; R.player.dmg.engine = 0.82; R.player.dmg.wheels[1].hp = 0.6
 	var pshot := -1
 	for a3 in argv: if a3.begins_with("--pitshot="): pshot = int(a3.substr(10))
 	if pshot >= 0 and R.pits != null:
