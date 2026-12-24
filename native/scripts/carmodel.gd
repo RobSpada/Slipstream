@@ -555,6 +555,42 @@ static func _build(sp: Dictionary) -> Dictionary:
 	Mx.add(Geo.cyl_between(Vector3((bay0 + bay1) / 2.0 - 0.07, 0.3, -0.36), Vector3(-L2 + 0.1, 0.24, -W2 * 0.54), 0.03), c("787c80"), "c")
 	Mx.add(Geo.cyl_between(Vector3(-b - 0.12, 0.23, -W2 * 0.5), Vector3(-b - 0.62, 0.23, -W2 * 0.53), 0.09, 0.09, 9), c("6c7075"), "m")
 	Mx.box(0.5, 0.16, 0.8, rx2 + 0.55, 0.32, 0, DARK, "t")
+	# ---- the cabin (seen only once the glass is gone - a car that has burnt out): floor pan and tunnel, two bucket
+	# seats, the dash and the wheel, the roll cage
+	var CAGE := c("9097a0"); var SEAT := c("26282c"); var FLOOR := c("4a4e54")
+	var cx0 := xws - 0.08; var cx1 := xC - 0.1
+	Mx.box(cx0 - cx1, 0.04, (W2 - 0.1) * 2.0, (cx0 + cx1) / 2.0, 0.27, 0, FLOOR, "m")
+	Mx.box(cx0 - cx1, 0.15, 0.26, (cx0 + cx1) / 2.0, 0.35, 0, FLOOR, "m")
+	Mx.box(0.06, 0.5, (W2 - 0.12) * 2.0, cx0 + 0.02, 0.52, 0, FLOOR, "m")                     # firewall
+	Mx.box(0.26, 0.17, (W2 - 0.16) * 2.0, cx0 - 0.15, 0.74, 0, DARK, "t")                    # dash
+	var csx := xws - 0.82
+	for sz: float in [-1.0, 1.0]:
+		var czc := sz * W2 * 0.46
+		Mx.add(Geo.rbox(0.46, 0.1, 0.44, 0.04), SEAT, "t", Geo.M(csx, 0.4, czc))                  # cushion
+		Mx.add(Geo.rbox(0.1, 0.62, 0.44, 0.04), SEAT, "t", Geo.M(csx - 0.26, 0.7, czc, 0, 0, 0.22))   # back
+		Mx.add(Geo.rbox(0.07, 0.42, 0.06, 0.02), SEAT, "t", Geo.M(csx - 0.24, 0.66, czc + 0.21 * sign(czc), 0, 0, 0.22))   # side bolster
+		Mx.add(Geo.rbox(0.07, 0.42, 0.06, 0.02), SEAT, "t", Geo.M(csx - 0.24, 0.66, czc - 0.21 * sign(czc), 0, 0, 0.22))
+	var cdz := -W2 * 0.46
+	var col0 := Vector3(cx0 - 0.12, 0.74, cdz); var col1 := Vector3(cx0 - 0.42, 0.7, cdz)
+	Mx.add(Geo.cyl_between(col0, col1, 0.025), DARK, "m")
+	Mx.add(Geo.torus(0.17, 0.018, 5, 18), DARK, "t", Geo.M(col1.x - 0.01, col1.y, cdz, 0, 0, PI / 2 - 0.45))
+	Mx.add(Geo.cyl_between(col1 + Vector3(0, -0.15, 0), col1 + Vector3(0, 0.15, 0), 0.012), DARK, "m")
+	# cage: main hoop behind the seats, A-pillar bars, roof bars, door bars and the hoop diagonal
+	var chx := csx - 0.5; var cy0 := 0.3; var cyt := yRoof - 0.1; var ccz := W2 - 0.2
+	var ctr := 0.022
+	for sz: float in [-1.0, 1.0]:
+		var cz2 := sz * ccz
+		Mx.add(Geo.cyl_between(Vector3(chx, cy0, cz2), Vector3(chx, cyt, cz2 * 0.92), ctr), CAGE, "c")
+		Mx.add(Geo.cyl_between(Vector3(cx0 - 0.08, 0.76, cz2), Vector3(csx + 0.2, cyt, cz2 * 0.9), ctr), CAGE, "c")
+		Mx.add(Geo.cyl_between(Vector3(csx + 0.2, cyt, cz2 * 0.9), Vector3(chx, cyt, cz2 * 0.92), ctr), CAGE, "c")
+		Mx.add(Geo.cyl_between(Vector3(cx0 - 0.08, 0.76, cz2), Vector3(cx0 - 0.08, cy0, cz2), ctr), CAGE, "c")
+		Mx.add(Geo.cyl_between(Vector3(cx0 - 0.08, 0.36, cz2), Vector3(chx, 0.62, cz2), ctr), CAGE, "c")      # door bars, an X
+		Mx.add(Geo.cyl_between(Vector3(cx0 - 0.08, 0.62, cz2), Vector3(chx, 0.36, cz2), ctr), CAGE, "c")
+		Mx.add(Geo.cyl_between(Vector3(chx, cyt, cz2 * 0.92), Vector3(cx1 + 0.15, 0.5, cz2 * 0.85), ctr), CAGE, "c")   # back stays
+	Mx.add(Geo.cyl_between(Vector3(chx, cyt, -ccz * 0.92), Vector3(chx, cyt, ccz * 0.92), ctr), CAGE, "c")
+	Mx.add(Geo.cyl_between(Vector3(chx, cy0, ccz), Vector3(chx, cyt, -ccz * 0.92), ctr), CAGE, "c")
+	Mx.add(Geo.cyl_between(Vector3(csx + 0.2, cyt, -ccz * 0.9), Vector3(csx + 0.2, cyt, ccz * 0.9), ctr), CAGE, "c")
+	Mx.box(0.4, 0.3, 0.6, cx1 + 0.3, 0.45, 0, DARK, "t")                                     # fuel cell
 	out.mech = Mx.build()
 
 	# ---- wheel (spinning part) and brake (disc + caliper, steers but does not spin); built for the right side,

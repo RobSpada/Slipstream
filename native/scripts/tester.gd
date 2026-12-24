@@ -108,6 +108,7 @@ func _ready() -> void:
 	elif args.has("adapt"): await _adapt(args.adapt)
 	elif args.has("sbs"): await _sbs()
 	elif args.has("boom"): await _boom()
+	elif args.has("boomshot"): await _boomshot(args.boomshot)
 	elif args.has("slowpass"): await _slowpass()
 	elif args.has("pileup"): await _pileup(args["pileup"])
 	elif args.has("crash"): await _crash()
@@ -721,6 +722,25 @@ func _gantry(trk: String) -> void:
 		await _frames(3); await _snap("boards_" + trk)
 
 ## a car fired into the barrier at ~110 km/h: it should blow apart (snapshots just after)
+## close-up stills of a blown-up car (car id, track, low)
+func _boomshot(spec: String) -> void:
+	var p := spec.split(",")
+	var grid := [{ "name": "You", "isPlayer": true, "carId": p[0], "color": "C80ADC", "up": {}, "dmg": null }]
+	await main._on_start({ "mode": "quick", "trackId": p[1] if p.size() > 1 else "oval_speedway", "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
+	var R: Race = main.race; R.active = false
+	while R.time < 0.5: R._update(1.0 / 60.0)
+	var P: Car = R.player
+	P.explode(0.8, 0.3); P.recompute(); P.sync_visuals()
+	for k in int(60 * float(p[2] if p.size() > 2 else "3.0")): R._update(1.0 / 60.0)
+	R.zoom = 0; R.cam_mul = float(p[3]) if p.size() > 3 else 0.3; main.hud.visible = false
+	if argv.has("--nosmoke") and Fx.i: Fx.i.visible = false
+	for k in 20: R._draw(1.0 / 60.0); await get_tree().process_frame
+	await _snap("boomshot1")
+	P.hd += 2.2; P.sync_visuals()
+	for k in 6: R._draw(1.0 / 60.0); await get_tree().process_frame
+	await _snap("boomshot2")
+	get_tree().quit()
+
 func _boom() -> void:
 	var grid := [{ "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null },
 		{ "name": D.DRIVERS[0], "carId": "vale", "color": D.AI_COLORS[0], "up": {}, "skill": 0.9 }]
@@ -1505,6 +1525,8 @@ func _packstat(trk: String) -> void:
 				print(ln)
 			if first_pass < 0 and t > 8.0 and R.order().find(R.player) > 0: first_pass = t; print("  leader passed at t=%.1f" % t)
 			var ld0: Car = R.order()[0]
+			if ld0 == R.player: set_meta("p1t", float(get_meta("p1t", 0.0)) + 1.0 / 60.0)
+			set_meta("tt", float(get_meta("tt", 0.0)) + 1.0 / 60.0)
 			if t > 8.0 and has_meta("ld") and get_meta("ld") != ld0: set_meta("ldchg", int(get_meta("ldchg", 0)) + 1)
 			set_meta("ld", ld0)
 			if t > 8.0 and int(t * 60.0) % 60 == 0:
@@ -1696,6 +1718,7 @@ func _packstat(trk: String) -> void:
 		var pn := maxi(1, int(get_meta("fast_p" + k3 + "n", 0))); var an := maxi(1, int(get_meta("fast_a" + k3 + "n", 0)))
 		print("SPEED %s straights %s: you %.1f km/h (%d) rivals %.1f km/h (%d)" % [trk, k3, float(get_meta("fast_p" + k3, 0.0)) / pn * 3.6, pn, float(get_meta("fast_a" + k3, 0.0)) / an * 3.6, an])
 	var aps := R.ais.filter(func(a): return not a.car.is_player).map(func(a): return "%.3f/%.2f" % [a.car.ai_power, a.nudge])
+	print("DRAFT you led %.0f%% of the time" % [100.0 * float(get_meta("p1t", 0.0)) / maxf(1.0, float(get_meta("tt", 1.0)))])
 	print("DRAFT lead changes %d, position swaps %d, aero leader %.3f follower %.3f" % [int(get_meta("ldchg", 0)), int(get_meta("swaps", 0)), float(get_meta("akl", 0.0)) / maxi(1, int(get_meta("akln", 0))), float(get_meta("akf", 0.0)) / maxi(1, int(get_meta("akfn", 0)))])
 	print("SPEED power/nudge: %s | your top %.1f, rival top %.1f" % [" ".join(aps.slice(0, 8)), R.player.top_speed() * 3.6, R.ais[0].car.top_speed() * 3.6 if not R.ais[0].car.is_player else 0.0])
 	var lostp := 0; var dsum := 0

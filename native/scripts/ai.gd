@@ -349,11 +349,14 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# air goes and joins the nearest line, the longest one in reach.
 	# (a run on the car ahead is used when it comes, not at the next routine look round: checked every half second)
 	run_t -= dt
-	var run_on: bool = held and a[1] != null and float(a[0]) < 16.0 and c.speed > (a[1] as Car).speed + 0.6
+	# (the run is the speed the draft would give it in clean air, not the speed it's held to tucked in behind: a car
+	# sitting in the tow is pinned to the speed of the car in front, so "is it already quicker" never came true and
+	# a line of rivals just followed the leader round)
+	var run_on: bool = held and a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
 	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 0.5
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
 		lane_t = randf_range(2.5, 5.0) / bold
-		var closing: bool = a[1] != null and float(a[0]) < 16.0 and c.speed > (a[1] as Car).speed + 0.6 and vt_free > (a[1] as Car).speed + 0.8
+		var closing: bool = a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
 		var want_move := held and closing and randf() < 0.85 * bold
 		var alone: bool = a[1] == null or float(a[0]) > 45.0
 		if not want_move and alone:

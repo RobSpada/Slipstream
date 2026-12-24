@@ -2420,6 +2420,9 @@ func _prewarm() -> void:
 		mats.append(fx.get_scorch_mat())   # the burnt patch a blown-up car leaves
 		mats.append(fx.skid_mat)           # tyre marks
 		if pits != null and pits.guide_mat != null: mats.append(pits.guide_mat)   # the lit way into pit road
+		# a burnt-out car's shell (its own shader, with see-through window holes)
+		var hm := (player.mat_body.duplicate() as ShaderMaterial) if player.mat_body else ShaderMaterial.new()
+		hm.shader = Car.holes_shader(); hm.set_shader_parameter("burnt", 1.0); mats.append(hm)
 		for m in mats:
 			var q := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(0.001, 0.001); q.mesh = qm
 			q.material_override = m; q.position = Vector3(0, 0, -2); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

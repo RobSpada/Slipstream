@@ -70,7 +70,7 @@ var wheels: Array = []
 var impN := 0
 # visuals
 var root: Node3D; var body: Node3D; var model: Dictionary
-var mats: Array[ShaderMaterial] = []; var mat_body: ShaderMaterial; var mat_decal: ShaderMaterial; var mat_banner: ShaderMaterial
+var mats: Array[ShaderMaterial] = []; var mat_wheels: ShaderMaterial; var mat_body: ShaderMaterial; var mat_decal: ShaderMaterial; var mat_banner: ShaderMaterial
 var part_nodes := {}; var lamp_mats := {}; var wheel_nodes: Array = []; var mech: MeshInstance3D
 var rig := {}; var spot: Array = []; var spot_i := 0.0; var tilt := Vector3.ZERO
 var collider: AnimatableBody3D
@@ -456,16 +456,34 @@ func explode(lx := 0.0, ly := 0.0) -> void:
 	d.engine = 0.0
 	for k in 3:
 		add_dent(lx * 0.5 + randf_range(-0.8, 0.8), ly * 0.5 + randf_range(-0.5, 0.5), 0.18, 0.7, randf_range(-1, 1), randf_range(-1, 1), 1.0)
-	# scorched paint
+	# burnt out: the shell stays whole (a car that has burnt is still a car - crumpled, black and rusty, the glass
+	# gone, the engine bay open), the panels that blew off fly, and it burns on
 	for m: ShaderMaterial in mats:
-		m.set_shader_parameter("paint", Color.html(color).darkened(0.5).lerp(Color(0.2, 0.17, 0.16), 0.25))
-		m.set_shader_parameter("paint2", Color.html(style.p2).darkened(0.5) if style.p2 != "" else Color(0.15, 0.14, 0.15))
-	_shatter(lx, ly)
+		m.set_shader_parameter("burnt", 1.0); m.set_shader_parameter("glass_dmg", 1.0)
+	if mat_wheels: mat_wheels.set_shader_parameter("burnt", 1.0)
+	if mat_body: mat_body.shader = holes_shader()
+	_burn_out(lx, ly)
 	if Fx.i: Fx.i.explode(self)
 	events.append({ "msg": "Car destroyed!", "lvl": 3 })
 
-## the shell itself breaks up: the roof and the four corners fly off, the burnt floor pan and sills stay
-## where the car died, with whatever wheels are left on it
+## the blast crumples the shell where it hit and caves the rest in a little; the lamps are gone, the engine bay
+## and its mechanicals show where the bonnet was
+func _burn_out(lx: float, ly: float) -> void:
+	if body_mi == null: return
+	var d := Vector2(lx, ly); var dn := d.normalized() if d.length() > 0.05 else Vector2(1, 0)
+	add_dent(clampf(lx, -L2, L2), clampf(ly, -W2, W2), 0.28, 0.95, -dn.x, -dn.y, 1.0)
+	for k in 4:
+		var sx := 1.0 if k < 2 else -1.0; var sz := 1.0 if k % 2 == 0 else -1.0
+		add_dent(sx * L2 * 0.8, sz * W2 * 0.9, randf_range(0.06, 0.14), 0.7, -sx * 0.7, -sz * 0.7, 0.8)
+	if mech: mech.visible = true
+	if lamps_mi: lamps_mi.visible = false
+	for k in lamp_nodes: (lamp_nodes[k] as Node3D).visible = false
+	# the numbers and the screen banner burnt off with the paint
+	for n in body.get_children():
+		if n is MeshInstance3D and (n as MeshInstance3D).material_override == mat_decal: (n as MeshInstance3D).visible = false
+	_blast = Vector3.INF
+
+## (the old blast: the shell cut into chunks that flew - it left flat open panels; no longer used)
 func _shatter(lx: float, ly: float) -> void:
 	if body_mi == null: return
 	_prep_chunks()
@@ -846,7 +864,7 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 	lamps_mi = MeshInstance3D.new(); lamps_mi.mesh = model.lamps_merged; lamps_mi.material_override = lamp_all
 	lamps_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; lamps_mi.visible = false; body.add_child(lamps_mi)
 	var clean := ShaderMaterial.new(); clean.shader = shader; clean.set_shader_parameter("scr_tex", scr_tex); clean.set_shader_parameter("crk_tex", crk_tex)
-	clean.set_shader_parameter("chrome_tint", Color.html(style.rim))
+	clean.set_shader_parameter("chrome_tint", Color.html(style.rim)); mat_wheels = clean
 	# underglow: a soft coloured pool on the ground under the car
 	if style.glow != "":
 		var gl := MeshInstance3D.new(); var gq := QuadMesh.new(); gq.size = Vector2(L2 * 2.9, W2 * 3.4); gl.mesh = gq
@@ -1129,6 +1147,14 @@ static func car_collide(A: Car, B: Car) -> void:
 const HULL_OUTLINE := false
 var blob_size := Vector2.ZERO
 static var _blob: StandardMaterial3D
+static var _holes: Shader
+## the car shader with see-through holes where the glass was (only a burnt-out car uses it: any discard in the
+## shared one would cost every car on a phone)
+static func holes_shader() -> Shader:
+	if _holes == null:
+		_holes = Shader.new(); _holes.code = (preload("res://shaders/car.gdshader") as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define HOLES")
+	return _holes
+
 static var _pm: StandardMaterial3D; static var _proxies := {}
 static func _proxy_mat() -> StandardMaterial3D:
 	if _pm == null: _pm = StandardMaterial3D.new(); _pm.cull_mode = BaseMaterial3D.CULL_DISABLED

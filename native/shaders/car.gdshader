@@ -18,6 +18,7 @@ uniform float half_l = 2.1;
 uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
+uniform float burnt = 0.0;     // burnt out after a fire: paint gone to soot, ash and rust, trim melted black
 uniform float paint_sat = 1.0;
 // panel lines (Blender cars): drawn on the paint, never floating. doors: x of the three shut lines + belt height;
 // bonnet / boot: rear-or-front edge x, far end x, edge |z|; bumpers: seam x front, rear, seam height, sill height
@@ -156,6 +157,13 @@ float liv_mask(vec3 p, vec3 n) {
 	return 0.0;
 }
 
+float h31(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) {
+	vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
 void fragment() {
 	vec3 albedo = COLOR.rgb;
 	float kind = UV2.x;
@@ -248,8 +256,12 @@ void fragment() {
 		glass_refl = sky * fres;
 		albedo = vec3(0.04, 0.05, 0.065);
 	}
+#ifdef HOLES
+	// (a burnt-out car only, its own copy of this shader: the glass is gone and you see in)
+	if (kind > 1.5 && burnt > 0.5) discard;
+#endif
 	if (kind > 1.5) {
-		float a = clamp(max(smoothstep(0.3, 0.95, v_dmg), kind > 2.5 ? glass_dmg : 0.0), 0.0, 1.0);
+		float a = clamp(max(max(smoothstep(0.3, 0.95, v_dmg), kind > 2.5 ? glass_dmg : 0.0), burnt), 0.0, 1.0);
 		if (a > 0.02) {
 			vec3 p = v_op * 1.6;
 			float c = texture(crk_tex, p.zy).r * bw.x + texture(crk_tex, p.xz).r * bw.y + texture(crk_tex, p.xy).r * bw.z;
@@ -261,6 +273,7 @@ void fragment() {
 			// glass knocked out: the hole reads dark (cabin shadow). Not a discard: any discard in this shader
 			// would stop phone GPUs skipping hidden car pixels for every car, every frame
 			if (a > 0.93 && c < (a - 0.93) * 9.0) { albedo = vec3(0.05, 0.05, 0.07); rough = 1.0; glass_refl = vec3(0.0); }
+
 		}
 	} else if (v_dmg > 0.01) {
 		vec3 p = v_op * 1.15;
@@ -292,6 +305,34 @@ void fragment() {
 	}
 	// there), so the rounded shape reads even from the race camera
 	albedo *= mix(0.68, 1.0, smoothstep(0.22, 0.8, v_op.y)) * mix(0.85, 1.0, smoothstep(-0.2, 0.4, v_on.y));
+	if (burnt > 0.0 && kind < 1.5) {
+		// a burnt-out shell: the paint burnt off to dull charcoal grey-black, flaking grey-white ash on the top
+		// surfaces, orange-brown rust blooming on the panels where the metal got hottest, blistered paint left
+		// only round the far ends
+		vec3 q = v_op;
+		float n1 = vnoise(q * 5.5) * 0.6 + vnoise(q * 13.0) * 0.4;
+		float n2 = vnoise(q * 8.5 + 7.1) * 0.6 + vnoise(q * 21.0 + 3.3) * 0.4;
+		float n3 = vnoise(q * 45.0 + 1.7);
+		float hot = clamp(1.0 - abs(v_op.x) / max(half_l, 0.5), 0.0, 1.0);
+		float up = smoothstep(0.3, 0.9, normalize(v_on).y);
+		float low = 1.0 - smoothstep(0.25, 0.75, v_op.y / max(top_y, 0.5));
+		vec3 bc = vec3(0.17, 0.155, 0.14) * (0.8 + 0.4 * n3);                                          // heat-blued, oxidised bare steel
+		bc = mix(bc, vec3(0.27, 0.15, 0.085) * (0.85 + 0.3 * n3), smoothstep(0.48, 0.74, n1) * 0.7); // rust
+		bc = mix(bc, vec3(0.44, 0.43, 0.41) * (0.85 + 0.25 * n3), smoothstep(0.55, 0.82, n2) * (0.15 + 0.6 * up));   // white ash
+		bc = mix(bc, vec3(0.03), clamp(smoothstep(0.45, 0.8, 1.0 - n2) * (0.45 + 0.55 * low), 0.0, 0.92));          // soot
+		vec3 g0 = vec3(dot(albedo, vec3(0.3, 0.59, 0.11)));
+		vec3 ghost = mix(g0, albedo, 0.45) * 0.4 * (0.8 + 0.3 * n3);                                  // blistered paint at the very ends
+		bc = mix(bc, ghost, smoothstep(0.85, 1.0, 1.0 - hot) * smoothstep(0.45, 0.7, n2) * 0.4);
+		if (kind < 0.5) bc = vec3(0.04, 0.04, 0.04) * (0.8 + 0.4 * n3);           // rubber and plastic trim: melted black
+		albedo = mix(albedo, bc, burnt);
+		glass_refl *= 1.0 - burnt;
+		rough = mix(rough, 0.92, burnt); metal = mix(metal, 0.0, burnt);
+	}
+	// the inside of the shell (seen through a missing bonnet or a blown-out window): bare dark metal, never paint
+	if (!FRONT_FACING) {
+		albedo = burnt > 0.0 ? vec3(0.03) : vec3(0.11, 0.11, 0.115) * (kind > 1.5 ? 0.0 : 1.0);
+		glass_refl = vec3(0.0); rough = 0.9; metal = 0.0;
+	}
 	ALBEDO = albedo;
 	// cartoon paint: mostly flat colour, only chrome stays truly metallic
 	// matte finish: paint and rubber are flat; chrome trim keeps a soft sheen, glass a little shine
@@ -300,8 +341,10 @@ void fragment() {
 	// realistic: glossy paint that picks up the sky and the sun, matte rubber and trim
 	bool painted = kind > 0.5 && kind < 1.5;
 	ROUGHNESS = chrome ? max(rough, 0.3) : (window ? 0.15 : (glassy ? rough : (painted ? 0.3 : 0.9)));
+	if (burnt > 0.0 || !FRONT_FACING) ROUGHNESS = max(ROUGHNESS, rough);
 	METALLIC = chrome ? metal * 0.85 : 0.0;
 	SPECULAR = window ? 0.0 : (glassy ? 0.5 : (chrome ? 0.4 : (painted ? 0.5 : 0.06)));
+	if (burnt > 0.5 || !FRONT_FACING) SPECULAR = 0.08;
 	EMISSION = glass_refl * glass_k;
 	if (v_def > 0.01) {
 		vec3 fn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
