@@ -120,6 +120,9 @@ func update(dt: float, cars: Array, race_time: float) -> void:
 	if c.wrecked:
 		c.throttle = 0; c.brake = 1; c.steer_in = 0; return
 	var sp := c.speed; var i := c.idx
+	# (stood in the pit box being serviced is not stuck: no backing up out of it - the race drives it on pit road)
+	if c.pit != 0:
+		rev_t = 0.0; stuck = 0.0; c.reverse = false
 	if rev_t > 0:
 		rev_t -= dt; c.reverse = true; c.throttle = 0.7; c.brake = 0; c.steer_in = -rev_steer
 		if rev_t <= 0.0:
@@ -267,6 +270,13 @@ static func R_player(cars: Array) -> Car:
 	for o: Car in cars: if o.is_player: return o
 	return null
 
+var _km := -1.0
+func _kmax() -> float:
+	if _km < 0.0:
+		_km = 0.0
+		for j in T.N: _km = maxf(_km, absf(T.curv_s(j)))
+	return _km
+
 func lane_free(k: int, cars: Array, back: float, fwd: float, pred := true, skip: Car = null) -> bool:
 	var L := T.lanes()
 	var mid := (L[k] + car.lat_now) * 0.5
@@ -340,12 +350,16 @@ func _update_oval(dt: float, cars: Array) -> void:
 		var hd := _gap_m(o)
 		if hd < 1.0 or hd > 75.0 or hd > hz_d: continue
 		if absf(o.lat_now) > T.hw + 1.0: continue
+		# (a car giving way down at the bottom is out of the way: a hazard only to whoever's in the bottom lane)
+		if o.yielding and o.spin_t <= 0.05 and not o.wrecked and absf(L[lane_k] - o.lat_now) > 2.8: continue
 		if o.spin_t > 0.05 or o.wrecked or o.speed < c.speed * 0.72:
 			hz_d = hd; hz_lat = o.lat_now; hz_v = o.speed
 	if hz_d < 75.0:
 		var bestk := lane_k; var bestv := -1e9
+		# the nearest lane that's clear of it - not the furthest one away: a whole pack scattering across the
+		# track for one slow car is a bigger accident than the car
 		for k2 in L.size():
-			var sc := absf(L[k2] - hz_lat) - 0.35 * absf(L[k2] - my_lat)
+			var sc := -absf(L[k2] - my_lat) - (20.0 if absf(L[k2] - hz_lat) < 2.8 else 0.0)
 			if not lane_free(k2, cars, -4.0, 5.0) and k2 != lane_k: sc -= 6.0
 			if sc > bestv: bestv = sc; bestk = k2
 		if bestk != lane_k: lane_k = bestk; lane_t = 2.5
@@ -424,6 +438,12 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# sitting in the tow is pinned to the speed of the car in front, so "is it already quicker" never came true and
 	# a line of rivals just followed the leader round)
 	var run_on: bool = held and a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
+	# (a restart: everyone holds the line they lined up in until the field has strung out a bit - no diving about
+	# in a pack that's still two-wide and nose to tail)
+	# (held through the first turns too: the field still nose to tail and two-wide, braking together)
+	var restart: bool = Car.cz_ref != null and Car.cz_ref.green_t >= 0.0 and (Car.cz_ref.green_t < 9.0 or (Car.cz_ref.green_t < 24.0 and absf(T.curv_s(i)) > 0.35 * _kmax()))
+	# (and the line moves come back one car at a time, not the whole field at the same instant)
+	if restart: run_on = false; lane_t = maxf(lane_t, maxf(0.0, 9.0 - Car.cz_ref.green_t) + 0.5 + 4.0 * fposmod(float(c.name.hash() % 997) * 0.618, 1.0))
 	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 1.2
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
 		lane_t = randf_range(2.5, 5.0) / bold
@@ -498,7 +518,9 @@ func _update_oval(dt: float, cars: Array) -> void:
 	var lane_aim: float = L[lane_k] + lane_jit
 	if yielding and lane_k == ik: lane_aim = float(T.turn_sg) * (T.hw - 1.6)
 	lane_lat = move_toward(lane_lat, lane_aim, (5.0 if hz_d < 75.0 else 2.0) * dt)
-	c.lane_tgt = lane_lat
+	# (others see where it's going the moment it decides, not only once it's half-way over: two cars from the two
+	# lines both taking the open lane between them was the restart pile-up)
+	c.lane_tgt = lane_aim
 	# door to door: give a car alongside its room
 	var aim := lane_lat
 	for o: Car in cars:

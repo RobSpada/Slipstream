@@ -617,7 +617,7 @@ func _soak(spec: String) -> void:
 						if c.finished or c.wrecked or c.retired or R.time < 3: stuck[c] = 0.0; continue
 						stuck[c] = (stuck.get(c, 0.0) + 0.5) if c.speed < 1.0 else 0.0
 						worst_stuck = maxf(worst_stuck, stuck[c])
-						if stuck[c] == 8.0: print("  STUCK %s t=%.0f idx=%d lat=%.1f hw=%.1f eng=%.2f thr=%.2f brk=%.2f rev=%s lost=%s wheels_off=%d hd_vs_trk=%.2f grass=%s" % [c.name, R.time, c.idx, R.T.lateral_at(c.idx, c.x, c.y), R.T.hw, c.dmg.engine, c.throttle, c.brake, str(c.reverse), str(c.lost), c.dmg.wheels.filter(func(w): return w.off).size(), wrapf(c.hd - atan2(R.T.ty[c.idx], R.T.tx[c.idx]), -PI, PI), str(c.wheels.any(func(w): return w.grass or w.gravel))])
+						if stuck[c] == 8.0: print("  STUCK %s t=%.0f idx=%d lat=%.1f hw=%.1f eng=%.2f thr=%.2f brk=%.2f rev=%s lost=%s wheels_off=%d hd_vs_trk=%.2f grass=%s pit=%d pt=%.1f req=%s fin=%s ret=%s" % [c.name, R.time, c.idx, R.T.lateral_at(c.idx, c.x, c.y), R.T.hw, c.dmg.engine, c.throttle, c.brake, str(c.reverse), str(c.lost), c.dmg.wheels.filter(func(w): return w.off).size(), wrapf(c.hd - atan2(R.T.ty[c.idx], R.T.tx[c.idx]), -PI, PI), str(c.wheels.any(func(w): return w.grass or w.gravel)), c.pit, c.pit_t, str(c.pit_req), str(c.finished), str(c.retired)])
 				if steps % 600 == 0: await get_tree().process_frame
 				if main.race == null or not is_instance_valid(R) or R.is_queued_for_deletion():
 					done = true; break
@@ -1591,6 +1591,13 @@ func _packstat(trk: String) -> void:
 			for c4 in R.cars: avg += c4.speed
 			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
+		if argv.has("--rsdbg") and R.caution != null and R.caution.green_t >= 0.0 and R.caution.green_t < 20.0 and steps % 30 == 0:
+			var yl := []; var ln := ""
+			for c8: Car in R.order():
+				if c8.yielding: yl.append(c8.name.substr(0, 4))
+				var dr8 = AIDriver.by_car.get(c8)
+				ln += "%s%.0f/%.0f%s%s%s " % [c8.name.substr(0, 2), c8.lat_now, c8.speed, "L" if c8.lost else "", "s" if c8.spin_t > 0.0 else "", ("k%d>%.0f" % [dr8.lane_k, dr8.lane_lat]) if dr8 != null else ""]
+			print("  RS g=%.1f yield %s | %s" % [R.caution.green_t, str(yl), ln])
 		for av2 in argv:
 			if av2.begins_with("--wreckat=") and steps == int(float(av2.substr(10)) * 60):
 				var od2 := R.order(); var vc: Car = od2[mini(8, od2.size() - 1)]
@@ -1617,7 +1624,13 @@ func _packstat(trk: String) -> void:
 			pbot.lane_k = ik9; pbot.lane_t = 5.0
 		var _u0 := Time.get_ticks_usec(); R._update(1.0 / 60.0); upd_us += Time.get_ticks_usec() - _u0; steps += 1
 		if argv.has("--skipcz") and R.caution != null and R.caution.is_on() and R.caution.t > Caution.TAKE + 1.0 and not R.ff and not has_meta("skipped%d" % R.caution.count):
-			set_meta("skipped%d" % R.caution.count, true); R.skip_caution(); print("  SKIP pressed at t=%.1f -> phase %d green in %.1f s" % [R.time, R.caution.phase, R.caution.green_in()])
+			set_meta("skipped%d" % R.caution.count, true)
+			if argv.has("--rsdbg"):
+				for c7: Car in R.cars: print("   pre %s wr%d tw%d lost%d spin%.2f v%.0f pit%d ctl%d act%d" % [c7.name.substr(0, 4), int(c7.wrecked), int(c7.towed), int(c7.lost), c7.spin_t, c7.speed, c7.pit, int(R.caution.controls(c7)), int(R.caution._active(c7))])
+			R.skip_caution()
+			if argv.has("--rsdbg"):
+				for c7: Car in R.cars: print("   post %s wr%d tw%d lost%d spin%.2f v%.0f lat%.1f ctl%d" % [c7.name.substr(0, 4), int(c7.wrecked), int(c7.towed), int(c7.lost), c7.spin_t, c7.speed, c7.lat_now, int(R.caution.controls(c7))])
+			print("  SKIP pressed at t=%.1f -> phase %d green in %.1f s" % [R.time, R.caution.phase, R.caution.green_in()])
 		if R.ff:
 			var ffw := R.ff
 			R._fast_forward(1.0 / 60.0)

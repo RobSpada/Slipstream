@@ -139,6 +139,9 @@ func lat_mu(spd: float) -> float:
 	return grip * 1.18 * (1.0 + df) * (1.0 - 0.12 * punct - 0.25 * off) * surf_mu * weather_grip * ai_grip * tyre_grip()
 
 ## flat-out speed on the level with no draft (engine power against drag and rolling resistance)
+static var cz_ref = null
+func R_green_t() -> float: return cz_ref.green_t if cz_ref != null else -1.0
+
 func lane_drag(T: Track) -> float:
 	if T == null or idx < 0 or T.kind != "oval": return 1.0
 	return pow(clampf(1.0 - T.curv_s(idx) * lat_now, 0.85, 1.15), -3.0)
@@ -1136,7 +1139,7 @@ static func car_collide(A: Car, B: Car) -> void:
 		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))
 	if Q.flag("logcontact") and sp > 1.0:
 		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
-		print("CONTACT along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s %s|%s pit%d%d lat%.1f,%.1f sp%d%d" % [d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player), A.name, B.name, A.pit, B.pit, A.lat_now, B.lat_now, int(A.spin_t > 0.0), int(B.spin_t > 0.0)])
+		print("CONTACT g%.1f along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s %s|%s pit%d%d lat%.1f,%.1f sp%d%d" % [(A.R_green_t() if A.has_method("R_green_t") else -1.0), d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player), A.name, B.name, A.pit, B.pit, A.lat_now, B.lat_now, int(A.spin_t > 0.0), int(B.spin_t > 0.0)])
 	if sp > 1.0:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged

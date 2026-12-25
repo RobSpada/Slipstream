@@ -34,7 +34,8 @@ var stop_t := {}               # car -> seconds stopped on the track
 var spun_t := {}               # car -> seconds sideways / backwards on the track
 var slow_t := {}               # car -> seconds crawling on the track
 var flagged := {}              # cars that have brought out a yellow for crawling already (once is enough)
-var dmg_ref := {}              # car -> its damage a moment ago (a sudden rise is a crash)
+var dmg_ref := {}
+var hit_n := {}; var hit_at := {}  # car -> its hit count, and when it last went up              # car -> its damage a moment ago (a sudden rise is a crash)
 var tow_t := {}                # wreck -> seconds since the caution came out for it
 var called := {}               # car -> the caution it's already made its pit call in
 var stuck := {}                # car -> seconds going nowhere under yellow
@@ -58,6 +59,7 @@ var park_r := 0.0
 var bar: Array = []            # light-bar materials (left, right)
 
 func _init(race: Race) -> void:
+	Car.cz_ref = self
 	R = race; T = race.T; pits = race.pits
 	lapm = T.N * T.ds; isg = float(T.turn_sg)
 	var vtop := R.player.top_speed()
@@ -157,6 +159,11 @@ func frame(dt: float) -> void:
 	for k in bar.size():
 		var lit := pc_state in [1, 2] and phase in [1, 2]
 		(bar[k] as StandardMaterial3D).albedo_color = (Color(1.0, 0.72, 0.12) * 1.6 if (lit and flash == k) else Color(0.45, 0.3, 0.05))
+	# (damage is tracked all the time - under yellow too - so the dents from the last crash aren't taken for a new
+	# one the moment the green flies)
+	for c: Car in R.cars:
+		var dv := _dmg(c)
+		dmg_ref[c] = move_toward(float(dmg_ref.get(c, dv)), dv, dt * (0.05 if phase == 0 else 10.0))
 	if phase == 0:
 		cool -= dt
 		_watch(dt)
@@ -197,9 +204,6 @@ func _phase(p: int) -> void:
 ## look out for trouble, like race control: a wreck, a car spun round or crawling on the racing surface, a car stopped
 ## there, or a crash - a sudden lump of damage, to one car hard or to several at once
 func _watch(dt: float) -> void:
-	for c: Car in R.cars:
-		var dv := _dmg(c)
-		dmg_ref[c] = move_toward(float(dmg_ref.get(c, dv)), dv, dt * 0.05)
 	if R.time < 4.0 or cool > 0.0 or R.player.wrecked: return
 	for c: Car in R.cars:
 		if c.finished: return   # (the race is over: no cautions in the cool-down lap)
@@ -233,12 +237,22 @@ func _watch(dt: float) -> void:
 			slow_t[c] = float(slow_t.get(c, 0.0)) + dt
 			if slow_t[c] > 2.0 and not flagged.has(c): why = c; what = "slow on track"; break
 		else: slow_t[c] = 0.0
+		# a crash: a real hit just now (into a car or the wall) that did real damage - not paint swapped going
+		# down the straight. One car hurt badly, or several hurt with one of them in trouble (sideways, or slowed)
+		var hn := c.hits + c.wall_hits
+		if hn != int(hit_n.get(c, hn)): hit_at[c] = R.time
+		hit_n[c] = hn
+		if R.time - float(hit_at.get(c, -99.0)) > 2.5: continue
 		var jump := _dmg(c) - float(dmg_ref.get(c, 0.0))
-		if jump > 0.3: why = c; what = "crashed"; break
-		if jump > 0.12: hit.append(c)
+		if jump > 0.45: why = c; what = "crashed"; break
+		if jump > 0.2: hit.append(c)
 	if why == null and hit.size() >= 2:
-		hit.sort_custom(func(a, b): return _dmg(a) > _dmg(b))
-		why = hit[0]; what = "crashed - %d cars involved" % hit.size()
+		var trouble := false
+		for c: Car in hit:
+			if float(spun_t.get(c, 0.0)) > 0.25 or c.speed < pace * 0.6: trouble = true
+		if trouble:
+			hit.sort_custom(func(a, b): return _dmg(a) > _dmg(b))
+			why = hit[0]; what = "crashed - %d cars involved" % hit.size()
 	if why != null: _caution(why, what)
 
 ## how hurt a car is, all told (body, engine, wheels)
@@ -413,6 +427,11 @@ func _pit_calls() -> void:
 ## the restart: back to racing
 func _green() -> void:
 	phase = 0; cool = 4.0; green_t = 0.0; extended = false
+	for c: Car in R.cars:
+		dmg_ref[c] = _dmg(c); hit_at[c] = -99.0
+		# (driven round behind the pace car the car is straight and steady: whatever slide it was in when the yellow
+		# came out is long over - left set, it'd be "spinning" again the moment it's handed back)
+		if not c.wrecked and c.lost and _active(c) and c.pit == 0: c.lost = false; c.spin_t = 0.0
 	for ai in R.ais: ai.lane_k = -1
 	R.p_lane = -1
 	R.hud.toast("Green flag - go go go!", 1)
@@ -640,9 +659,11 @@ func skip_to_restart() -> void:
 		if not _active(c): continue
 		if c.pit != 0 or c.pit_req: pits.complete_now(c); pitted.append(c)
 	# the order: the order held, then the cars that stopped (in the order they were in), then any cripple
-	var order: Array = seq.filter(func(c): return _active(c) and not pitted.has(c) and not slowc.has(c))
+	# (a car too damaged to run at the pace starts at the tail, where it can't hold anyone up)
+	var cr := func(c: Car) -> bool: return slowc.has(c) or (not c.is_player and _crippled(c))
+	var order: Array = seq.filter(func(c): return _active(c) and not pitted.has(c) and not cr.call(c))
 	for c: Car in R.order():
-		if _active(c) and not order.has(c) and pitted.has(c) and not slowc.has(c): order.append(c)
+		if _active(c) and not order.has(c) and pitted.has(c) and not cr.call(c): order.append(c)
 	for c: Car in R.order():
 		if _active(c) and not order.has(c): order.append(c)
 	slowc.clear()
@@ -678,6 +699,7 @@ func _put(c: Car, a: float, lat: float, v: float) -> void:
 	c.vx = cos(hd) * v; c.vy = sin(hd) * v; c.w = 0.0; c.speed = v
 	c.idx = i; c.lat_now = lat; c.lane_tgt = lat
 	c.throttle = 0.4; c.brake = 0.0; c.steer_in = 0.0
+	c.lost = false; c.spin_t = 0.0   # (a car that was sliding in the crash is pointing the right way now: not still "spinning")
 
 ## seconds until the green flag (INF until the restart is under way)
 func green_in() -> float:
