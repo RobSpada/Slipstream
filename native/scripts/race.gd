@@ -2544,6 +2544,7 @@ func _tow_oval(h: float) -> void:
 	var tg := PackedFloat32Array(); tg.resize(n); var srci := PackedInt32Array(); srci.resize(n)
 	var ab := PackedFloat32Array(); ab.resize(n)
 	var aheadi := PackedInt32Array(); aheadi.resize(n); var aheadd := PackedFloat32Array(); aheadd.resize(n)
+	var tgt := PackedFloat32Array(); tgt.resize(n)
 	for i in n:
 		var c: Car = cars[i]
 		srci[i] = -1; aheadi[i] = -1; aheadd[i] = 1e9
@@ -2613,6 +2614,40 @@ func _tow_oval(h: float) -> void:
 		if head[i] == i and L > 1: a = 0.06 * c.push_k + 0.045 * nL                       # leading a line (a longer line is a faster line)
 		else: a = 0.26 * c.tow + 0.05 * c.push_k + (0.03 * nL if L > 1 else 0.0)        # in someone's wake
 		a -= 0.16 * sdr[i]
+		tgt[i] = a
+	# The pack's wake reaches a long way back: a car (or a line) dropped behind the group in front still runs in
+	# the air it's dragging along, and comes back up to it - at the group's own pace and a bit more, not at a lone
+	# car's. Not off cars a lap down (that'd tow the leader away from the field), and nothing for whoever's in front.
+	var base := tgt.duplicate()
+	for c0: Car in cars: c0.catch_k = 0.0
+	for i in n:
+		if ok[i] == 0: continue
+		var c: Car = cars[i]
+		if c.finished or c.pit != 0 or c.speed < 14.0: continue
+		# the nearest car ahead on the road (a lap down doesn't count), and the pace of the group it's in: the
+		# best any car within a few lengths of it is getting from the air (their own air - not any catch-up)
+		var gs := PackedFloat32Array(); gs.resize(n)
+		var bg := 1e9
+		for j in n:
+			gs[j] = -1.0
+			if j == i or ok[j] == 0: continue
+			var o: Car = cars[j]
+			if o.pit != 0 or o.finished or o.wrecked: continue
+			var g := float(o.prog - c.prog) * T.ds + (A[j] - float(o.idx) * T.ds) - (A[i] - float(c.idx) * T.ds)
+			gs[j] = g
+			if g > 20.0 and g < bg: bg = g
+		if bg > 650.0: continue
+		# (the quickest air anyone up the road within reach is getting: a straggler behind a straggler still homes
+		# in on the pack, not on the lone car just ahead of it)
+		var pace := 0.0
+		for j in n:
+			if gs[j] >= bg and gs[j] <= 650.0: pace = maxf(pace, base[j])
+		var w := smoothstep(20.0, 70.0, bg) * (1.0 - smoothstep(480.0, 650.0, bg))
+		tgt[i] = maxf(base[i], lerpf(base[i], minf(0.44, pace + 0.08), w))
+		c.catch_k = tgt[i] - base[i]
+	for i in n:
+		var c: Car = cars[i]
+		var a := tgt[i]
 		c.run_hold = maxf(0.0, c.run_hold - h)
 		# (builds quickly, goes slowly: pull out of a line and you carry its speed for a moment - the slingshot)
 		# (a run carries: the tow bleeds away over a couple of seconds once you pull out, not in one)

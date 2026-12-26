@@ -1601,6 +1601,17 @@ func _packstat(trk: String) -> void:
 		if steps == 60 and argv.has("--lowfuel") and R.pits != null:
 			# everyone short of fuel at once: the whole field comes down pit road within a lap or two
 			for c6: Car in R.cars: c6.fuel = randf_range(0.2, 0.34)
+		if argv.has("--spread") and steps % (15 * 60) == 0 and steps > 0:
+			var od8 := R.order().filter(func(c): return not c.wrecked and c.pit == 0)
+			if od8.size() > 1:
+				var lead8: Car = od8[0]
+				var gaps := []
+				for c8: Car in od8: gaps.append(int((lead8.prog - c8.prog) * R.T.ds))
+				if argv.has("--spdbg"):
+					var ln8 := ""
+					for c8: Car in od8: ln8 += "%s %.0fm a%.2f v%.1f vtf? | " % [c8.name.substr(0, 3), (lead8.prog - c8.prog) * R.T.ds, c8.aero_k, c8.speed]
+					print("  SPD " + ln8)
+				print("  SPREAD t=%d: last %d m back, within 100 m: %d/%d  gaps %s" % [steps / 60, gaps[-1], gaps.filter(func(g): return g < 100).size(), od8.size(), str(gaps)])
 		var psk := ""
 		for a9 in argv: if a9.begins_with("--pitskill="): psk = a9.substr(11)
 		if psk != "" and R.pits != null:

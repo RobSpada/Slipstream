@@ -60,6 +60,7 @@ func tyre_grip() -> float:
 var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
+var catch_k := 0.0   # oval: the share of aero_k that's the pack's long wake pulling a dropped car back up
 var run_hold := 0.0  # oval: making a run (pulled out of a line to pass) - the speed it built carries longer
 var yielding := false # oval: lapped or crippled, getting out of the way at the bottom of the track
 var lane_tgt := 999.0 # oval: the lateral position this car is heading for (so others see a lane change coming)
