@@ -45,6 +45,11 @@ var pit := 0             # 0 racing, 1 on pit road heading for the box, 2 stoppe
 var pit_req := false     # will come in next time past the pit entry
 var pit_svc := "4"       # what the crew does: "4" four tyres + fuel, "2" two tyres + fuel, "f" fuel only
 var pit_t := 0.0; var pit_need := 0.0   # time in the box so far, and how long this stop takes
+static var req_hits := 0
+static var pit_hits := 0   # (tests: knocks taken by cars on, or heading for, pit road)
+var pit_wait := false   # coming in to pit, but a car's turning in alongside: lift and drop in behind it
+var pit_pen := 0.0; var pit_drift := 0.0; var pit_hot := 0.0; var pit_lined := false; var pit_aim := 0.0; var pit_stop_err := 0.0
+var pit_note := ""; var pit_note_c := 0; var pit_note_t := -99.0   # how the way in / the stop went (for the HUD)
 var pit_fuel_to := 1.0   # fill up to
 var pit_box := 0.0       # where this car's box is, metres past the pit entry
 var pit_lap := -9        # the lap it last decided about pitting on (AI)
@@ -386,6 +391,8 @@ func _impact(wx: float, wy: float, fdx: float, fdy: float, spd: float, kind: Str
 	if spd < 1.6:
 		scuff(wx, wy, clampf(spd * 0.15, 0.05, 0.3)); return
 	hits += 1
+	if pit != 0: pit_hits += 1
+	elif pit_req: req_hits += 1
 	var sev: float = maxf(0.0, spd - 1.6) / dur
 	var amt := 0.0062 * pow(sev, 1.5)
 	var d := dmg; var P: Dictionary = d.parts
@@ -1139,7 +1146,7 @@ static func car_collide(A: Car, B: Car) -> void:
 		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))
 	if Q.flag("logcontact") and sp > 1.0:
 		var f := Vector2(cos(A.hd), sin(A.hd)); var d := Vector2(B.x - A.x, B.y - A.y)
-		print("CONTACT g%.1f along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s %s|%s pit%d%d lat%.1f,%.1f sp%d%d" % [(A.R_green_t() if A.has_method("R_green_t") else -1.0), d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player), A.name, B.name, A.pit, B.pit, A.lat_now, B.lat_now, int(A.spin_t > 0.0), int(B.spin_t > 0.0)])
+		print("CONTACT g%.1f along=%.1f lat=%.1f sp=%.1f spdA=%.0f spdB=%.0f pl=%s %s|%s pit%d%d lat%.1f,%.1f sp%d%d" % [(A.R_green_t() if A.has_method("R_green_t") else -1.0), d.dot(f), d.cross(f), sp, A.speed, B.speed, str(A.is_player or B.is_player), A.name, B.name, A.pit, B.pit, A.lat_now, B.lat_now, int(A.spin_t > 0.0), int(B.spin_t > 0.0)] + ("  r %.0f,%.0f box %.0f,%.0f" % [Pits.cur.rel(A), Pits.cur.rel(B), A.pit_box, B.pit_box] if Pits.cur != null and (A.pit != 0 or B.pit != 0) else ""))
 	if sp > 1.0:
 		# rival-on-rival knocks are lighter, so the pack doesn't wreck itself chasing the player; any contact
 		# involving the player is unchanged

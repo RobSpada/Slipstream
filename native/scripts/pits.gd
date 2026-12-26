@@ -12,7 +12,16 @@ extends RefCounted
 ## as late as they can on fuel, earlier for tyres if they're wearing out, a splash of fuel only near the end.
 
 const LIMIT := 22.2            # pit road speed limit (m/s, 80 km/h)
-const RIN := 80.0              # metres from the pit entry to the start of pit lane proper
+# the way in: off the bottom of the track onto the apron at racing speed (out of everyone's way), a straight run
+# down the apron to brake on, then the turn in to pit road - taken too hot, the car slides wide and misses it (or
+# spins); over the line at the end of it faster than the limit and it's a speeding penalty
+var DIVE := 90.0               # off the racing surface onto the apron
+var BRK := 70.0                # the braking run along the apron
+const BEND := 45.0             # the turn in to pit road
+var RIN := 205.0               # metres from the pit entry (the commitment line) to the speed-limit line
+const MU := 0.92               # grip for the turn in (the apron's flat: no banking to lean on)
+const BRK_DEC := 9.5           # a good hard stop on the brakes (what the HUD and the boards are worked out from)
+const A_AI := 9.0              # how hard rivals brake for it (everyone the same: nobody brakes early into anyone)
 const BOX0 := 30.0             # first box, metres into the lane
 const BOXG := 11.0             # box spacing
 const ROUT := 95.0             # exit ramp back up to the track
@@ -25,20 +34,23 @@ var S0 := 0.0                  # pit entry, metres along the track
 var lane_len := 0.0            # entry to the end of pit lane proper (where the exit ramp starts)
 var total := 0.0               # entry to the end of the exit ramp
 var isg := 1.0                 # the inside of the oval (lateral sign)
-var FAST := 0.0; var BOX := 0.0; var WALL := 0.0
+var FAST := 0.0; var BOX := 0.0; var WALL := 0.0; var APRON := 0.0
+var vprof := PackedFloat32Array()   # the fastest the way in can be taken, every metre (the grip in its bends)
+var venv := PackedFloat32Array()    # rivals' speed down it: braking in time for every bend and the limit line
+var brake_pt := 0.0                 # where a car arriving flat out has to be braking (the "1" board)
 var lapm := 0.0
 var crew := {}                 # car -> its crew while stopped
 var warned := {}               # player warnings already given this lap
 var auto_player := false       # (tests: the player's car makes its own calls too)
+static var skill_test := false # (tests: a bot drives your car but you - the test - work the pedals on pit road)
 
+static var cur: Pits
 func _init(race: Race) -> void:
-	R = race; T = race.T
+	R = race; T = race.T; cur = self
 	lapm = T.N * T.ds; isg = float(T.turn_sg)
-	FAST = T.hw + 9.6; BOX = T.hw + 13.2; WALL = T.hw + 7.1
+	FAST = T.hw + 9.6; BOX = T.hw + 13.2; WALL = T.hw + 7.1; APRON = T.hw + 2.6
 	var n := R.cars.size()
-	lane_len = RIN + BOX0 + BOXG * (n - 1) + 30.0
-	total = lane_len + ROUT
-	# centre pit road on the front stretch (the straight through the start line)
+	# the front stretch (the straight through the start line)
 	var kmax := 0.0
 	for i in T.N: kmax = maxf(kmax, absf(T.curv_s(i)))
 	var straight := func(i: int) -> bool: return absf(T.curv_s((i % T.N + T.N) % T.N)) < 0.5 * kmax
@@ -46,8 +58,18 @@ func _init(race: Race) -> void:
 	while straight.call(fa - 1) and fa > -T.N / 2: fa -= 1
 	while straight.call(fb + 1) and fb < T.N / 2: fb += 1
 	var mid := (fa + fb) * 0.5 * T.ds
-	S0 = wrapf(mid - total * 0.5 + 10.0, 0.0, lapm)
-	if Q.flag("pitsim"): print("PITLANE straight %.0f m, pit road %.0f m (lane %.0f)" % [(fb - fa) * T.ds, total, lane_len])
+	var slen := (fb - fa) * T.ds
+	# a short oval's slower: less to brake off, a shorter way in
+	if slen < 450.0: DIVE = 55.0; BRK = 35.0
+	RIN = DIVE + BRK + BEND
+	lane_len = RIN + BOX0 + BOXG * (n - 1) + 30.0
+	total = lane_len + ROUT
+	# pit road centred on it - but the way in always on the straight (diving off and braking in a turn, with the
+	# field coming through it flat out behind, is how the pile-ups started); the boxes can run on round the turn
+	var off := maxf(-total * 0.5 + 10.0, -slen * 0.5 + 6.0)
+	S0 = wrapf(mid + off, 0.0, lapm)
+	_profile()
+	if Q.flag("pitsim"): print("PITLANE straight %.0f m, pit road %.0f m (lane %.0f), lap %.0f m, way in %.0f m, brake at %.0f" % [slen, total, lane_len, lapm, RIN, brake_pt])
 	for k in n:
 		var c: Car = R.cars[k]
 		c.strat = true; c.fuel = 1.0; c.wear = 0.0
@@ -64,9 +86,47 @@ func rel(c: Car) -> float:
 
 ## the line pit road follows (unsigned lateral, toward the inside), at r metres past the entry
 func path_lat(r: float) -> float:
-	if r < RIN: return lerpf(T.hw - 1.8, FAST, smoothstep(0.0, RIN, r))
+	if r < DIVE: return lerpf(T.hw - 1.8, APRON, _ease(r / DIVE))
+	if r < DIVE + BRK: return APRON
+	if r < RIN: return lerpf(APRON, FAST, _ease((r - DIVE - BRK) / BEND))
 	if r < lane_len: return FAST
 	return lerpf(FAST, T.hw - 2.2, smoothstep(lane_len, total, r))
+
+static func _ease(t: float) -> float:
+	t = clampf(t, 0.0, 1.0)
+	return 0.5 - 0.5 * cos(PI * t)
+
+## the way in, metre by metre: how fast its line can be held (track curve plus the line's own swerves), and the
+## braking curve everyone follows down it
+func _profile() -> void:
+	var n := int(RIN) + 2
+	vprof.resize(n); venv.resize(n)
+	for k in n:
+		var r := float(k)
+		var i := int(wrapf(S0 + r, 0.0, lapm) / T.ds) % T.N
+		var l0 := path_lat(r - 1.0); var l1 := path_lat(r); var l2 := path_lat(r + 1.0)
+		var kap := T.curv_s(i) / maxf(0.2, 1.0 - T.curv_s(i) * isg * l1) + isg * (l0 - 2.0 * l1 + l2)
+		vprof[k] = minf(99.0, sqrt(MU * Car.G / maxf(absf(kap), 1e-5)))
+	vprof[n - 1] = minf(vprof[n - 1], LIMIT); vprof[n - 2] = minf(vprof[n - 2], LIMIT)
+	var nx := vprof[n - 1]
+	for k in range(n - 1, -1, -1):
+		nx = minf(vprof[k], sqrt(nx * nx + 2.0 * A_AI))
+		venv[k] = nx
+	# where a car at a typical racing speed must be on the brakes (a fraction harder than the rivals brake)
+	brake_pt = 0.0
+	for k in n:
+		if v_can(float(k), BRK_DEC) < 50.0: brake_pt = float(k); break
+
+func v_line(r: float) -> float: return vprof[clampi(int(r), 0, vprof.size() - 1)]
+func v_env(r: float) -> float: return venv[clampi(int(r), 0, venv.size() - 1)]
+## how fast you could still be going here and make the turn in, braking hard (for the HUD: when to brake)
+func v_can(r: float, dec: float) -> float:
+	var best := 99.0
+	var k := clampi(int(r), 0, vprof.size() - 1)
+	while k < vprof.size():
+		best = minf(best, sqrt(vprof[k] * vprof[k] + 2.0 * dec * maxf(0.0, k - r)))
+		k += 2
+	return best
 
 func laps_left(c: Car) -> float:
 	return float(R.cfg.laps) - float(c.prog) / T.N
@@ -83,17 +143,22 @@ func frame(dt: float) -> void:
 			c.pit_ahead = wrapf(S0 - arc(c), 0.0, lapm) if c.pit_req else 1e9
 			if (not c.is_player or auto_player) and c.laps != c.pit_lap:
 				var ahead := wrapf(S0 - arc(c), 0.0, lapm)
-				if ahead > 220.0 and ahead < 520.0:
+				# (called in good time to get down to the bottom through a pack: further out on a long track)
+				if ahead > 260.0 and ahead < maxf(520.0, 0.4 * lapm):
 					c.pit_lap = c.laps
 					_ai_call(c)
-			if c.pit_req and r < 32.0 and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
+			c.pit_wait = false
+			if c.pit_req and r < 36.0 and c.speed > 3.0 and r >= 0.0 and laps_left(c) > 0.05:
 				var inside := T.out_lat(c.lat_now) < (0.3 if c.is_player else 0.15) * T.hw
 				# (one at a time: a car already turning in right beside or just ahead keeps the way)
 				var clear := true
 				for o: Car in R.cars:
-					if o != c and o.pit == 1 and rel(o) > r and rel(o) < r + 7.0 and absf(o.lat_now - c.lat_now) < 2.6: clear = false; break
+					# (a car already on the way in within a few lengths ahead or alongside: wait for the gap behind it)
+					# (alongside one already on its way in: wait - drop in behind it; a car or two ahead is fine, the gap
+					# opens on the brakes)
+					if o != c and o.pit == 1 and absf(wrapf(rel(o) - r, -lapm * 0.5, lapm * 0.5)) < 7.0: clear = false; break
 				if inside and clear: _enter(c)
-				elif r < 24.0: pass   # (still time to dive in)
+				elif r < 30.0: c.pit_wait = not clear   # (still time to dive in: lift and tuck in behind)
 				elif not c.is_player:
 					if Q.flag("pitsim") and not warned.has("m" + c.name + str(c.laps)): warned["m" + c.name + str(c.laps)] = true; print("  MISS %s lap %d lat %.1f fuel %.2f" % [c.name, c.laps, c.lat_now, c.fuel])
 				elif not warned.has("miss%d" % c.laps):
@@ -132,10 +197,11 @@ func _ai_call(c: Car) -> void:
 	else: c.pit_svc = "2" if (hash(c.name + str(c.laps)) % 10) < 3 else "4"
 
 func _enter(c: Car) -> void:
-	c.pit = 1; c.pit_t = 0.0
+	c.pit = 1; c.pit_t = 0.0; c.pit_pen = 0.0; c.pit_drift = 0.0; c.pit_hot = 0.0; c.pit_lined = false
+	# (a rival's stop isn't perfect either: it lands within a metre or so of its marks)
+	c.pit_aim = 0.0 if c.is_player else randf_range(-1.0, 1.0) * 0.7
 	_crew_on(c)
 	if c.is_player:
-		R.hud.toast("Pit road - 80 km/h", 0)
 		Sound.click()
 
 ## pit road, driven for the car (called every physics step, after the drivers have had their say)
@@ -144,21 +210,69 @@ func control(c: Car, h: float) -> void:
 	if r > lapm - 40.0: r -= lapm   # (just behind the entry line still)
 	var lat := path_lat(r); var vt := 99.0
 	var bx := c.pit_box
+	# (you drive it in: brake for the turn in, stop on your marks - unless a test bot is driving your car)
+	var mine := c.is_player and not auto_player and (not AIDriver.by_car.has(c) or skill_test)
 	match c.pit:
 		1:
+			if r < RIN:
+				# the way in. Rivals ride the braking curve; you brake yourself. Too fast for the line here and the car
+				# slides wide of it - a little and you scrub it back, a lot and you're past pit road, way too much and
+				# it spins
+				vt = v_env(r)
+				var ratio := c.speed / maxf(1.0, v_line(r))
+				if mine:
+					c.pit_hot = maxf(c.pit_hot, ratio)
+					if ratio > 1.05: c.pit_drift += (ratio - 1.05) * 24.0 * h
+					elif ratio < 0.98: c.pit_drift = maxf(0.0, c.pit_drift - 1.2 * h)
+					lat -= c.pit_drift
+					if ratio > 1.45 and r > DIVE: _abort(c, true); return
+					if c.pit_drift > 3.0: _abort(c, false); return
+			else:
+				if not c.pit_lined:
+					c.pit_lined = true
+					if mine:
+						var kmh := c.speed * 3.6
+						if c.speed > LIMIT + 1.4:
+							c.pit_pen += 5.0; c.pit_note = "SPEEDING  %d km/h  +5 s" % int(kmh); c.pit_note_c = 2
+						elif c.pit_hot > 1.12: c.pit_note = "SCRAPPY ENTRY - ran wide"; c.pit_note_c = 1
+						elif c.speed < LIMIT - 4.0: c.pit_note = "TOO CAUTIOUS - slow onto pit road"; c.pit_note_c = 1
+						else: c.pit_note = "CLEAN ENTRY"; c.pit_note_c = 0
+						c.pit_note_t = R.time
+				vt = LIMIT
 			# (swing in only once past the box before: a car parked there is never in the way)
 			if r > bx - 10.0: lat = lerpf(FAST, BOX, smoothstep(bx - 10.0, bx - 1.5, r))
 			# boxed in somehow (a car stopped right in the way)? stop where it is and get serviced there
 			c.pit_t = c.pit_t + h if c.speed < 0.6 and r > bx - 14.0 else 0.0
-			vt = sqrt(LIMIT * LIMIT + 2.0 * 8.5 * maxf(0.0, RIN - 10.0 - r)) if r < RIN - 10.0 else LIMIT
-			if r > bx - 40.0: vt = minf(vt, sqrt(2.0 * 3.2 * maxf(0.0, bx - r - 0.4)) + 0.25)
+			var aim := bx + c.pit_aim
+			if not mine and r > bx - 40.0: vt = minf(vt, sqrt(2.0 * 3.2 * maxf(0.0, aim - r - 0.4)) + 0.25)
 			# into the box square: the last few metres are placed, not left to the steering
 			if r > bx - 10.0 and c.idx >= 0:
 				var lnow := T.lateral_at(c.idx, c.x, c.y); var lwant := isg * lat
 				var dl := clampf(lwant - lnow, -3.0 * h, 3.0 * h)
 				c.x += T.nx[c.idx] * dl; c.y += T.ny[c.idx] * dl
-			if (r >= bx - 0.9 and c.speed < 2.5) or r > bx + 4.0 or c.pit_t > 2.5:
+			var stop := false
+			if mine:
+				# your marks: stopped close to them (a little short or long costs the crew time), or sailed past
+				if r > bx + 4.5: stop = true
+				elif c.speed < 0.5 and r > bx - 9.0: stop = true
+			else:
+				stop = (r >= aim - 0.9 and c.speed < 2.5) or r > bx + 4.0
+			if stop or c.pit_t > 2.5:
+				var err := r - bx
+				c.pit_stop_err = err
+				var miss := absf(err)
+				var pen := 0.0
+				if err > 4.5: pen = 4.0   # (over the marks: the crew drag it back)
+				elif miss > 0.6: pen = (miss - 0.6) * 0.9
+				c.pit_pen += pen
+				if mine:
+					if err > 4.5: c.pit_note = "OVERSHOT THE BOX  +4.0 s"; c.pit_note_c = 2
+					elif miss <= 0.6: c.pit_note = "PERFECT STOP"; c.pit_note_c = 0
+					else: c.pit_note = "%.1f m %s  +%.1f s" % [miss, "LONG" if err > 0.0 else "SHORT", pen]; c.pit_note_c = 1 if pen < 1.5 else 2
+					c.pit_note_t = R.time
+				c.vx = 0.0; c.vy = 0.0; c.w = 0.0
 				c.pit = 2; c.pit_t = 0.0; _start_service(c)
+				return
 		2:
 			c.vx = 0.0; c.vy = 0.0; c.w = 0.0; c.throttle = 0.0; c.brake = 1.0; c.steer_in = 0.0
 			# settled square in the box (as the jacks go up), not left wherever the stop happened to end
@@ -186,6 +300,26 @@ func control(c: Car, h: float) -> void:
 			var rr := maxf(8.0, 1.0 / kk - path_lat(r + dd))
 			var vl := sqrt(0.7 * Car.G * rr)
 			vt = minf(vt, sqrt(vl * vl + 2.0 * 6.0 * dd))
+	# the way in is single file: hang back a few lengths behind the car ahead (everyone brakes on the same curve, so
+	# a gap kept is a gap that stays), and one that's ended up alongside lets the other go and keeps its own line
+	if c.pit == 1 and r < RIN + 10.0:
+		var mylat := isg * T.lateral_at(c.idx, c.x, c.y)
+		for o: Car in R.cars:
+			if o == c or o.pit != 1: continue
+			var ro := rel(o)
+			if ro > lapm - 40.0: ro -= lapm
+			var d := ro - r
+			if d < -8.0 or d > 40.0: continue
+			var olat := isg * T.lateral_at(o.idx, o.x, o.y)
+			var beside := absf(d) < 6.0 and absf(olat - mylat) > 1.3
+			# (the one behind gives way; dead level, the player keeps it, else a fixed pecking order - never both)
+			var i_yield := d > 0.5 or (absf(d) <= 0.5 and (o.is_player or (not c.is_player and c.name > o.name)))
+			if mine or not i_yield: continue
+			if beside:
+				vt = minf(vt, maxf(0.0, o.speed - 3.0))
+				lat = mylat
+			elif d > 0.0:
+				vt = minf(vt, maxf(0.0, o.speed + (d - 13.0) * 0.8 - maxf(0.0, c.speed - o.speed) * 0.4))
 	# give way to whoever's in front on pit road
 	for o: Car in R.cars:
 		if o == c or o.pit == 0: continue
@@ -209,11 +343,56 @@ func control(c: Car, h: float) -> void:
 	# (pit road is driven for the car: a light hand keeps it on its line round the tight inside of the turns)
 	if c.idx >= 0 and r > 0.0 and c.spin_t <= 0.0:
 		var lnow2 := T.lateral_at(c.idx, c.x, c.y)
-		var dl2 := clampf(isg * lat - lnow2, -1.5 * h, 1.5 * h)
+		var lr := 3.0 if r < RIN else 1.5   # (off the racing surface promptly: never braking down the inside lane)
+		if not mine and c.pit != 2: lr = 7.0
+		var dl2 := clampf(isg * lat - lnow2, -lr * h, lr * h)
 		c.x += T.nx[c.idx] * dl2; c.y += T.ny[c.idx] * dl2
+		# rivals ride pit road on rails: pointed along their line, no slides (a slide into the next car was a crash)
+		if not mine and c.pit != 2:
+			var slope := (path_lat(r + 2.0) - path_lat(r - 2.0)) / 4.0 * isg
+			var ph := atan2(T.ty[c.idx], T.tx[c.idx]) + atan(slope + (isg * lat - lnow2) * 0.08)
+			var k6 := minf(1.0, h * 8.0)
+			c.hd = lerp_angle(c.hd, ph, k6); c.w *= 1.0 - k6
+			var sp := Vector2(c.vx, c.vy).length()
+			var vdir := Vector2(cos(c.hd), sin(c.hd))
+			var v2 := Vector2(c.vx, c.vy).lerp(vdir * sp, k6)
+			c.vx = v2.x; c.vy = v2.y
+	if Q.flag("pitdbg") and c.pit == 1 and r < RIN and int(R.time * 120.0) % 30 == 0:
+		var gd := 99.0; var gv := 0.0
+		for o in R.cars:
+			if o == c or o.pit != 1: continue
+			var dd := wrapf(rel(o) - r, -lapm * 0.5, lapm * 0.5)
+			if dd > -1.0 and dd < gd: gd = dd; gv = o.speed
+		print("  PD %s r=%.0f v=%.1f vt=%.1f env=%.1f line=%.1f thr=%.2f br=%.2f ahead %.1f m @%.1f lat %.1f" % [c.name.substr(0, 5), r, c.speed, vt, v_env(r), v_line(r), c.throttle, c.brake, gd, gv, isg * T.lateral_at(c.idx, c.x, c.y) - T.hw])
+	if mine and c.pit == 1 and (r < RIN or r > bx - 45.0):
+		# your feet: on the way in it's your braking; down to the box the limiter holds 80 if you stay on the gas,
+		# the brake is yours to stop on the marks
+		if R.p_brk: c.throttle = 0.0; c.brake = 1.0
+		elif R.p_gas:
+			var cap := LIMIT if r >= RIN else 99.0
+			if c.speed < cap - 0.6: c.throttle = 1.0; c.brake = 0.0
+			elif c.speed > cap + 0.8: c.throttle = 0.0; c.brake = 0.5
+			else: c.throttle = 0.3; c.brake = 0.0
+		else: c.throttle = 0.0; c.brake = 0.0
+		if r >= RIN and c.speed > LIMIT + 0.5: c.throttle = 0.0; c.brake = maxf(c.brake, 0.6)   # (the limiter)
+		return
 	if c.speed < vt - 0.6: c.throttle = clampf((vt - c.speed) / 4.0, 0.25, 1.0); c.brake = 0.0
 	elif c.speed > vt + 0.8: c.throttle = 0.0; c.brake = clampf((c.speed - vt) / 4.0, 0.15, 1.0)
 	else: c.throttle = 0.3; c.brake = 0.0
+
+## blew the way in: back out on the apron (pit still called, try again next time by), or round in a spin
+func _abort(c: Car, spun: bool) -> void:
+	c.pit = 0; c.pit_t = 0.0; c.pit_drift = 0.0
+	_crew_off(c)
+	if spun:
+		c.lost = true; c.spin_t = 1.0; c.w += -isg * 3.2
+		c.pit_note = "SPUN IT ON THE WAY IN"
+	else: c.pit_note = "TOO FAST - MISSED PIT ROAD"
+	c.pit_note_c = 2; c.pit_note_t = R.time
+	if c.is_player:
+		R.p_lane = -1
+		R.hud.toast(c.pit_note + " - box next lap", 3)
+		Haptics.pulse(3, 30)
 
 func _ai_rejoin(c: Car) -> void:
 	for ai in R.ais:
@@ -239,7 +418,7 @@ func _start_service(c: Car) -> void:
 	var tt := 0.0
 	if c.pit_svc == "4": tt = T4
 	elif c.pit_svc == "2": tt = T2
-	c.pit_need = JACK + maxf((c.pit_fuel_to - c.fuel) * FUEL_S, tt)
+	c.pit_need = JACK + maxf((c.pit_fuel_to - c.fuel) * FUEL_S, tt) + c.pit_pen
 	if not crew.has(c) or (crew[c] as Node3D).has_meta("off_t") or (crew[c] as Node3D).get_meta("svc") != c.pit_svc: _crew_on(c)
 	var n: Node3D = crew[c]
 	n.set_meta("bi", c.idx); n.set_meta("ctr", T.P(c.idx, isg * BOX))
@@ -510,7 +689,7 @@ func build(road_mat: Material, dim: float) -> void:
 		if r < RIN + 4.0 or r > lane_len - 4.0: return null
 		return [T.P(i, isg * (T.hw + 11.3)), T.P(i, isg * (T.hw + 11.5)), white, 0.026], road_mat)
 	var B := Geo.Builder.new()
-	for rr: float in [RIN - 10.0, lane_len + 10.0]:
+	for rr: float in [RIN, lane_len + 10.0]:
 		var i := int(wrapf(S0 + rr, 0.0, lapm) / T.ds) % T.N
 		var pa := T.P(i, isg * (T.hw + 5.5)); var pb := T.P(i, isg * (T.hw + 15.0)); var mid := (pa + pb) * 0.5
 		var yaw := atan2(pb.y - pa.y, pb.x - pa.x)
@@ -533,14 +712,33 @@ func build(road_mat: Material, dim: float) -> void:
 		B.box(p0.distance_to(p1) + 0.05, 0.95, 0.4, mid.x, 0.475, mid.y, wcol, "t", 0, -yaw, 0)
 		B.box(p0.distance_to(p1) + 0.05, 0.12, 0.44, mid.x, 1.0, mid.y, cap, "t", 0, -yaw, 0)
 		rr2 += 6.0
+	# your box: its stop line picked out in yellow, with a bar each side of it
+	if R.player != null:
+		var rb2: float = R.player.pit_box
+		var i2 := int(wrapf(S0 + rb2, 0.0, lapm) / T.ds) % T.N
+		var pa2 := T.P(i2, isg * (T.hw + 11.6)); var pb2 := T.P(i2, isg * (T.hw + 14.9)); var mid2 := (pa2 + pb2) * 0.5
+		var yaw2 := atan2(pb2.y - pa2.y, pb2.x - pa2.x)
+		B.box(pa2.distance_to(pb2), 0.012, 0.35, mid2.x, 0.034, mid2.y, yel, "t", 0, -yaw2, 0)
+	# brake boards down the apron: 3 - 2 - 1, on the brakes by the 1 (from flat out), a line across at each
+	for e3 in [[brake_pt - 50.0, 0.55], [brake_pt - 25.0, 0.55], [brake_pt, 1.0]]:
+		var rr3: float = e3[0]
+		if rr3 < DIVE * 0.6: continue
+		var i3 := int(wrapf(S0 + rr3, 0.0, lapm) / T.ds) % T.N
+		var pa3 := T.P(i3, isg * (APRON - 2.6)); var pb3 := T.P(i3, isg * (APRON + 2.6)); var mid3 := (pa3 + pb3) * 0.5
+		var yaw3 := atan2(pb3.y - pa3.y, pb3.x - pa3.x)
+		B.box(pa3.distance_to(pb3), 0.012, float(e3[1]), mid3.x, 0.034, mid3.y, white if rr3 < brake_pt else yel, "t", 0, -yaw3, 0)
 	var mi := MeshInstance3D.new(); mi.mesh = B.build(); mi.material_override = R.vc_mat(null, 0.85); R.add_child(mi)
 	_build_guide()
 	# PIT IN / PIT OUT painted on the road
 	# (heavy letters, laid so they read the right way up on screen: the camera never turns)
 	var fv := FontVariation.new(); fv.base_font = load("res://fonts/Saira.ttf"); fv.variation_embolden = 1.1
-	for e in [[RIN + 14.0, "PIT IN"], [lane_len - 2.0, "PIT OUT"]]:
+	var marks := [[RIN + 14.0, "PIT IN", FAST], [lane_len - 2.0, "PIT OUT", FAST]]
+	for k3 in 3:
+		var rr4: float = brake_pt - 50.0 + 25.0 * k3
+		if rr4 >= DIVE * 0.6: marks.append([rr4 + 7.0, str(3 - k3), APRON])
+	for e in marks:
 		var i := int(wrapf(S0 + float(e[0]), 0.0, lapm) / T.ds) % T.N
-		var p := T.P(i, isg * FAST)
+		var p := T.P(i, isg * float(e[2]))
 		var lb := Label3D.new(); lb.text = e[1]; lb.font = fv; lb.font_size = 128; lb.pixel_size = 0.02; lb.modulate = Color(0.97, 0.97, 0.95, 0.9) * dim
 		lb.outline_size = 0; lb.position = Vector3(p.x, 0.045, p.y)
 		var tg := Vector2(T.tx[i], T.ty[i])
@@ -601,7 +799,7 @@ void fragment() {
 func _build_guide() -> void:
 	var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray()
 	var d := -250.0; var n := 0
-	while d < RIN * 0.75:
+	while d < DIVE:
 		var lat := lerpf(T.hw * 0.5, T.hw - 2.2, smoothstep(-200.0, -40.0, d)) if d < 0.0 else path_lat(d)
 		var fi := wrapf(S0 + d, 0.0, lapm) / T.ds; var i := int(fi) % T.N
 		var f := Vector2(T.tx[i], T.ty[i]); var nn := Vector2(T.nx[i], T.ny[i]) * isg

@@ -157,7 +157,9 @@ func update_hud(r, dt: float) -> void:
 		lights_go = true
 	else: lights_vis = false
 	note_t -= dt
-	for t in toasts: t.t -= dt
+	# (notices wait while the lap call-out is up: one thing at a time in the middle of the screen)
+	if not (lap_t < 1.8 and lap_txt != ""):
+		for t in toasts: t.t -= dt
 	toasts = toasts.filter(func(t): return t.t > 0)
 	pos_t += dt; lap_t += dt
 	t_upd -= dt
@@ -329,7 +331,7 @@ func _text_sh(p: Vector2, s: String, sz: int, col: Color, f: Font, align := HORI
 	_text(p, s, sz, col, f, align, w)
 
 var pos_prev := 0; var pos_t := 9.0; var pos_dir := 0
-var lap_prev := 0; var lap_t := 9.0; var lap_txt := ""
+var lap_prev := 0; var lap_t := 9.0; var lap_txt := ""; var lap_sub := ""
 var gap_s := -1.0
 
 const CH := 44.0          # height of a top-left plate
@@ -537,7 +539,7 @@ func _draw_hud() -> void:
 		if Pc.train_n > 1: tt = ("LEADING LINE ×%d" if Pc.train_head == Pc else "DRAFT LINE ×%d") % Pc.train_n
 	var ta := smoothstep(0.12, 0.35, tow_v)
 	tow_a = move_toward(tow_a, ta, get_process_delta_time() * 5.0)
-	if race.caution != null and race.caution.is_on(): tow_a = 0.0   # (no drafting under yellow)
+	if (race.caution != null and race.caution.is_on()) or race.player.pit != 0: tow_a = 0.0   # (no drafting under yellow, or on pit road)
 	if tow_a > 0.01:
 		var tsz := int(11 * u)
 		var tws: float = font_i.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x
@@ -617,7 +619,9 @@ func _draw_hud() -> void:
 			draw_arc(g.get_center(), maxf(g.size.x, g.size.y) * 0.62, 0, TAU, 48, Color(YEL, 0.5 + 0.5 * pulse), 3.5 * u, true)
 	# --- notifications: slanted pills, top centre, newest on top, max 2 ---
 	var shown := 0
+	var lap_up := lap_t < 1.8 and lap_txt != ""
 	for t in toasts:
+		if lap_up: break
 		if shown >= 2: break
 		shown += 1
 		var acc: Color = [Color(1, 1, 1, 0.9), YEL, Color("e8a777"), BAD][clampi(t.lvl, 0, 3)]
@@ -633,17 +637,19 @@ func _draw_hud() -> void:
 		var e := minf(lap_t / 0.25, 1.0); var out := clampf((lap_t - 1.4) / 0.4, 0.0, 1.0)
 		var lw: float = font_i.get_string_size(lap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(30 * u)).x + 80 * u
 		var lx := s.x / 2 - lw / 2 + (1.0 - e) * -60 * u + out * 60 * u
-		var lr2 := Rect2(lx, s.y * 0.3, lw, 50 * u)
+		var sub_on := lap_sub != ""
+		var lr2 := Rect2(lx, s.y * 0.3, lw, (64 if sub_on else 50) * u)
 		var fin := lap_txt == "FINAL LAP"
 		_slant(lr2, Color(YEL if fin else MAG, (1.0 - out) * 0.95), 0.3)
 		_text(Vector2(lr2.position.x, lr2.position.y + 36 * u), lap_txt, int(30 * u), Color(Color("16141d") if fin else Color.WHITE, 1.0 - out), font_i, HORIZONTAL_ALIGNMENT_CENTER, lw)
+		if sub_on: _text(Vector2(lr2.position.x, lr2.position.y + 55 * u), lap_sub, int(12 * u), Color(Color("16141d") if fin else Color(1, 1, 1, 0.85), 1.0 - out), font_b, HORIZONTAL_ALIGNMENT_CENTER, lw)
 	flash_t += get_process_delta_time()
 	if flash_txt != "" and flash_t < 2.2 and banner_txt == "":
 		var fa := clampf(flash_t / 0.12, 0.0, 1.0) * clampf((2.2 - flash_t) / 0.4, 0.0, 1.0)
 		var fk := 1.0 + 0.12 * maxf(0.0, 1.0 - flash_t * 5.0)
 		var fsz := int(28 * u * fk)
 		var fw: float = font_i.get_string_size(flash_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + 70 * u
-		var fr := Rect2(s.x / 2 - fw / 2, s.y * 0.3, fw, 54 * u * fk)
+		var fr := Rect2(s.x / 2 - fw / 2, maxf(s.y * 0.3, ty + 6 * u), fw, 54 * u * fk)
 		_slant(fr, Color(flash_col, 0.92 * fa), 0.3)
 		_text(Vector2(fr.position.x, fr.position.y + 37 * u * fk), flash_txt, fsz, Color(0.08, 0.08, 0.12, fa), font_i, HORIZONTAL_ALIGNMENT_CENTER, fw)
 	if banner_txt != "":
@@ -778,7 +784,7 @@ func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
 				_text(r.position + Vector2(0, 20 * u), k[1], int(9 * u), Color("1f2236") if sel else Color.WHITE, font_b, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	# on pit road: what's happening
 	if P.pit != 0:
-		var pr2 := Rect2(s.x / 2 - 120 * u, s.y - 132 * u, 240 * u, 54 * u)
+		var pr2 := Rect2(s.x / 2 - 130 * u, s.y - 128 * u, 260 * u, 58 * u)
 		_panel(pr2, GLASS_HI, 10 * u)
 		if P.pit == 2:
 			var pg: Array = pt.progress(P)
@@ -791,9 +797,80 @@ func _draw_strategy(u: float, s: Vector2, x0: float, y0: float) -> void:
 				_text(Vector2(pr2.position.x + 12 * u, by + 7 * u), bars[k][0], int(8 * u), MUTE, font_b)
 				var bb := Rect2(pr2.position.x + 56 * u, by, pr2.size.x - 68 * u, 6 * u)
 				_fill(bb, Color(1, 1, 1, 0.12)); _fill(Rect2(bb.position, Vector2(bb.size.x * float(bars[k][1]), bb.size.y)), bars[k][2])
+		elif P.pit == 3:
+			_text(pr2.position + Vector2(0, 24 * u), "PIT EXIT - GO!", int(15 * u), GOOD, font_i, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+			_text(pr2.position + Vector2(0, 42 * u), "on the limiter until the line", int(9 * u), MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
 		else:
-			_text(pr2.position + Vector2(0, 24 * u), "PIT ROAD" if P.pit == 1 else "PIT EXIT - GO!", int(15 * u), YEL if P.pit == 1 else GOOD, font_i, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
-			_text(pr2.position + Vector2(0, 42 * u), "speed limit 80 km/h - the car's on the limiter", int(9 * u), MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+			_draw_pit_in(u, pr2, P, pt)
+	# how the way in / the stop went, for a few seconds
+	if P.pit_note != "" and race.time - P.pit_note_t < 3.0 and race.time >= P.pit_note_t and (P.pit != 0 or not P.pit_req):
+		var na := clampf((3.0 - (race.time - P.pit_note_t)) / 0.4, 0.0, 1.0)
+		var ncol: Color = [GOOD, YEL, BAD][clampi(P.pit_note_c, 0, 2)]
+		var nsz := int(13 * u)
+		var nw: float = font_i.get_string_size(P.pit_note, HORIZONTAL_ALIGNMENT_LEFT, -1, nsz).x
+		var nr := Rect2(s.x / 2 - (nw + 36 * u) / 2, s.y - 164 * u, nw + 36 * u, 30 * u)
+		_panel(nr, Color(0.07, 0.07, 0.1, 0.86 * na), 10 * u)
+		_panel(Rect2(nr.position.x, nr.position.y, 5 * u, nr.size.y), Color(ncol, na), 2 * u)
+		_text(nr.position + Vector2(0, 20 * u), P.pit_note, nsz, Color(ncol, na), font_i, HORIZONTAL_ALIGNMENT_CENTER, nr.size.x)
+
+## pit road on the way in: the turn-in speed to get down to (and whether you're braking in time), then the
+## stop: a gauge of the last 40 m to your box - your car, the marks, and where you'd stop if you braked hard now
+func _draw_pit_in(u: float, pr2: Rect2, P: Car, pt: Pits) -> void:
+	var r := pt.rel(P)
+	if r > pt.lapm - 40.0: r -= pt.lapm
+	var blink := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
+	var kmh := int(round(P.speed * 3.6))
+	var x0 := pr2.position.x + 12 * u; var w := pr2.size.x - 24 * u
+	if r < pt.RIN:
+		# the way in
+		var turn := 99.0
+		var k := maxi(0, int(r))
+		while k < pt.RIN: turn = minf(turn, pt.v_line(float(k))); k += 3
+		var can := pt.v_can(r, Pits.BRK_DEC * 1.12)
+		var msg := "ON TARGET"; var col := GOOD
+		if P.pit_drift > 0.4: msg = "RUNNING WIDE!"; col = BAD
+		elif P.speed > can + 1.0: msg = "TOO HOT - BRAKE!"; col = BAD
+		elif P.speed > pt.v_can(r, Pits.BRK_DEC * 0.75): msg = "BRAKE!"; col = Color(YEL, 0.6 + 0.4 * blink)
+		elif r < pt.brake_pt - 60.0: msg = "BRAKE AT THE 1 BOARD"; col = Color.WHITE
+		_text(Vector2(x0, pr2.position.y + 18 * u), "PIT ENTRY", int(11 * u), YEL, font_i)
+		_text(Vector2(x0, pr2.position.y + 18 * u), "%d  →  %d km/h" % [kmh, int(round(minf(turn, Pits.LIMIT * 1.0) * 3.6)) if r > pt.DIVE + pt.BRK else int(round(turn * 3.6))], int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, w)
+		# speed bar: 0..220 km/h, the turn-in speed marked, the limit marked
+		var bb := Rect2(x0, pr2.position.y + 25 * u, w, 7 * u)
+		_panel(bb, Color(1, 1, 1, 0.12), 3 * u)
+		var f := clampf(P.speed / 61.0, 0.0, 1.0)
+		_panel(Rect2(bb.position, Vector2(maxf(bb.size.y, bb.size.x * f), bb.size.y)), col if col != Color.WHITE else Color(1, 1, 1, 0.8), 3 * u)
+		for m in [[minf(turn, 61.0), Color.WHITE], [Pits.LIMIT, YEL]]:
+			var mx := bb.position.x + bb.size.x * clampf(float(m[0]) / 61.0, 0.0, 1.0)
+			_fill(Rect2(mx - 1 * u, bb.position.y - 3 * u, 2 * u, bb.size.y + 6 * u), m[1])
+		_text(pr2.position + Vector2(0, 51 * u), msg, int(11 * u), col, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+		return
+	var togo := P.pit_box - r
+	if togo > 45.0:
+		_text(Vector2(x0, pr2.position.y + 20 * u), "PIT LANE · 80 LIMITER", int(11 * u), YEL, font_i)
+		_text(Vector2(x0, pr2.position.y + 20 * u), "box %d m" % int(togo), int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, w)
+		_text(pr2.position + Vector2(0, 42 * u), "hold the gas - brake to stop on your marks", int(9 * u), MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
+		return
+	# the stop: the last 40 m, your marks at the right hand end
+	_text(Vector2(x0, pr2.position.y + 16 * u), "STOP ON YOUR MARKS", int(11 * u), YEL, font_i)
+	_text(Vector2(x0, pr2.position.y + 16 * u), "%.1f m" % maxf(0.0, togo), int(12 * u), Color.WHITE, font_i, HORIZONTAL_ALIGNMENT_RIGHT, w)
+	var gb := Rect2(x0, pr2.position.y + 29 * u, w, 11 * u)
+	_panel(gb, Color(1, 1, 1, 0.1), 4 * u)
+	var span := 46.0   # metres shown: 40 before the box to 6 past it
+	var mx0 := func(d: float) -> float: return gb.position.x + gb.size.x * clampf((40.0 - d) / span, 0.0, 1.0)
+	# the marks: perfect, then the costly-but-ok band
+	_fill(Rect2(mx0.call(2.0), gb.position.y, mx0.call(-2.0) - mx0.call(2.0), gb.size.y), Color(YEL, 0.35))
+	_fill(Rect2(mx0.call(0.6), gb.position.y, mx0.call(-0.6) - mx0.call(0.6), gb.size.y), Color(GOOD, 0.85))
+	_text(Vector2(mx0.call(0.0) - 20 * u, gb.position.y - 2 * u), "BOX", int(8 * u), GOOD, font_b, HORIZONTAL_ALIGNMENT_CENTER, 40 * u)
+	# where a hard stop from here would end up
+	var stop_d := P.speed * P.speed / (2.0 * 8.0)
+	var gx: float = mx0.call(togo - stop_d)
+	var good := absf(togo - stop_d) < 0.6
+	_fill(Rect2(gx - 1.5 * u, gb.position.y - 3 * u, 3 * u, gb.size.y + 6 * u), Color(GOOD if good else Color.WHITE, 0.55 + 0.45 * blink if race.p_brk == false and togo - stop_d < 1.5 else 0.6))
+	# your car
+	var cx: float = mx0.call(togo)
+	draw_colored_polygon(PackedVector2Array([Vector2(cx + 6 * u, gb.position.y + gb.size.y / 2), Vector2(cx - 5 * u, gb.position.y + 1 * u), Vector2(cx - 5 * u, gb.end.y - 1 * u)]), MAG.lightened(0.2))
+	var tip := "BRAKE NOW!" if (not race.p_brk and togo - stop_d < 1.0 and togo > 0.5) else ("STOP!" if togo < 0.5 else ("braking..." if race.p_brk else "brake when the line hits green"))
+	_text(pr2.position + Vector2(0, 53 * u), tip, int(10 * u), BAD if tip == "BRAKE NOW!" or tip == "STOP!" else MUTE, font_b, HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x)
 
 ## under yellow: a caution plate under the gauges (what's happening, what's next), and a green flash at the restart
 func _draw_caution(u: float, s: Vector2, x0: float, y0: float) -> void:

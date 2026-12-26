@@ -511,9 +511,11 @@ func _update_oval(dt: float, cars: Array) -> void:
 		if lane_k != ik:
 			var nk2 := lane_k + signi(ik - lane_k)
 			# close to the entry: squeeze down into any gap, and lift to drop in behind if there isn't one
-			var late := c.pit_ahead < 320.0
-			if lane_free(nk2, cars, -3.0 if late else -4.5, 3.0 if late else 4.5): lane_k = nk2
+			var late := c.pit_ahead < 480.0
+			# (a proper gap, not a squeeze: the move's made in good time - and if there's no gap, lift for one)
+			if lane_free(nk2, cars, -5.0, 4.5): lane_k = nk2
 			elif late: vt *= 0.93
+	if c.pit_wait: vt *= 0.85
 	# (giving way: right down at the bottom of the track, below the inside line)
 	var lane_aim: float = L[lane_k] + lane_jit
 	if yielding and lane_k == ik: lane_aim = float(T.turn_sg) * (T.hw - 1.6)

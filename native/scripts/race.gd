@@ -1937,6 +1937,7 @@ var spotter: Spotter = null
 ## you - the spotter on the HUD calls "car left / car right". After a spin or a big hit the wheel is yours again
 ## until the car is pointing down the road.
 var test_noassist := false
+var p_gas := false; var p_brk := false
 var p_lane := -1; var p_lane_lat := 0.0; var _lane_armed := true; var _lane_hold := 0.0
 func _lane_drive(P: Car, stick: float, dt: float) -> void:
 	if P.idx < 0 or P.wrecked or P.finished or P.pit != 0: return
@@ -2050,6 +2051,9 @@ func _update(dt: float) -> void:
 	# (after the pedals: the corner assist eases the throttle you're holding)
 	if oval: _lane_drive(P, P.steer_in, dt)
 	if test_pedal.x >= 0.0: P.throttle = test_pedal.x; P.brake = test_pedal.y
+	# (your feet, for pit road: there the car's pedals are worked from these)
+	p_gas = inp.gas if test_pedal.x < 0.0 else test_pedal.x > 0.5
+	p_brk = (inp.brake and not inp.gas) if test_pedal.x < 0.0 else test_pedal.y > 0.5
 	if pits != null and time >= 0: pits.frame(dt)
 	if caution != null and time >= 0: caution.frame(dt)
 	acc += dt
@@ -2203,7 +2207,7 @@ func _track_inner(c: Car) -> void:
 			_lap_hits = c.hits; _lap_off = 0.0
 			if best == null or lt < best: best = lt
 			if trial: _trial_lap(lt)
-			elif c.laps < cfg.laps: hud.toast("Lap %d · %s" % [c.laps, D.fmt_time(lt)], 0)
+			elif c.laps < cfg.laps: hud.lap_sub = "last lap %s" % D.fmt_time(lt)   # (shown in the lap call-out, not a notice of its own)
 		if c.is_player:
 			lap_start = time
 			if trial: _gh_cur = PackedFloat32Array(); _gh_next = 0.0; _gh_k = 0

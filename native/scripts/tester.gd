@@ -1383,7 +1383,14 @@ func _styleframe(spec: String) -> void:
 		var Pz := R.player
 		if R.caution != null: print("PITNEAR cz phase %d t %.0f count %d pit %d req %s laps %d/%d" % [R.caution.phase, R.caution.t, R.caution.count, Pz.pit, str(Pz.pit_req), Pz.laps, R.cfg.laps])
 		print("PITNEAR lat %.1f isg %d n (%.2f %.2f) t (%.2f %.2f) ahead %.0f hw %.1f" % [Pz.lat_now, R.T.turn_sg, R.T.nx[Pz.idx], R.T.ny[Pz.idx], R.T.tx[Pz.idx], R.T.ty[Pz.idx], Pz.pit_ahead, R.T.hw])
-	while R.time < float(p[3]) or (pshot >= 0 and R.time < 400.0 and not (R.player.pit == pshot and (pshot != 2 or R.player.pit_t > 3.0))): R._update(1.0 / 60.0)
+	var pat := -1.0
+	for a5 in argv: if a5.begins_with("--pitat="): pat = float(a5.substr(8))
+	var at_ok := func() -> bool:
+		if pat < 0.0: return true
+		var rr: float = R.pits.rel(R.player)
+		if rr > R.pits.lapm - 40.0: rr -= R.pits.lapm
+		return R.player.pit == 1 and rr >= pat
+	while R.time < float(p[3]) or (pshot >= 0 and R.time < 400.0 and not (R.player.pit == pshot and (pshot != 2 or R.player.pit_t > 3.0) and at_ok.call())): R._update(1.0 / 60.0)
 	if argv.has("--progs"):
 		for c in R.order(): print("PROG %s prog=%d laps=%d idx=%d spd=%.0f fwd=%.0f hd=%.2f thd=%.2f" % [c.name, c.prog, c.laps, c.idx, c.speed, c.fwd_speed, c.hd, atan2(R.T.ty[c.idx], R.T.tx[c.idx])])
 	if p.size() > 5 and (p[5] == "pitin" or p[5] == "pitout" or p[5] == "corner" or p[5] == "pitlane"):
@@ -1591,6 +1598,32 @@ func _packstat(trk: String) -> void:
 			for c4 in R.cars: avg += c4.speed
 			print("  t=%3.0f pos %d  spd %.0f km/h  pack avg %.0f  ahead %s m (it does %.0f)  tow %.2f  ab %.1f" % [t, R.order().find(Pp) + 1, Pp.speed * 3.6, avg / R.cars.size() * 3.6, str(int(best)) if bc else "-", bc.speed * 3.6 if bc else 0.0, Pp.tow, Pp.aero_brake])
 		R.test_steer = st if st != 0.0 else 0.0
+		if steps == 60 and argv.has("--lowfuel") and R.pits != null:
+			# everyone short of fuel at once: the whole field comes down pit road within a lap or two
+			for c6: Car in R.cars: c6.fuel = randf_range(0.2, 0.34)
+		var psk := ""
+		for a9 in argv: if a9.begins_with("--pitskill="): psk = a9.substr(11)
+		if psk != "" and R.pits != null:
+			Pits.skill_test = true
+			var P9 := R.player; var pt9: Pits = R.pits
+			if steps == 20 * 60: P9.pit_req = true; P9.pit_svc = "f"; print("  PITSKILL %s: pit called" % psk)
+			if P9.pit == 1:
+				var r9 := pt9.rel(P9)
+				if r9 > pt9.lapm - 40.0: r9 -= pt9.lapm
+				var brk := false
+				if r9 < pt9.RIN:
+					if psk == "good": brk = P9.speed > pt9.v_can(r9, 8.5)
+					elif psk == "early": brk = P9.speed > pt9.v_can(r9, 3.0)
+					elif psk == "bitlate": brk = P9.speed > pt9.v_can(r9, 13.0)
+					elif psk == "late": brk = r9 > pt9.DIVE + 40.0 and P9.speed > pt9.v_can(r9, 8.5)
+				else:
+					var left9 := P9.pit_box - r9
+					var off := 0.0 if psk == "good" or psk == "none" else (2.0 if psk == "late" else -2.5)
+					brk = left9 < 45.0 and P9.speed * P9.speed / (2.0 * 8.0) >= left9 + off - 0.3
+				R.test_pedal = Vector2(0.0 if brk else 1.0, 1.0 if brk else 0.0)
+				if steps % 15 == 0: print("  PS r=%.0f v=%.1f line=%.1f drift=%.2f brk=%s thr=%.1f br=%.1f gr=%d lost=%s" % [r9, P9.speed, pt9.v_line(r9) if r9 < pt9.RIN else 0.0, P9.pit_drift, str(brk), P9.throttle, P9.brake, P9.wheels.filter(func(w): return w.grass).size(), str(P9.lost)])
+			else: R.test_pedal = Vector2(-1, -1)
+			if P9.pit_note_t > float(get_meta("psn", -1.0)): set_meta("psn", P9.pit_note_t); print("  PSNOTE t=%.1f %s (pen %.1f, stop err %.1f)" % [R.time, P9.pit_note, P9.pit_pen, P9.pit_stop_err])
 		if argv.has("--rsdbg") and R.caution != null and R.caution.green_t >= 0.0 and R.caution.green_t < 20.0 and steps % 30 == 0:
 			var yl := []; var ln := ""
 			for c8: Car in R.order():
@@ -1777,6 +1810,9 @@ func _packstat(trk: String) -> void:
 			var cq: Car = od[q]
 			ln += " %d.%s[%dst f%.2f w%.2f%s]" % [q + 1, cq.name.substr(0, 4), int(stops.get(cq, 0)), cq.fuel, cq.wear, " DRY" if dry.has(cq) else ""]
 		print(ln)
+		var nst := 0
+		for cq2 in stops: nst += int(stops[cq2])
+		print("PITROAD %s: %d stops, %d knocks on pit road, %d by cars heading for it" % [trk, nst, Car.pit_hits, Car.req_hits])
 	if has_meta("lead_n"): print("LEADER %s: in P1 %.0f%% of the time, average position %.1f, finished P%d" % [trk, 100.0 * int(get_meta("lead_p1", 0)) / maxf(1, int(get_meta("lead_n"))), float(get_meta("lead_pos")) / maxf(1, int(get_meta("lead_n"))), R.order().find(R.player) + 1])
 	print("PACK %s lane error avg %.2f (turns %.2f) max %.2f m, AI lane decisions %d" % [trk, err_sum / maxf(1, err_n), err_turn / maxf(1, n_turn), err_max, ai_moves])
 	print("PACK %s: in a draft %.0f%% of the time, lane changes %d (per car-minute %.2f), hits %d, wrecked %d, player lane moves %d laps %d pos %d spd %.0f" % [trk, 100.0 * draft_t / maxf(1, samples), changes, changes / (R.cars.size() * 82.0 / 60.0), hits - hits0, wrecks, p_changes, R.player.laps, R.order().find(R.player) + 1, R.player.speed * 3.6])
