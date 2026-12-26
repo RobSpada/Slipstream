@@ -1746,6 +1746,7 @@ func _build_cars() -> void:
 			player = car; car.steer_boost = 1.15   # the player's car turns in a little harder than the AI's
 		else:
 			ais.append(AIDriver.new(car, T, e.get("skill", 0.9))); ais[-1].rescue = _rescue
+			AIDriver.race_laps = int(cfg.laps)
 			ais[-1].pit_ok = func(c2: Car) -> bool: return pits != null and c2.pit == 0 and not c2.finished
 			Sound.attach_rival(car)
 

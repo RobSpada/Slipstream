@@ -1798,6 +1798,10 @@ func _packstat(trk: String) -> void:
 	print("DRAFT you led %.0f%% of the time" % [100.0 * float(get_meta("p1t", 0.0)) / maxf(1.0, float(get_meta("tt", 1.0)))])
 	print("DRAFT lead changes %d, position swaps %d, aero leader %.3f follower %.3f" % [int(get_meta("ldchg", 0)), int(get_meta("swaps", 0)), float(get_meta("akl", 0.0)) / maxi(1, int(get_meta("akln", 0))), float(get_meta("akf", 0.0)) / maxi(1, int(get_meta("akfn", 0)))])
 	print("SPEED power/nudge: %s | your top %.1f, rival top %.1f" % [" ".join(aps.slice(0, 8)), R.player.top_speed() * 3.6, R.ais[0].car.top_speed() * 3.6 if not R.ais[0].car.is_player else 0.0])
+	var lapsum := 0
+	for cq3: Car in R.cars: lapsum += maxi(1, cq3.laps)
+	print("MOVES %s: %d lane changes, %.2f per car per lap (race %d laps)" % [trk, AIDriver.moves, float(AIDriver.moves) / maxf(1.0, float(lapsum)), AIDriver.race_laps])
+	print("MOVESRC %s  by lap %s" % [str(AIDriver.srcs), str(AIDriver.by_lap)])
 	var lostp := 0; var dsum := 0
 	for c9: Car in R.cars:
 		dsum += c9.dmg.dents.size()

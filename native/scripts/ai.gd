@@ -22,6 +22,24 @@ var brake_k := 0.85      # braking effort used for the braking points
 var wander_a := 0.3; var wander_f := 0.08; var wander_ph := 0.0
 var risky_t := 0.0       # oval: a lane change on a car it hasn't cleared, and it isn't looking
 var bold := 1.0          # keenness to pass (speed margin it needs) and how tight it squeezes by
+static var race_laps := 0   # the race distance (ovals: how hard rivals race depends on how much of it is left)
+static var moves := 0       # (tests: lane changes made)
+static var srcs := {}
+static var by_lap := {}
+func _src(n: int) -> void: srcs[n] = int(srcs.get(n, 0)) + 1
+var _lk_prev := -1
+var moving := false     # (a move it decided on is under way - not just still finding its line off the grid)
+var abort_cd := 0.0     # a move just called off: no second thoughts for a moment
+
+## how hard to race for position, 0..1: early on rivals settle into lines and ride them (moving about costs the
+## draft and gets you nowhere) - the moves come as the end nears, and the last laps are flat-out racing
+func urge() -> float:
+	if race_laps <= 0: return 0.6
+	if Q.flag("urge1"): return 1.0
+	var left := race_laps - car.laps
+	var fin := maxi(1, int(round(race_laps * 0.25)))
+	if left <= fin: return 1.0
+	return lerpf(0.12, 0.5, smoothstep(0.0, float(race_laps - fin), float(car.laps)))
 # start: hold the grid lane, then drift onto the line over `settle` metres
 var lane := 0.0; var settle := 400.0; var start_prog := 0
 # pace: speed scale on the grip-limit profile and a throttle ceiling, set by the Pacer
@@ -323,6 +341,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
 	if c.pit != 0: return   # (on pit road the race drives the car)
 	var my_lat := T.lateral_at(i, c.x, c.y)
+	var ur := urge()
 	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.35, 0.35)
 	var a := lane_ahead(lane_k, cars)
 	# the slower of the lane we're in and the lane we're heading for
@@ -354,7 +373,9 @@ func _update_oval(dt: float, cars: Array) -> void:
 		if o.yielding and o.spin_t <= 0.05 and not o.wrecked and absf(L[lane_k] - o.lat_now) > 2.8: continue
 		if o.spin_t > 0.05 or o.wrecked or o.speed < c.speed * 0.72:
 			hz_d = hd; hz_lat = o.lat_now; hz_v = o.speed
-	if hz_d < 75.0:
+	# (only if it's in my lane: a lane that's clear of it is kept - no swapping about for one that's "a bit
+	# better" every moment as the car moves across)
+	if hz_d < 75.0 and absf(L[lane_k] - hz_lat) < 2.8:
 		var bestk := lane_k; var bestv := -1e9
 		# the nearest lane that's clear of it - not the furthest one away: a whole pack scattering across the
 		# track for one slow car is a bigger accident than the car
@@ -362,7 +383,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 			var sc := -absf(L[k2] - my_lat) - (20.0 if absf(L[k2] - hz_lat) < 2.8 else 0.0)
 			if not lane_free(k2, cars, -4.0, 5.0) and k2 != lane_k: sc -= 6.0
 			if sc > bestv: bestv = sc; bestk = k2
-		if bestk != lane_k: lane_k = bestk; lane_t = 2.5
+		if bestk != lane_k: lane_k = bestk; lane_t = 2.5; _src(379)
 		if absf(my_lat - hz_lat) < 2.8 or absf(lane_lat - hz_lat) < 2.8:
 			vt = minf(vt, hz_v + sqrt(2.0 * 9.0 * maxf(0.0, hz_d - 7.0)))
 	var held: bool = a[1] != null and a[0] < 24.0 and vt_free > (a[1] as Car).speed + 0.6
@@ -396,7 +417,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 		run_t = 0.6; lane_t = maxf(lane_t, 1.0)
 		if lane_k != ik:
 			var nk3 := lane_k + signi(ik - lane_k)
-			if lane_free(nk3, cars, -6.0, 5.0): lane_k = nk3
+			if lane_free(nk3, cars, -6.0, 5.0): lane_k = nk3; _src(413)
 		elif settled: vt *= 0.985
 	held = held and not yielding
 	c.yielding = yielding
@@ -405,15 +426,16 @@ func _update_oval(dt: float, cars: Array) -> void:
 	if not yielding and a[1] != null and (a[1] as Car).yielding and float(a[0]) < 70.0:
 		var up := lane_k - signi(ik - lane_k) if lane_k == ik else lane_k
 		if up != lane_k and up >= 0 and up < L.size():
-			if lane_free(up, cars, -9.0, 8.0): lane_k = up; lane_t = randf_range(2.0, 3.0)
+			if lane_free(up, cars, -9.0, 8.0): lane_k = up; lane_t = randf_range(2.0, 3.0); _src(422)
 			else: vt = minf(vt, (a[1] as Car).speed + (float(a[0]) - 9.0) * 0.5)
 	# --- working together: a draft line moves as one. The car ahead in my line pulls out to pass - go with it,
 	# right on its bumper (a line that splits up when it pulls out loses the run it built)
 	if settled and not yielding and hz_d >= 75.0 and a[1] != null and float(a[0]) < 16.0:
 		var lead: Car = a[1]
 		var lk := T.lane_near(lead.lane_tgt) if absf(lead.lane_tgt) < 50.0 else lane_k
-		if lk != lane_k and absf(lead.lane_tgt - L[lane_k]) > 2.0 and lane_free(lk, cars, -6.0, float(a[0]) - 4.0) and randf() < dt * 6.0 * (0.6 + 0.4 * bold):
-			lane_k = lk; lane_t = randf_range(1.5, 3.0)
+		# (only when it's a real run - the car ahead pulled out to pass - not every time it shifts about)
+		if lk != lane_k and lead.run_hold > 0.0 and absf(lead.lane_tgt - L[lane_k]) > 2.0 and lane_free(lk, cars, -6.0, float(a[0]) - 4.0) and randf() < dt * 6.0 * (0.6 + 0.4 * bold):
+			lane_k = lk; lane_t = randf_range(1.5, 3.0); _src(430)
 	# --- blocking: leading my line and a quicker run is coming up the next lane - move over and shut the door
 	if settled and not yielding and hz_d >= 75.0 and (a[1] == null or float(a[0]) > 26.0) and lane_t < 1.2:
 		for sd in [-1, 1]:
@@ -425,8 +447,8 @@ func _update_oval(dt: float, cars: Array) -> void:
 				var dd := _gap_m(o)
 				if dd > -26.0 and dd < -7.0 and absf(o.lat_now - L[nk]) < 1.6 and o.speed > c.speed + 1.5 and o.train_n >= 2:
 					threat = o; tgap = -dd
-			if threat != null and lane_free(nk, cars, -8.0, 6.0) and randf() < dt * 0.8 * bold:
-				lane_k = nk; lane_t = randf_range(2.0, 3.5); break
+			if threat != null and ur > 0.6 and lane_free(nk, cars, -8.0, 6.0) and randf() < dt * 0.8 * bold * ur:
+				lane_k = nk; lane_t = randf_range(2.0, 3.5); _src(443); break
 	# --- the line: rivals run in as few lines as they can, as long as they can - in a train, nose to tail, nobody
 	# weaving. A car only pulls out when it has the run on the car in front (it's closing, it's right on it), and
 	# then for a lane that's open or going quicker; the car behind it, its backup, goes with it (above) and the two
@@ -444,14 +466,17 @@ func _update_oval(dt: float, cars: Array) -> void:
 	var restart: bool = Car.cz_ref != null and Car.cz_ref.green_t >= 0.0 and (Car.cz_ref.green_t < 9.0 or (Car.cz_ref.green_t < 24.0 and absf(T.curv_s(i)) > 0.35 * _kmax()))
 	# (and the line moves come back one car at a time, not the whole field at the same instant)
 	if restart: run_on = false; lane_t = maxf(lane_t, maxf(0.0, 9.0 - Car.cz_ref.green_t) + 0.5 + 4.0 * fposmod(float(c.name.hash() % 997) * 0.618, 1.0))
-	if run_on and run_t <= 0.0: lane_t = 0.0; run_t = 1.2
+	# (early in the race a run has to be a big one to be worth pulling out of the line for)
+	var need := lerpf(2.6, 0.8, ur)
+	run_on = run_on and vt_free > (a[1] as Car).speed + need if run_on else false
+	if run_on and run_t <= 0.0 and ur > 0.45: lane_t = 0.0; run_t = 1.2
 	if lane_t <= 0.0 and settled and c.speed > 15.0:
-		lane_t = randf_range(2.5, 5.0) / bold
-		var closing: bool = a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + 0.8
-		var want_move := held and closing and randf() < 0.6 * bold
+		lane_t = randf_range(2.5, 5.0) / bold * lerpf(3.0, 1.0, ur)
+		var closing: bool = a[1] != null and float(a[0]) < 16.0 and vt_free > (a[1] as Car).speed + need
+		var want_move := held and closing and randf() < 0.6 * bold * lerpf(0.08, 1.0, ur)
 		if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player and float(a[0]) < 20.0:
 			print("PASSDBG %s gap %.1f vfree %.1f lead %.1f me %.1f held %s closing %s want %s" % [c.name, float(a[0]), vt_free, (a[1] as Car).speed, c.speed, str(held), str(closing), str(want_move)])
-		var alone: bool = a[1] == null or float(a[0]) > 45.0
+		var alone: bool = a[1] == null or float(a[0]) > (45.0 if ur > 0.6 else 70.0)
 		if not want_move and alone:
 			# count the cars just up the road in each lane in reach, and slot in at the back of the biggest line
 			var best_k := -1; var best_n := 0
@@ -460,11 +485,12 @@ func _update_oval(dt: float, cars: Array) -> void:
 				if nk < 0 or nk >= L.size(): continue
 				if absi(sd) == 2 and not lane_free(lane_k + signi(sd), cars, -9.0, 9.0): continue
 				var na := lane_ahead(nk, cars)
-				if na[1] == null or float(na[0]) < 7.0 or float(na[0]) > 70.0: continue
+				# (a line near enough to actually tuck in behind - not one 70 m up the road)
+				if na[1] == null or float(na[0]) < 7.0 or float(na[0]) > 40.0: continue
 				if not lane_free(nk, cars, -10.0, float(na[0]) - 6.0): continue
 				var tn: int = (na[1] as Car).train_n + 1 - absi(sd) / 2
 				if tn > best_n: best_n = tn; best_k = nk
-			if best_k >= 0: lane_k = lane_k + signi(best_k - lane_k); lane_t = randf_range(1.2, 2.2)
+			if best_k >= 0 and best_n >= 3: lane_k = lane_k + signi(best_k - lane_k); lane_t = randf_range(6.0, 10.0); _src(484)
 		if want_move:
 			var best_k := -1; var best_s := -1e9
 			for sd in [-1, 1]:
@@ -488,7 +514,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 					if risky and not lane_free(nk, cars, -9.0, 7.0): risky_t = 1.6
 			if best_k >= 0:
 				var from_k := lane_k
-				lane_k = best_k; lane_t = randf_range(3.0, 6.0) / bold
+				lane_k = best_k; lane_t = randf_range(3.0, 6.0) / bold; _src(508)
 				# a run is made as a line: the cars tucked in behind go with it, so the new line has its push
 				# (one car on its own out of the draft just stalled alongside the leader and fell back in)
 				_bring(c, from_k, best_k, cars, 4)
@@ -497,14 +523,25 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# cleared the car on the inside (or nobody there): back down toward the bottom line - it's the shortest way
 	# round, and the outside line only ever pays while it's passing
 	var dn_k := lane_k + signi(ik - lane_k)
-	if not yielding and not c.pit_req and settled and lane_t <= 0.0 and lane_k != ik and hz_d >= 75.0 and lane_free(dn_k, cars, -7.0, 22.0):
-		lane_k = dn_k; lane_t = randf_range(2.5, 4.0)
+	if not yielding and not c.pit_req and settled and lane_t <= 0.0 and lane_k != ik and hz_d >= 75.0 and c.train_n <= 1 and lane_free(dn_k, cars, -7.0, 22.0):
+		lane_k = dn_k; lane_t = randf_range(2.5, 4.0); _src(518)
 	# mid-move and somebody is suddenly there alongside: back to the lane we came from
 	risky_t -= dt
 	# (only for real: someone actually alongside, not just a car we're catching up there)
 	follow_t -= dt
-	if not settled and risky_t <= 0.0 and follow_t <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5, false):
+	# (once per move, then it's committed to where it went back to - flicking between the two lanes as the car in
+	# the way came and went was the constant weaving)
+	abort_cd -= dt
+	if settled: moving = false
+	if moving and not settled and risky_t <= 0.0 and follow_t <= 0.0 and abort_cd <= 0.0 and not lane_free(lane_k, cars, -5.0, 4.5, false):
 		lane_k = T.lane_near(my_lat - (L[lane_k] - my_lat) * 0.6)
+		abort_cd = 3.0; lane_t = maxf(lane_t, 3.0); moving = false; _src(524)
+	if lane_k != _lk_prev:
+		if _lk_prev >= 0:
+			moving = true
+			moves += 1
+			by_lap[c.laps] = int(by_lap.get(c.laps, 0)) + 1
+		_lk_prev = lane_k
 	# coming in to pit: get down to the inside lane in good time for the pit entry
 	if c.pit_req:
 		ik = 0 if T.turn_sg < 0 else L.size() - 1
@@ -513,7 +550,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 			# close to the entry: squeeze down into any gap, and lift to drop in behind if there isn't one
 			var late := c.pit_ahead < 480.0
 			# (a proper gap, not a squeeze: the move's made in good time - and if there's no gap, lift for one)
-			if lane_free(nk2, cars, -5.0, 4.5): lane_k = nk2
+			if lane_free(nk2, cars, -5.0, 4.5): lane_k = nk2; _src(536)
 			elif late: vt *= 0.93
 	if c.pit_wait: vt *= 0.85
 	# (giving way: right down at the bottom of the track, below the inside line)
