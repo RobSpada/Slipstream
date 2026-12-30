@@ -139,7 +139,29 @@ func _test_flags() -> void:
 	if W.wet: hud.toast(W.name + " · wet track, less grip", 0)
 	elif W.lights: hud.toast(W.name + " · lights on", 0)
 
-const SOFT_SAT := 0.94; const SOFT_CON := 1.07   # the palette is soft by design: only a light grade on top
+const SOFT_SAT := 0.94; const SOFT_CON := 1.07
+
+## a 16-cube colour lookup: split tone (cool shadows, warm highlights) and a soft filmic S-curve
+static func grade_lut(warm: Color, cool: Color, curve: float) -> ImageTexture3D:
+	var n := 16
+	var imgs: Array[Image] = []
+	for b in n:
+		var im := Image.create(n, n, false, Image.FORMAT_RGB8)
+		for g in n:
+			for r in n:
+				var c := Vector3(r, g, b) / float(n - 1)
+				var l := c.dot(Vector3(0.2126, 0.7152, 0.0722))
+				# S-curve on luminance, applied as a ratio so hue holds
+				var l2 := l + curve * (l - 0.5) * (1.0 - absf(l - 0.5) * 2.0) * 1.4
+				var k := l2 / maxf(l, 0.001) if l > 0.001 else 1.0
+				c *= k
+				var tsh := 1.0 - smoothstep(0.0, 0.45, l); var thi := smoothstep(0.55, 1.0, l)
+				var tone := Vector3(1, 1, 1).lerp(Vector3(cool.r, cool.g, cool.b), tsh * 0.6).lerp(Vector3(warm.r, warm.g, warm.b), thi)
+				c *= tone
+				im.set_pixel(r, g, Color(clampf(c.x, 0, 1), clampf(c.y, 0, 1), clampf(c.z, 0, 1)))
+		imgs.append(im)
+	var t := ImageTexture3D.new(); t.create(Image.FORMAT_RGB8, n, n, n, false, imgs)
+	return t   # the palette is soft by design: only a light grade on top
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env; add_child(we)
@@ -178,14 +200,21 @@ func _build_environment() -> void:
 	# per-time-of-day and per-landscape grades still shape the mood on top of it)
 	env.adjustment_enabled = true; env.adjustment_saturation = (0.98 if floodlit else W.grade[0]) * 1.02 * float(lgrade[1]) * SOFT_SAT * { "lin": 1.0, "fil": 1.12, "aces": 1.18, "agx": 1.22 }[tm]   # filmic curves grey colours a little: put the pastel back
 	env.adjustment_contrast = (1.04 if floodlit else W.grade[1]) * SOFT_CON; env.adjustment_brightness = 1.0
+	# a film grade on top (one 3D lookup, free in the same pass): shadows a touch cool, highlights a touch warm,
+	# a gentle toe and shoulder - light that feels like a photograph rather than flat colour
+	if not Q.flag("nolut"):
+		var warm := { "day": Color(1.035, 1.01, 0.965), "morning": Color(1.05, 1.0, 0.93), "dusk": Color(1.07, 0.99, 0.9), "night": Color(0.97, 0.99, 1.05) }.get(W.tod, Color(1.03, 1.01, 0.97))
+		var cool := Color(0.94, 0.98, 1.08) if not W.night else Color(0.9, 0.95, 1.12)
+		if floodlit: warm = Color(1.02, 1.01, 0.99)
+		env.adjustment_color_correction = Race.grade_lut(warm, cool, 0.12 if not W.wet else 0.08)
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = W.fog_col; env.fog_density = 1.0
 	env.fog_sky_affect = 0.0; env.fog_depth_curve = 1.0
 	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color).lerp(Color(1, 0.96, 0.9), 0.3 if W.tod == "dusk" else 0.0) * (lgrade[0] as Color); sun.light_energy = W.sun_e * (0.8 if W.night else 1.02); sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
-	sun.shadow_opacity = 0.84 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
+	sun.shadow_opacity = 0.9 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
 	# soft, rounded edges (softer still under cloud), never a hard jagged outline
-	sun.shadow_blur = 1.6 if W.wx == "clear" else 2.6
+	sun.shadow_blur = 1.0 if W.wx == "clear" else 2.2   # (crisp enough to read as a real sun, still never jagged)
 	var dir: Vector3 = W.dir
 	if floodlit:
 		# the key: the floodlights high on the far side, white and crisp, with their own (soft) shadows
@@ -403,16 +432,13 @@ static func flat_lit(m: BaseMaterial3D) -> void:
 
 ## the track surface (see road.gdshader); in the wet the old reflective material keeps the puddle sheen
 func _asphalt_mat() -> Material:
-	if W.wet:
-		var road: StandardMaterial3D = vc_mat(load("res://tex/asphalt.jpg"), 0.35)
-		road.roughness_texture = tx_("wetrough"); road.metallic_specular = 0.6; road.specular_mode = BaseMaterial3D.SPECULAR_TOON
-		road.albedo_color = Color(1.1, 1.1, 1.14); road.uv1_triplanar = true; road.uv1_world_triplanar = true; road.uv1_scale = Vector3(0.105, 0.105, 0.105)
-		return road
 	var sh := Shader.new(); sh.code = (load("res://shaders/road.gdshader") as Shader).code
 	if (Q.low and Q.perf and not Q.flag("pixlit")) or Q.flag("vlroad"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode vertex_lighting, diffuse_burley,")
 	var m := ShaderMaterial.new(); m.shader = sh
 	m.set_shader_parameter("asph", load("res://tex/asphalt.jpg")); m.set_shader_parameter("blob", tx_("noise_blob"))
 	if Q.flag("nograin"): m.set_shader_parameter("grain", 0.0); m.set_shader_parameter("patches", 0.0)
+	# wet: dark glossy tarmac and standing water (in the shader now - the same material dry or wet)
+	m.set_shader_parameter("wet", 1.0 if W.wet else 0.0)
 	if Q.flag("unshroad"): sh.code = sh.code.replace("render_mode diffuse_burley,", "render_mode unshaded,")
 	return m
 
@@ -598,7 +624,7 @@ func _build_track() -> void:
 	var road: Material = _asphalt_mat()
 	_road_mat = road
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
-	var dim := 0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.5 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
 	_dim = dim
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
@@ -607,7 +633,7 @@ func _build_track() -> void:
 	if mow > 0.0:
 		var vs := Shader.new(); vs.code = (load("res://shaders/verge.gdshader") as Shader).code; _verge_sh = vs
 		if Q.low and Q.perf and not Q.flag("pixlit"): vs.code = vs.code.replace("render_mode diffuse_lambert_wrap,", "render_mode vertex_lighting, diffuse_lambert_wrap,")
-		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); vm.set_shader_parameter("tex_mul", _gmul); verge_mat = vm
+		var vm := ShaderMaterial.new(); vm.shader = vs; vm.set_shader_parameter("tex", gtex); vm.set_shader_parameter("mow", mow); vm.set_shader_parameter("tex_mul", _gmul); vm.set_shader_parameter("blob", tx_("noise_blob")); verge_mat = vm
 	if verge_mat is StandardMaterial3D and _gmul > 1.0: (verge_mat as StandardMaterial3D).albedo_color = Color(_gmul, _gmul, _gmul)
 	strip(func(i):
 		var a := T.P(i, -T.wn[i]); var bb := T.P(i, T.wp[i])
@@ -682,6 +708,9 @@ func _build_track() -> void:
 		if rub[i] > 0.35:
 			for d in range(1, rback):
 				var j := (i - d + T.N) % T.N; rub2[j] = maxf(rub2[j], rub[i] * (1.0 - float(d) / rback) * 0.8)
+	var rl_mat: Material = road
+	if road is ShaderMaterial:
+		rl_mat = (road as ShaderMaterial).duplicate(); rl_mat.set_shader_parameter("rubber", 1.0)
 	if oval:
 		# the rubbered groove: only a few percent darker than the tarmac right under it (which itself darkens
 		# up the banking), in two soft steps so it has no hard edge
@@ -696,10 +725,10 @@ func _build_track() -> void:
 			var w: float = band[0]; var kk: float = band[1]; var hh: float = band[2]
 			strip(func(i):
 				var c: Color = under.call(i) * (kk * (1.0 - 0.04 * rub2[i])); c.a = 1.0
-				return [T.P(i, T.line[i] - w), T.P(i, T.line[i] + w), c, hh], road)
+				return [T.P(i, T.line[i] - w), T.P(i, T.line[i] + w), c, hh], rl_mat)
 	elif not rally: strip(func(i):
 		var k := 1.0 - 0.1 * rub2[i]
-		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.25 * at.r * k, 0.25 * at.g * k, 0.255 * at.b * k), 0.022], road)
+		return [T.P(i, T.line[i] - 1.1), T.P(i, T.line[i] + 1.1), L.call(0.25 * at.r * k, 0.25 * at.g * k, 0.255 * at.b * k), 0.022], rl_mat)
 	var tcol := func(h: String, k := 1.0) -> Color:
 		var c := Color.html(h) * (dim * k); c.a = 1.0
 		return c
@@ -1300,7 +1329,7 @@ func _catch_fence(sg: float) -> void:
 
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 	if OS.get_cmdline_user_args().has("--nodress"): return
-	var dim := 0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.5 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
 	# ---- road wear: one see-through mesh
 	var V := PackedVector3Array(); var C := PackedColorArray()
 	var quad := func(a0: Vector2, a1: Vector2, b0: Vector2, b1: Vector2, h: float, ca: Color, cb: Color) -> void:

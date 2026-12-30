@@ -136,7 +136,7 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 	elif biome in ["forest", "italy"] and not C.night: kind = "leaves"
 	elif biome in ["tropic", "isle", "park", "coast", "hills"] and (C.night or C.tod == "dusk"): kind = "fireflies"
 	if kind == "": return
-	var n: int = { "snow": 900, "sand": 500, "leaves": 160, "fireflies": 140 }[kind]
+	var n: int = { "snow": 900, "sand": 500, "leaves": 160, "fireflies": 60 }[kind]
 	if Q.low: n = n * 6 / 10
 	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
 	for k in n:
@@ -166,7 +166,7 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 			amb_mat.set_shader_parameter("box", Vector3(90, 16, 70))
 		"fireflies":
 			amb_mat.set_shader_parameter("vel", Vector3(0.2, 0.1, 0.15)); amb_mat.set_shader_parameter("wobble", 1.2)
-			amb_mat.set_shader_parameter("size", 0.45); amb_mat.set_shader_parameter("blink", true); amb_mat.set_shader_parameter("amount", 1.0)
+			amb_mat.set_shader_parameter("size", 0.3); amb_mat.set_shader_parameter("blink", true); amb_mat.set_shader_parameter("amount", 1.0)
 			amb_mat.set_shader_parameter("col", Color(1.6, 1.8, 0.6)); amb_mat.set_shader_parameter("col2", Color(1.2, 1.9, 0.9))
 			amb_mat.set_shader_parameter("box", Vector3(90, 4, 70)); amb_mat.set_shader_parameter("y0", 0.4)
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = amb_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

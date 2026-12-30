@@ -33,10 +33,15 @@ void fragment() {
 	vec3 tx = texture(tex, UV).rgb;
 	if (tex_mul > 1.0) tx = (tx * 0.6 + texture(tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * UV * 0.37 + 0.21).rgb * 0.4) * tex_mul;
 	vec3 base = COLOR.rgb * (1.0 - edge * rim * patch_k) * tx;
+	// nature isn't one flat colour: broad lighter and darker drifts, and here and there a drier, yellower patch
+	float mv = texture(blob, UV * 0.42 + vec2(0.13, 0.71)).r;
+	float dry = smoothstep(0.62, 0.8, texture(blob, UV * 1.3 + vec2(0.57, 0.29)).r);
+	base *= 0.9 + 0.2 * mv;
+	base = mix(base, base * vec3(1.1, 1.03, 0.78), dry * 0.3);
 	if (mow > 0.0) {
+		// mown stripes: the light catches the grass laid one way, then the other - soft-edged, not painted on
 		float st = dot(UV, vec2(0.8, 0.6)) * 1.7;
-		float w = fwidth(st) * 1.2;
-		float band = smoothstep(0.5 - w, 0.5 + w, abs(fract(st) - 0.5) * 2.0);
+		float band = smoothstep(0.25, 0.75, abs(fract(st) - 0.5) * 2.0);
 		base *= 1.0 + mow * (band * 2.0 - 1.0);
 	}
 	if (k > 0.0) base = mix(base, patch_col.rgb * texture(patch_tex, UV * 1.7).rgb * patch_mul, k);
