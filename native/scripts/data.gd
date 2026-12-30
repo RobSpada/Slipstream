@@ -157,7 +157,7 @@ const PART_LABELS := { "bumperF": "Front bumper", "bumperR": "Rear bumper", "bon
 const TOD := {
 	"morning": { "name": "Morning", "sky": ["86b6dc", "f6e2c6"], "hemi": ["fff1e0", "6a6656", 0.8], "sun": ["ffd6a0", 1.55], "dir": [0.85, 0.42, 0.45], "fog": "e6d9c6", "fogK": [2.0, 5.6], "exp": 0.95, "mist": 0.5, "grade": [1.02, 1.0] },
 	"day": { "name": "Day", "sky": ["7fb4de", "e6eff2"], "hemi": ["e2efff", "6a6a56", 0.55], "sun": ["fff0d8", 1.55], "dir": [-0.75, 0.65, 0.45], "fog": "cfe1ea", "fogK": [2.6, 6.5], "exp": 0.92, "grade": [1.04, 1.0] },
-	"dusk": { "name": "Dusk", "sky": ["27396a", "f4a35a"], "hemi": ["ffdcc4", "2a2f45", 0.7], "sun": ["ffb27a", 1.75], "dir": [-0.95, 0.32, 0.25], "fog": "d2946c", "fogK": [2.2, 5.8], "exp": 1.0, "lights": true, "flood": 0.55, "grade": [1.0, 1.0] },
+	"dusk": { "name": "Dusk", "sky": ["5d79b2", "ffb26a"], "hemi": ["ffd9b8", "5c5050", 0.78], "sun": ["ffb070", 1.9], "dir": [-0.95, 0.24, 0.25], "fog": "f2b07c", "fogK": [2.4, 6.2], "exp": 0.97, "lights": true, "flood": 0.3, "grade": [1.06, 1.02] },
 	"night": { "name": "Night", "sky": ["040814", "18213c"], "hemi": ["5a6ca0", "05060a", 0.16], "sun": ["a9bcff", 0.28], "dir": [0.3, 1.0, -0.4], "fog": "0a0f1c", "fogK": [1.9, 4.6], "exp": 1.15, "lights": true, "flood": 1.0, "stars": true, "grade": [0.82, 1.1] },
 }
 const WX := {
@@ -265,7 +265,7 @@ func conditions(tod: String, wx: String) -> Dictionary:
 	C.grade = gr
 	if X.has("expK"): C.exp = T0.exp * X.expK
 	if C.wet: C.hemi_sky = C.hemi_sky.lerp(Color.html("b4bec8"), 0.3 if night else 0.7)
-	C.dark = 1.0 if night else (0.65 if tod == "dusk" else (0.3 if C.wet else 0.15))
+	C.dark = 1.0 if night else (0.38 if tod == "dusk" else (0.3 if C.wet else 0.15))
 	C.name = T0.name + ("" if wx == "clear" else " · " + X.name)
 	C.tod = tod; C.wx = wx
 	C.dir = Vector3(T0.dir[0], T0.dir[1], T0.dir[2]).normalized()

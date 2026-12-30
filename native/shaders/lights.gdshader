@@ -16,6 +16,10 @@ uniform vec4 refl_col = vec4(1.0, 0.15, 0.06, 1.0);
 uniform vec4 head_col = vec4(1.0, 0.95, 0.85, 1.0);
 uniform vec4 tail_col = vec4(1.0, 0.12, 0.06, 1.0);
 uniform vec4 beam_col = vec4(1.0, 0.93, 0.78, 0.5);
+// banked turns: the track is a bowl that curves up ahead of the car, so the pools bend up with it (x = rise per
+// metre squared, y = where the pools start, in the car's frame, z = a lift clear of the faceted banking) instead of
+// running into the tarmac
+uniform vec4 bend = vec4(0.0);
 
 varying vec4 v_col;
 varying float v_refl;
@@ -32,7 +36,9 @@ void vertex() {
 	v_refl = isR;
 	float a = on * mix(1.0, beam_col.a * COLOR.a, isB);
 	v_col = vec4(col, a);
-	vec4 wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
+	vec3 lv = VERTEX;
+	if (isB > 0.5) { float d = max(lv.x - bend.y, 0.0); lv.y += bend.x * d * d + bend.z * smoothstep(0.0, 3.0, d); }
+	vec4 wp = MODEL_MATRIX * vec4(lv, 1.0);
 	if (isR > 0.5) {
 		// reflection: flat on the road, along the world's z axis whichever way the car points
 		wp.xyz = vec3(wp.x + corner.x, 0.04, wp.z + corner.y);

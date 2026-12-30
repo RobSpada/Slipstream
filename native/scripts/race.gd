@@ -544,7 +544,7 @@ func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("rim", TH.get("rim", 0.1))
 	m.set_shader_parameter("mow", TH.get("mow", 0.07 if TH.tex == "grass" else 0.0))
 	m.set_shader_parameter("water_t", water_t)
-	var wk := 0.45 if W.night else (0.85 if W.tod == "dusk" else 1.0)
+	var wk := 0.45 if W.night else (0.95 if W.tod == "dusk" else 1.0)
 	var deep := Color.html(TH.get("water_col", "5aa6c8")) * wk; var shallow := Color.html("9ad8d6") * wk; var beach := Color.html(TH.get("shore", "ecd3a3")) * wk * (0.8 if W.wet else 1.0)
 	m.set_shader_parameter("w_deep", deep); m.set_shader_parameter("w_shallow", shallow); m.set_shader_parameter("w_beach", beach)
 	m.set_shader_parameter("w_glint", Color(1, 1, 1) * (0.5 if (W.night and not floodlit) else 0.9))
@@ -626,7 +626,7 @@ func _build_track() -> void:
 	var road: Material = _asphalt_mat()
 	_road_mat = road
 	# track surface colours; at night and dusk they're dimmed so the headlights and floodlights do the work
-	var dim := 0.5 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.5 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)
 	_dim = dim
 	var L := func(r: float, g: float, bb: float) -> Color: return Color(r * dim, g * dim, bb * dim)
 	var verge := gc * 1.08; verge.a = 1.0
@@ -739,7 +739,7 @@ func _build_track() -> void:
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
 	# gravel traps: real packed pebbles (tools: gen_gravel.py), laid in world space so they're never stretched
 	var gravel := vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
-	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in ([-1.0, 1.0] if T.kind == "road" else []):
 		strip(func(i): return [T.P(i, sg * (T.hw - 0.55)), T.P(i, sg * (T.hw - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		_kerbs3d(sg, kerb_a, kerb_b, road)
@@ -1331,7 +1331,7 @@ func _catch_fence(sg: float) -> void:
 
 func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 	if OS.get_cmdline_user_args().has("--nodress"): return
-	var dim := 0.5 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)
+	var dim := 0.5 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)
 	# ---- road wear: one see-through mesh
 	var V := PackedVector3Array(); var C := PackedColorArray()
 	var quad := func(a0: Vector2, a1: Vector2, b0: Vector2, b1: Vector2, h: float, ca: Color, cb: Color) -> void:
@@ -1611,7 +1611,7 @@ func _grass_logos(R: RandomNumberGenerator) -> void:
 	var m := StandardMaterial3D.new(); m.albedo_texture = tx_("grass_logos"); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; m.vertex_color_use_as_albedo = true; m.roughness = 1.0; toon(m); flat_lit(m)
 	var a := 0.8 * (0.7 if W.wet else 1.0)
-	var lc := (Color(0.92, 0.3, 0.24) if TH.biome == "desert" else Color(1, 1, 1)) * (0.45 if (W.night and not floodlit) else (0.85 if W.tod == "dusk" else 1.0)); lc.a = a
+	var lc := (Color(0.92, 0.3, 0.24) if TH.biome == "desert" else Color(1, 1, 1)) * (0.45 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)); lc.a = a
 	for key in cells:
 		var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray(); var Nn := PackedVector3Array()
 		for it in cells[key]:
@@ -1829,6 +1829,7 @@ func _add_lights(car: Car) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-L - 5, -1, -6), Vector3(2 * L + 21, 4, 12))   # billboards and pools reach past the mesh's own box
 	car.root.add_child(mi)
+	mat.set_shader_parameter("bend", Vector4(0.0, L + 0.15, 0.0, 0.0)); rig.bend = 0.0
 	rig.mi = mi; rig.mat = mat; rig.state = []; rig.refl_k = (0.25 + 0.5 * dk) if W.wet else 0.0
 	mat.set_shader_parameter("tex2", tx_("streak"))
 	car.rig = rig; car.lights_on = W.lights; car.night = W.night; car.dark = dk
@@ -2153,6 +2154,11 @@ func _update(dt: float) -> void:
 		var e: float = c.dmg.engine
 		if e < 0.6 and randf() < (0.6 - e) * 2.2 * dt * 30: fx.puff(c.x + cos(c.hd) * c.L2 * 0.6, c.y + sin(c.hd) * c.L2 * 0.6, 1.1, e < 0.3, c.vx, c.vy)
 		# steam off a cooking engine: white, from the bonnet
+		if bank_on and c.rig is Dictionary and c.rig.has("mat") and c.idx >= 0:
+			# how much the banking curves up ahead of this car (normal curvature of the bowl), for the headlight pools
+			var bk := 0.5 * sin(absf(T.bank[c.idx])) * absf(T.curv[c.idx]) * 3.4
+			if absf(bk - float(c.rig.bend)) > 0.0002 or (bk == 0.0 and float(c.rig.bend) != 0.0):
+				c.rig.bend = bk; (c.rig.mat as ShaderMaterial).set_shader_parameter("bend", Vector4(bk, c.L2 + 0.15, 0.3 if absf(T.bank[c.idx]) > 0.02 else 0.0, 0.0))
 		if c.steam > 0.05 and randf() < c.steam * dt * 40.0: fx.puff(c.x + cos(c.hd) * c.L2 * 0.55, c.y + sin(c.hd) * c.L2 * 0.55, 1.15, false, c.vx * 0.6, c.vy * 0.6)
 		if c.oil_new > 0: c.oil_new = 0; _oil_draw()
 		if Q.flag("thermdbg") and (c.is_player or c == cars[1]) and int(time * 60.0) % 300 == 0:
