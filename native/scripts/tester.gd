@@ -207,7 +207,10 @@ func _frames(n: int) -> void:
 
 func _shot_menu(which: String) -> void:
 	match which:
-		"garage": main.ui.garage()
+		"garage": main.ui.gtab = "car"; main.ui.garage()
+		"garage_setup": main.ui.gtab = "setup"; main.ui.garage()
+		"garage_repair": main.ui.gtab = "repair"; main.ui.garage()
+		"garage_up": main.ui.gtab = "upgrades"; main.ui.garage()
 		"quick": main.ui.quick()
 		"style_paint": main.ui.st_tab = "paint"; main.ui.style_screen()
 		"style_liv":

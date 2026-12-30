@@ -505,22 +505,32 @@ func condition_block(id: String) -> void:
 		body.add_child(lbl("Condition: perfect", 17, GOOD, fb)); return
 	var s := Car.summary(d); var qq := Save.repair_quote(id); var tot: int = qq.body + qq.wheels + qq.mech
 	var dc := func(v: float) -> Color: return GOOD if v < 0.2 else (YEL if v < 0.5 else (WARN if v < 0.8 else BAD))
-	for e in [["Body & aero", s.body], ["Wheels & suspension", s.wheel], ["Engine & steering", s.mech]]:
-		body.add_child(meter(e[0], 1.0 - e[1], dc.call(e[1]), "%d%%" % int(round((1.0 - e[1]) * 100))))
-	var rep := Save.damage_report(d, D.car_by_id(id))
-	for it in rep.lost: body.add_child(lbl("• " + it + " missing", 15, MUTED))
-	for it in rep.list: body.add_child(lbl("• " + it, 15, MUTED))
 	var drive := Save.driveable(d)
 	if not drive: body.add_child(lbl("Not driveable. Repair the engine or wheels before racing.", 15, BAD, fb, true))
-	var fx := HFlowContainer.new(); fx.add_theme_constant_override("h_separation", 8); fx.add_theme_constant_override("v_separation", 8); body.add_child(fx)
 	var after := func(): main_ref.refresh_show(); go(screen)
-	for e in [["body", "Body"], ["wheels", "Wheels"], ["mech", "Mechanical"]]:
-		if qq[e[0]] > 0: fx.add_child(btn("%s · %s" % [e[1], D.money(qq[e[0]])], func():
-			Save.do_repair(Save.S.current, e[0]); Sound.buy(); after.call(), "", Save.S.money < qq[e[0]], 15))
-	if tot > 0: fx.add_child(btn("Repair all · " + D.money(tot), func():
-		Save.do_repair(Save.S.current, "all"); Sound.buy(); after.call(), "primary", Save.S.money < tot, 15))
-	if not drive and Save.S.money < qq.mech + qq.wheels: fx.add_child(btn("Insurance patch-up · free", func():
-		Save.patch_up(Save.S.current); after.call(), "", false, 15))
+	# the main action first: fix everything in one tap
+	if tot > 0:
+		var ra := btn("Repair all · " + D.money(tot), func():
+			Save.do_repair(Save.S.current, "all"); Sound.buy(); after.call(), "primary", Save.S.money < tot, 17)
+		ra.custom_minimum_size = Vector2(0, 50); body.add_child(ra)
+	if not drive and Save.S.money < qq.mech + qq.wheels:
+		body.add_child(btn("Insurance patch-up · free", func(): Save.patch_up(Save.S.current); after.call(), "", false, 15))
+	# one row per system: its health and its own repair button
+	var rep := Save.damage_report(d, D.car_by_id(id))
+	for e in [["body", "Body & aero", s.body], ["wheels", "Wheels & suspension", s.wheel], ["mech", "Engine & steering", s.mech]]:
+		var row := hbox(10); body.add_child(row)
+		var m := meter(e[1], 1.0 - e[2], dc.call(e[2]), "%d%%" % int(round((1.0 - e[2]) * 100))); m.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(m)
+		var q: int = qq[e[0]]
+		var rb := btn(D.money(q) if q > 0 else "OK", func():
+			Save.do_repair(Save.S.current, e[0]); Sound.buy(); after.call(), "", q <= 0 or Save.S.money < q, 14)
+		rb.custom_minimum_size = Vector2(110, 40); row.add_child(rb)
+	# the details, compact: what is gone, and what is hurt
+	if rep.lost.size() > 0:
+		h4("Missing parts")
+		body.add_child(lbl(", ".join(rep.lost), 14, MUTED, null, true))
+	if rep.list.size() > 0:
+		h4("Damage")
+		for it in rep.list: body.add_child(lbl("• " + it, 14, MUTED, null, true))
 
 # ---------------- progression ----------------
 func level_bar() -> Control:
@@ -761,38 +771,114 @@ func rewards_block(rep: Dictionary, cash: int) -> void:
 		body.add_child(lbl("LEVEL %d!  +%s%s" % [L.lv, D.money(L.cash), ("  · unlocked " + ", ".join(L.items)) if not L.items.is_empty() else ""], 18, MAG_HI, fi, true))
 	body.add_child(level_bar())
 
+var gtab := "car"
+const SETUP_ROWS := [
+	["gear", "Gearing", "Short · quicker off the corners", "Long · higher top speed"],
+	["aero", "Downforce", "Low · less drag, faster straights", "High · more grip in the turns"],
+	["bias", "Brake bias", "Rear · turns in on the brakes", "Front · stable, pushes on"],
+	["press", "Tyre pressure", "Low · more grip, more heat & wear", "High · less grip, lasts longer"],
+]
+const SETUP_PRESETS := [
+	["Balanced", { "gear": 0.5, "aero": 0.5, "bias": 0.55, "press": 0.5 }],
+	["Oval", { "gear": 0.75, "aero": 0.25, "bias": 0.55, "press": 0.5 }],
+	["Twisty", { "gear": 0.25, "aero": 0.75, "bias": 0.5, "press": 0.5 }],
+	["Wet", { "gear": 0.5, "aero": 1.0, "bias": 0.6, "press": 0.25 }],
+]
+
+func car_setup(id: String) -> Dictionary:
+	var c: Dictionary = Save.S.cars[id]
+	if not c.has("setup") or not (c.setup is Dictionary): c["setup"] = (SETUP_PRESETS[0][1] as Dictionary).duplicate()
+	return c.setup
+
 func garage() -> void:
 	screen = "garage"; style_msg = ""; layout("Garage", "title")
 	var id: String = Save.S.current; var c: Dictionary = Save.S.cars[id]; var spec := D.car_by_id(id)
 	var th := hbox(10); th.add_child(lbl(spec.name, 26, INK, fi)); th.add_child(lbl(spec.cls, 15, MUTED)); body.add_child(th)
-	var stb := btn("Paint & style  ›", style_screen, "primary", false, 17); stb.custom_minimum_size = Vector2(0, 50); body.add_child(stb)
-	condition_block(id)
-	h4("Performance")
-	for st in Save.car_stats(id, c.up): body.add_child(meter(st[0], st[1]))
-	h4("Upgrades")
-	body.add_child(lbl("Rivals fit the same parts as you, so every race stays a fair fight.", 13, MUTED, null, true))
-	for u in D.UPGRADES:
-		var lv: int = c.up[u.id]; var cost := Save.up_cost(id, lv); var mx := lv >= D.MAX_UP
-		var row := hbox(10); body.add_child(row)
-		var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(col)
-		var t := hbox(8); t.add_child(lbl(u.name, 17, INK, fb)); t.add_child(pips(lv, D.MAX_UP)); col.add_child(t)
-		col.add_child(lbl(u.desc, 13, MUTED))
-		row.add_child(btn("Maxed" if mx else D.money(cost), func():
-			if Save.S.money >= cost and c.up[u.id] < D.MAX_UP:
-				Save.S.money -= cost; Sound.buy(); c.up[u.id] += 1; Save.save(); garage(), "", mx or Save.S.money < cost, 15))
-	h4("Showroom")
-	for cs in D.CARS:
-		var own: bool = Save.S.cars.has(cs.id); var cur: bool = cs.id == id
-		var row := hbox(10); body.add_child(row)
-		var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(col)
-		col.add_child(lbl(cs.name, 17, INK, fb))
-		col.add_child(lbl("%s · %d kW · %s" % [cs.cls, cs.power, "AWD" if cs.drive == "A" else ("FWD" if cs.drive == "F" else "RWD")], 13, MUTED))
-		if cur: row.add_child(lbl("Driving", 15, MAG, fb))
-		elif own: row.add_child(btn("Drive", func():
-			Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "", false, 15))
-		else: row.add_child(btn(D.money(cs.price), func():
-			if Save.S.money >= cs.price:
-				Save.S.money -= cs.price; Sound.buy(); Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": c.paint }; Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "primary", Save.S.money < cs.price, 15))
+	# tabs: one job per page - nothing buried under a long list
+	var dmg_on: bool = c.dmg != null and Save.repair_quote(id).body + Save.repair_quote(id).wheels + Save.repair_quote(id).mech > 0
+	chips([["car", "Car"], ["repair", "Repair" + (" •" if dmg_on else "")], ["upgrades", "Upgrades"], ["setup", "Setup"], ["cars", "Showroom"]], gtab, func(t): gtab = t; scroll_of[screen] = 0; garage())
+	match gtab:
+		"car":
+			var stb := btn("Paint & style  ›", style_screen, "primary", false, 17); stb.custom_minimum_size = Vector2(0, 50); body.add_child(stb)
+			h4("Performance")
+			for st in Save.car_stats(id, c.up): body.add_child(meter(st[0], st[1]))
+			h4("Condition")
+			if c.dmg == null: body.add_child(lbl("Perfect - ready to race", 17, GOOD, fb))
+			else:
+				var sm := Car.summary(c.dmg)
+				var dc := func(v: float) -> Color: return GOOD if v < 0.2 else (YEL if v < 0.5 else (WARN if v < 0.8 else BAD))
+				for e in [["Body & aero", sm.body], ["Wheels & suspension", sm.wheel], ["Engine & steering", sm.mech]]:
+					body.add_child(meter(e[0], 1.0 - e[1], dc.call(e[1]), "%d%%" % int(round((1.0 - e[1]) * 100))))
+				if dmg_on:
+					var rb := btn("Go to repairs  ›", func(): gtab = "repair"; garage(), "", false, 16); rb.custom_minimum_size = Vector2(0, 46); body.add_child(rb)
+			h4("Setup")
+			var su := car_setup(id)
+			body.add_child(lbl(_setup_summary(su), 14, MUTED, null, true))
+		"repair": condition_block(id)
+		"upgrades":
+			body.add_child(lbl("Rivals fit the same parts as you, so every race stays a fair fight.", 13, MUTED, null, true))
+			for u in D.UPGRADES:
+				var lv: int = c.up[u.id]; var cost := Save.up_cost(id, lv); var mx := lv >= D.MAX_UP
+				var row := hbox(10); body.add_child(row)
+				var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(col)
+				var t := hbox(8); t.add_child(lbl(u.name, 17, INK, fb)); t.add_child(pips(lv, D.MAX_UP)); col.add_child(t)
+				col.add_child(lbl(u.desc, 13, MUTED))
+				row.add_child(btn("Maxed" if mx else D.money(cost), func():
+					if Save.S.money >= cost and c.up[u.id] < D.MAX_UP:
+						Save.S.money -= cost; Sound.buy(); c.up[u.id] += 1; Save.save(); garage(), "", mx or Save.S.money < cost, 15))
+		"setup": _setup_tab(id)
+		"cars":
+			for cs in D.CARS:
+				var own: bool = Save.S.cars.has(cs.id); var cur: bool = cs.id == id
+				var row := hbox(10); body.add_child(row)
+				var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(col)
+				col.add_child(lbl(cs.name, 17, INK, fb))
+				col.add_child(lbl("%s · %d kW · %s" % [cs.cls, cs.power, "AWD" if cs.drive == "A" else ("FWD" if cs.drive == "F" else "RWD")], 13, MUTED))
+				if cur: row.add_child(lbl("Driving", 15, MAG, fb))
+				elif own: row.add_child(btn("Drive", func():
+					Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "", false, 15))
+				else: row.add_child(btn(D.money(cs.price), func():
+					if Save.S.money >= cs.price:
+						Save.S.money -= cs.price; Sound.buy(); Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": c.paint }; Save.S.current = cs.id; Save.save(); main_ref.refresh_show(); garage(), "primary", Save.S.money < cs.price, 15))
+
+func _setup_summary(su: Dictionary) -> String:
+	var gname := func(v: float, a: String, b: String) -> String: return a if v < 0.4 else (b if v > 0.6 else "medium")
+	return "Gears %s · downforce %s · brakes %d%% front · tyres %s" % [gname.call(su.gear, "short", "long"), gname.call(su.aero, "low", "high"), int(round(su.bias * 100)), gname.call(su.press, "soft", "hard")]
+
+## the car's setup: four settings in five steps each, presets, and a word on what suits what
+func _setup_tab(id: String) -> void:
+	var su := car_setup(id)
+	body.add_child(lbl("Tune the car for the track. Rivals set their cars up for each circuit too.", 13, MUTED, null, true))
+	h4("Presets")
+	var pre := []
+	for p in SETUP_PRESETS: pre.append([p[0], p[0]])
+	var curp := ""
+	for p in SETUP_PRESETS:
+		var same := true
+		for k in p[1]: if absf(float(p[1][k]) - float(su.get(k, 0.5))) > 0.01: same = false
+		if same: curp = p[0]
+	chips(pre, curp, func(nm):
+		for p in SETUP_PRESETS: if p[0] == nm: Save.S.cars[id].setup = (p[1] as Dictionary).duplicate()
+		Sound.click(); Save.save(); garage())
+	for r in SETUP_ROWS:
+		h4(r[1])
+		var row := hbox(6); body.add_child(row)
+		var steps := [0.0, 0.25, 0.5, 0.75, 1.0] if r[0] != "bias" else [0.4, 0.475, 0.55, 0.625, 0.7]
+		var v: float = su.get(r[0], 0.5)
+		for k in steps.size():
+			var sv: float = steps[k]
+			var on := absf(sv - v) < 0.02
+			var b := btn(str(k + 1) if r[0] != "bias" else "%d%%" % int(round(sv * 100)), func():
+				Save.S.cars[id].setup[r[0]] = sv; Sound.click(); Save.save(); garage(), "primary" if on else "dark", false, 15)
+			b.custom_minimum_size = Vector2(0, 42); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(b)
+		var ends := hbox(10); body.add_child(ends)
+		var l1 := lbl(r[2], 12, MUTED); l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ends.add_child(l1)
+		var l2 := lbl(r[3], 12, MUTED); l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; ends.add_child(l2)
+	h4("Tips")
+	for t in ["Ovals: long gears and low downforce - the draft does the rest.", "Twisty circuits and rally stages: short gears, more downforce.",
+		"Rain: high downforce, softer tyres, a touch more front brake.", "Tyres too hot? Raise the pressure. Too cold? Lower it."]:
+		body.add_child(lbl("• " + t, 13, MUTED, null, true))
 
 ## each game type has its own ladder of series: how far up it the player is (0 = only the first series open)
 func _unl(kind: String) -> int:
@@ -907,7 +993,7 @@ func race_champ() -> void:
 	# (a car that can't be driven doesn't go out: it would be a DNF on the grid)
 	if not Save.driveable(Save.S.cars[Save.S.current].dmg): garage(); return
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var rd: Dictionary = t.rounds[ch.round]; var c: Dictionary = Save.S.cars[Save.S.current]
-	var me := { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(Save.S.cars[Save.S.current]) }
+	var me := { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": c.dmg, "style": Progress.style_of(Save.S.cars[Save.S.current]), "setup": car_setup(Save.S.current) }
 	var ais := []
 	for d in ch.drivers: ais.append(d.duplicate())
 	var order: Array
@@ -999,7 +1085,7 @@ var tsel := "harbour"
 
 func _you() -> Dictionary:
 	var c: Dictionary = Save.S.cars[Save.S.current]
-	return { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(c) }
+	return { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(c), "setup": car_setup(Save.S.current) }
 
 func _medal_lbl(m: int, sz := 15) -> Label:
 	return lbl(Trial.MEDALS[m] if m > 0 else "No medal", sz, Color.html(Trial.MEDAL_COL[m]) if m > 0 else MUTED, fb)
@@ -1166,6 +1252,6 @@ func _quick_go() -> void:
 		var grid := []
 		var nr := D.rivals_for(q.get("kind", "road"))
 		for k in nr: grid.append({ "name": names[k], "carId": t.ai[randi() % t.ai.size()], "color": cols[k % cols.size()], "up": up, "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]) })
-		grid.insert(4 if nr < 12 else 9, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]) })
+		grid.insert(4 if nr < 12 else 9, { "name": "You", "isPlayer": true, "carId": Save.S.current, "color": c.paint, "up": c.up, "dmg": null, "style": Progress.style_of(Save.S.cars[Save.S.current]), "setup": car_setup(Save.S.current) })
 		start_race.emit({ "mode": "quick", "trackId": q.track, "laps": q.laps, "grid": grid,
 			"weather": D.random_weather() if q.wx == "random" else q.wx, "time": D.random_time() if q.tm == "random" else q.tm })
