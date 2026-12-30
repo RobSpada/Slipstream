@@ -82,7 +82,7 @@ func start(c: Dictionary, hud_node) -> void:
 		var sc := Color.html(TH.get("surf", "c4ab84")); dc = sc.lerp(Color(1, 1, 1), 0.35 if T.def.get("surface", "") == "snow" else 0.1)
 	fx.dust_col = dc * (0.5 if (W.night and not floodlit) else 1.0) * (0.8 if W.wet else 1.0); fx.dust_heavy = (TH.biome == "desert" or T.kind == "rally") and not W.wet
 	fx.make_ambient(TH.biome, W)
-	trial = cfg.get("mode", "") in ["trial", "daily"]
+	trial = cfg.get("mode", "") in ["trial", "daily", "qualy"]
 	await _step(0.76, "Rolling the cars out")
 	_build_cars()
 	if trial: _setup_ghost()
@@ -2304,6 +2304,11 @@ func _trial_lap(lt: float) -> void:
 	if not tg.is_empty():
 		var m := Trial.medal_of(lt, tg)
 		if m > 0: line += " · " + Trial.MEDALS[m]
+	# qualifying: where the best lap so far would put you on the grid
+	if cfg.has("qtimes"):
+		var gp := 1
+		for qt in cfg.qtimes: if float(qt) < run_best: gp += 1
+		line = "Lap %s · P%d on the grid" % [D.fmt_time(lt), gp]
 	hud.toast(line, 0)
 
 func _ghost_show() -> void:

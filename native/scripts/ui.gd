@@ -976,6 +976,10 @@ func champ(ti: int) -> void:
 		body.add_child(lbl("%s · %s" % [_tod_name(pl.time), _wx_name(pl.weather)], 16, INK, fb))
 		var du: Array = ch.get("duel", [0, 0])
 		body.add_child(lbl("Rival: %s · %d pts · duel %d – %d" % [rv, ch.pts.get(rv, 0), du[0], du[1]], 15, MAG_HI, fb))
+		var qd: bool = pl.has("qgrid")
+		if kind_is_rally(t): pass
+		elif qd: body.add_child(lbl("Qualified P%d%s" % [(pl.qgrid as Array).find("You") + 1, (" · " + D.fmt_time(pl.qlap)) if float(pl.get("qlap", 0.0)) > 0.0 else ""], 15, GOOD, fb))
+		else: body.add_child(lbl("Qualify for a better grid slot - or skip it and start in reverse points order.", 14, MUTED, null, true))
 		h4("Sponsor objectives")
 		for oid in pl.obj: body.add_child(_obj_row(Progress.obj_text(oid, rv), Progress.obj_bonus(oid, D.PRIZES[0] * t.mult), null))
 		h4("Standings"); standings(ch)
@@ -998,10 +1002,19 @@ func champ(ti: int) -> void:
 		body.add_child(btn("Abandon it and start this one", func():
 			Save.S.champ = null; Save.save(); champ(ti)))
 	else:
-		body.add_child(pin(big("Race round %d" % (ch.round + 1) if in_this else "Start championship", func():
+		var can: bool = Save.driveable(Save.S.cars[id].dmg)
+		var act := hbox(10)
+		var pl2 = ch.get("next") if in_this else null
+		var qdone: bool = pl2 is Dictionary and pl2.has("qgrid")
+		if in_this and t.get("kind", "road") != "rally" and not qdone:
+			var qb := big("Qualify", qualify_go, false, not can); qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(qb)
+		var rb := big(("Race round %d" % (ch.round + 1)) if in_this else "Start championship", func():
 			if not in_this: new_champ(ti)
-			race_champ(), true, not Save.driveable(Save.S.cars[id].dmg))))
+			race_champ(), true, not can)
+		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(rb)
+		body.add_child(pin(act))
 
+func kind_is_rally(t: Dictionary) -> bool: return t.get("kind", "road") == "rally"
 func _tod_name(t: String) -> String: return { "day": "Midday", "morning": "Morning", "dusk": "Dusk", "night": "Night" }.get(t, t.capitalize())
 func _wx_name(w: String) -> String: return { "clear": "clear skies", "overcast": "overcast", "rain": "rain - wet track" }.get(w, w)
 
@@ -1014,6 +1027,65 @@ func _obj_row(text: String, cash: int, ok) -> Control:
 	h.add_child(lbl(("+" if ok != false else "") + D.money(cash), 15, YEL if ok != false else MUTED, fi))
 	return h
 
+## career qualifying: two laps alone (an out-lap and a flying lap - the best one counts); the rivals' times come
+## from the reference lap for their car, their skill and their upgrades, so the grid is set by how quick you were
+func _qual_times(ch: Dictionary, rd: Dictionary, pl: Dictionary) -> Dictionary:
+	if pl.has("qrivals"): return pl.qrivals
+	var t: Dictionary = D.TIERS[ch.tier]; var out := {}
+	var rng := RandomNumberGenerator.new(); rng.seed = hash(str(ch.get("seed", 0)) + "q" + str(ch.round))
+	for d in ch.drivers:
+		var tg := Trial.targets(rd.track, d.carId, pl.weather, pl.time)
+		out[d.name] = tg[1] * (1.12 - 0.14 * float(d.skill)) * (1.0 - 0.012 * float(t.aiUp)) * (1.0 + rng.randf_range(-0.008, 0.008))
+	pl["qrivals"] = out
+	return out
+
+func qualify_go() -> void:
+	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var rd: Dictionary = t.rounds[ch.round]
+	var pl := Progress.round_plan(ch, D.track_by_id(rd.track).get("kind", "road") == "oval")
+	var qt := _qual_times(ch, rd, pl); Save.save()
+	var times: Array = qt.values(); times.sort()
+	var me := _you(); me.dmg = Save.S.cars[Save.S.current].dmg
+	if main_ref: main_ref.again = qualify_go
+	start_race.emit({ "mode": "qualy", "trackId": rd.track, "laps": 2, "grid": [me], "weather": pl.weather, "time": pl.time, "qtimes": times, "pb": 0.0 })
+
+func after_qualy(cfg: Dictionary, out: Dictionary, home := false) -> void:
+	var ch = Save.S.champ
+	if ch == null: title(); return
+	Save.S.cars[Save.S.current].dmg = out.dmg
+	var qq := Save.repair_quote(Save.S.current)
+	if qq.body + qq.wheels + qq.mech == 0 and (out.dmg.dents as Array).is_empty(): Save.S.cars[Save.S.current].dmg = null
+	var lap: float = out.get("run_best", 0.0)
+	var pl: Dictionary = ch.next
+	var rows := []
+	for n in pl.qrivals: rows.append([n, float(pl.qrivals[n])])
+	rows.append(["You", lap if lap > 0.0 else 9999.0])
+	rows.sort_custom(func(a, b): return a[1] < b[1])
+	var grid := []
+	for r in rows: grid.append(r[0])
+	pl["qgrid"] = grid; pl["qlap"] = lap
+	Save.save()
+	if home: champ(ch.tier); return
+	screen = "title"; layout("Qualifying", "")
+	var gp := grid.find("You") + 1
+	var head := hbox(18); body.add_child(head)
+	head.add_child(_plate("P%d" % gp, MAG if gp > 3 else YEL, 56, Color.WHITE if gp > 3 else Color("1f2236")))
+	var hv := VBoxContainer.new(); hv.alignment = BoxContainer.ALIGNMENT_CENTER; head.add_child(hv)
+	hv.add_child(lbl("POLE POSITION!" if gp == 1 else "YOU START P%d" % gp, 22, Color.WHITE, fi))
+	hv.add_child(lbl(("Best lap " + D.fmt_time(lap)) if lap > 0.0 else "No lap set - you start at the back", 15, MUTED, fb))
+	h4("Grid")
+	var pole: float = rows[0][1]
+	for k in rows.size():
+		var me: bool = rows[k][0] == "You"
+		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _sb(MAG.darkened(0.25) if me else Color(1, 1, 1, 0.04), 12, 8, SK)); body.add_child(card)
+		var r := hbox(10); card.add_child(r)
+		var pn := lbl(str(k + 1), 16, Color.WHITE if me else MUTED, fi); pn.custom_minimum_size = Vector2(26, 0); r.add_child(pn)
+		var nm := lbl("YOU" if me else rows[k][0], 16, Color.WHITE, fi if me else fb); nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r.add_child(nm)
+		var tv: float = rows[k][1]
+		r.add_child(lbl("—" if tv > 9000.0 else (D.fmt_time(tv) if k == 0 else "+%.3f" % (tv - pole)), 15, INK, fb))
+	var act := hbox(10); body.add_child(pin(act))
+	var nb := big("Race round %d" % (ch.round + 1), race_champ, true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
+	var gb := big("Garage", garage); gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(gb)
+
 func race_champ() -> void:
 	if Save.S.champ == null: title(); return
 	if main_ref: main_ref.again = race_champ   # (race again = this round over, from the car as it was)
@@ -1024,7 +1096,15 @@ func race_champ() -> void:
 	var ais := []
 	for d in ch.drivers: ais.append(d.duplicate())
 	var order: Array
-	if ch.round == 0:
+	var qpl = ch.get("next")
+	if qpl is Dictionary and int(qpl.get("round", -1)) == int(ch.round) and qpl.has("qgrid"):
+		# qualified: the grid as it was set
+		var by := { "You": me }
+		for a in ais: by[a.name] = a
+		order = []
+		for n in qpl.qgrid: if by.has(n): order.append(by[n])
+		for a in ais: if not order.has(a): order.append(a)
+	elif ch.round == 0:
 		ais.shuffle(); order = ais; order.insert(mini(4 if ais.size() < 12 else 9, order.size()), me)
 	else:
 		order = ais + [me]; order.sort_custom(func(a, b): return ch.pts[a.name] < ch.pts[b.name])
@@ -1087,6 +1167,26 @@ func results(out: Dictionary, info: Dictionary) -> void:
 	hv.add_child(lbl(("RETIRED" if out.dnf else (["WINNER!", "SECOND", "THIRD"][out.playerPos - 1] if out.playerPos <= 3 else "FINISHED")), 22, Color.WHITE, fi))
 	if out.best != null: hv.add_child(lbl("Best lap " + D.fmt_time(out.best), 15, MUTED, fb))
 	if info.mode == "career": hv.add_child(lbl("No prize money" if out.dnf else "+" + D.money(info.earned), 22, YEL, fi))
+	# the race in numbers: where you started, places made, passes, laps led, damage
+	if out.has("stats"):
+		var st: Dictionary = out.stats
+		var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+		var gain: int = int(st.grid) - int(st.pos)
+		var chips_s := [["Started P%d" % int(st.grid), INK]]
+		if not out.dnf: chips_s.append([("+%d places" % gain) if gain > 0 else (("%d places" % gain) if gain < 0 else "Held position"), GOOD if gain > 0 else (BAD if gain < 0 else INK)])
+		chips_s.append(["%d overtakes" % int(st.overtakes), INK])
+		if int(st.get("led", 0)) > 0: chips_s.append(["Led %d lap%s" % [int(st.led), "" if int(st.led) == 1 else "s"], YEL])
+		if bool(st.fastest): chips_s.append(["Fastest lap", Color("c58cff")])
+		if int(st.get("perfect", 0)) > 0: chips_s.append(["Perfect stop", GOOD])
+		chips_s.append(["Damage %d%%" % int(round(float(st.dmg) * 100)), GOOD if float(st.dmg) < 0.15 else (YEL if float(st.dmg) < 0.4 else BAD)])
+		for cs in chips_s:
+			var pc := PanelContainer.new(); pc.add_theme_stylebox_override("panel", _sb(Color(1, 1, 1, 0.06), 10, 8, SK)); f.add_child(pc)
+			pc.add_child(lbl(cs[0], 14, cs[1], fb))
+	if info.get("objs", []).size() > 0:
+		h4("Sponsor objectives")
+		for o in info.objs: body.add_child(_obj_row(o.text, o.cash, o.ok))
+		var du: Array = info.get("duel", [0, 0])
+		body.add_child(lbl("Season duel with %s: you %d – %d" % [info.rival, du[0], du[1]], 14, MUTED, fb))
 	h4("Classification")
 	for r in out.results:
 		var me: bool = r.isPlayer
@@ -1100,11 +1200,6 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else ("Running" if out.dnf else "+1 lap")), 15, INK, fb))
 		if info.mode == "career":
 			var pt := lbl(str(0 if r.dnf else D.points_for(r.pos)), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
-	if info.get("objs", []).size() > 0:
-		h4("Sponsor objectives")
-		for o in info.objs: body.add_child(_obj_row(o.text, o.cash, o.ok))
-		var du: Array = info.get("duel", [0, 0])
-		body.add_child(lbl("Season duel with %s: you %d – %d" % [info.rival, du[0], du[1]], 14, MUTED, fb))
 	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
 	h4("Damage this race")
 	var rep: Dictionary = out.report

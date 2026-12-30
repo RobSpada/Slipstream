@@ -87,6 +87,8 @@ var skip_results := false
 func _end(cfg: Dictionary, out: Dictionary) -> void:
 	_cleanup(); _back_to_menu()
 	var home := skip_results; skip_results = false
+	if cfg.mode == "qualy":
+		ui.after_qualy(cfg, out, home); return
 	if cfg.mode in ["trial", "daily"]:
 		_end_trial(cfg, out, home); return
 	var cash := 0

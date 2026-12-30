@@ -389,7 +389,7 @@ func _draw_hud() -> void:
 	var x0 := 10 * u; var y0 := 10 * u
 	# --- top-left: one timing strip - the position block, then LAP · TIME · GAP in measured columns (labels over
 	# values, every column as wide as its widest text, so nothing can run into anything else however long the race) ---
-	var pos_s := ("DAILY" if race.cfg.mode == "daily" else "TRIAL") if race.trial else "P%d" % info.pos
+	var pos_s := ({ "daily": "DAILY", "qualy": "QUALI" }.get(race.cfg.mode, "TRIAL")) if race.trial else "P%d" % info.pos
 	var pk := 1.0 + 0.18 * maxf(0.0, 1.0 - pos_t * 3.0)
 	var psz := int(26 * u)
 	var pw: float = font_i.get_string_size(pos_s, HORIZONTAL_ALIGNMENT_LEFT, -1, psz).x

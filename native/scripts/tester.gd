@@ -85,9 +85,28 @@ func _ready() -> void:
 						var cz = R.caution; var ld: Car = R.order()[0]
 						print("  CS t=%.0f lead %s laps %d/%d | you laps %d spd %.1f pit %d towed %s | cz %s" % [R.time, ld.name, ld.laps, R.cfg.laps, R.player.laps, R.player.speed, R.player.pit, str(R.player.towed), ("ph%d pc%d t%.0f %s" % [cz.phase, cz.pc_state, cz.t_phase, cz.status()]) if cz != null else "-"])
 				print("CAREER tier %d round %d (%s): %s, money %+d, xp level %d" % [ti, rnd + 1, trk, "ok" if ok else "DID NOT FINISH", Save.S.money - m0, Progress.level()])
+				if argv.has("--rshot") and rnd == 0: await _frames(20); await _snap("results_career")
 				if not ok: print("  player laps=%d/%d idx=%d spd=%.1f wrecked=%s finished=%s t=%.1f lat=%.1f" % [R.player.laps, R.cfg.laps, R.player.idx, R.player.speed, R.player.wrecked, R.player.finished, R.time, R.T.lateral_at(R.player.idx, R.player.x, R.player.y)])
 				if not ok: break
 			print("CAREER tier %d done: champ cleared=%s unlocked=%d unl=%s won=%s" % [ti, str(Save.S.champ == null), Save.S.unlocked, JSON.stringify(Save.S.get("unl", {})), JSON.stringify(Save.S.won)])
+	elif args.has("qualtest"):
+		Save.reset(); Save.S.opt.tut = true; Save.S.money = 50000
+		var ti := int(args.qualtest) if str(args.qualtest) not in ["", "true"] else 0
+		main.ui.new_champ(ti); main.ui.champ(ti); await _frames(20); await _snap("champ_pre")
+		main.ui.qualify_go(); await _frames(3)
+		var wt := 0
+		while (main.race == null or not main.race.active) and wt < 3000: await get_tree().process_frame; wt += 1
+		var R: Race = main.race; R.active = false
+		var bot := AIDriver.new(R.player, R.T, 0.9); bot.set_pace(0.8, true); R.ais.append(bot)
+		var steps := 0
+		while steps < 60 * 400:
+			R._update(1.0 / 60.0); steps += 1
+			if R.done and R.end_timer <= 0.05: break
+			if steps % 600 == 0: await get_tree().process_frame
+		print("QUAL run_best %.2f laps %d time %.1f laptimes %s qtimes %s" % [R.run_best, R.player.laps, R.time, str(R.lap_times), str(R.cfg.qtimes)])
+		R.active = true; R.finish_race(); await _frames(30); await _snap("qual_res")
+		print("QUAL grid ", Save.S.champ.next.qgrid)
+		main.ui.champ(ti); await _frames(20); await _snap("champ_post")
 	elif args.has("tutshot"):
 		Save.S.opt.tut = false; main.ui.welcomed = false; main.ui.title(); await _frames(20); await _snap("welcome")
 	elif args.has("settings"):
