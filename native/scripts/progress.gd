@@ -273,3 +273,77 @@ static func award(s: Dictionary, tier_mult := 1.0) -> Dictionary:
 	add_xp(tot + extra_xp, rep)
 	Save.save()
 	return rep
+
+# ---------------- career: sponsor objectives and the season rival ----------------
+# Each career round carries three sponsor objectives, paid on top of prize money: always "beat your rival", plus
+# two drawn for the round (seeded, so they don't change when you leave the screen and come back).
+const OBJ := [
+	["podium", "Finish on the podium", 0.3],
+	["top5", "Finish in the top 5", 0.15],
+	["clean", "Finish with under 15% damage", 0.18],
+	["gain", "Gain 3 places from your grid slot", 0.18],
+	["pass", "Make 5 overtakes", 0.15],
+	["lead", "Lead a lap at the line", 0.22],
+	["fast", "Set the fastest lap", 0.22],
+	["perfect", "Hit a PERFECT pit stop", 0.2],
+]
+
+## the season's rival: the quickest driver in the field (picked once, kept in the save)
+static func rival_of(ch: Dictionary) -> String:
+	if str(ch.get("rival", "")) != "": return ch.rival
+	var best := ""; var bs := -1.0
+	for d in ch.drivers:
+		if float(d.get("skill", 0.0)) > bs: bs = float(d.get("skill", 0.0)); best = d.name
+	ch["rival"] = best
+	return best
+
+## the next round's plan (weather, time of day, objectives), made once per round
+static func round_plan(ch: Dictionary, oval: bool) -> Dictionary:
+	var pl = ch.get("next")
+	if pl is Dictionary and int(pl.get("round", -1)) == int(ch.round): return pl
+	var rng := RandomNumberGenerator.new(); rng.seed = hash(str(ch.tier) + ":" + str(ch.round) + ":" + str(ch.get("seed", 0)))
+	var pool := []
+	for o in OBJ:
+		if o[0] == "perfect" and not oval: continue
+		pool.append(o[0])
+	for k in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, k); var tmp = pool[k]; pool[k] = pool[j]; pool[j] = tmp
+	# (podium and top 5 together would just pay twice for one result)
+	var pick := []
+	for id in pool:
+		if pick.size() >= 2: break
+		if (id == "podium" and pick.has("top5")) or (id == "top5" and pick.has("podium")): continue
+		pick.append(id)
+	var r := rng.randf(); var wx := "clear" if r < 0.55 else ("overcast" if r < 0.78 else "rain")
+	r = rng.randf(); var tod := "day" if r < 0.4 else ("morning" if r < 0.6 else ("dusk" if r < 0.8 else "night"))
+	pl = { "round": int(ch.round), "weather": wx, "time": tod, "obj": ["rival"] + pick }
+	ch["next"] = pl
+	return pl
+
+static func obj_text(id: String, rival: String) -> String:
+	if id == "rival": return "Finish ahead of your rival, " + rival
+	for o in OBJ: if o[0] == id: return o[1]
+	return id
+
+static func obj_bonus(id: String, win_prize: float) -> int:
+	var f := 0.25
+	for o in OBJ: if o[0] == id: f = o[2]
+	return int(round(win_prize * f / 50.0)) * 50
+
+## did this race meet the objective? (s = the race stats, out = the race result)
+static func obj_met(id: String, s: Dictionary, out: Dictionary, rival: String) -> bool:
+	if out.dnf: return false
+	match id:
+		"podium": return int(s.pos) <= 3
+		"top5": return int(s.pos) <= 5
+		"clean": return float(s.dmg) < 0.15
+		"gain": return int(s.pos) <= int(s.grid) - 3
+		"pass": return int(s.overtakes) >= 5
+		"lead": return int(s.get("led", 0)) >= 1
+		"fast": return bool(s.fastest)
+		"perfect": return int(s.get("perfect", 0)) >= 1
+		"rival":
+			for r in out.results:
+				if r.name == rival: return r.dnf or int(r.pos) > int(s.pos)
+			return true
+	return false

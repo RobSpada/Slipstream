@@ -211,6 +211,9 @@ func _shot_menu(which: String) -> void:
 		"garage_setup": main.ui.gtab = "setup"; main.ui.garage()
 		"garage_repair": main.ui.gtab = "repair"; main.ui.garage()
 		"garage_up": main.ui.gtab = "upgrades"; main.ui.garage()
+		"champ":
+			if Save.S.champ == null: main.ui.new_champ(0)
+			main.ui.champ(Save.S.champ.tier)
 		"quick": main.ui.quick()
 		"style_paint": main.ui.st_tab = "paint"; main.ui.style_screen()
 		"style_liv":

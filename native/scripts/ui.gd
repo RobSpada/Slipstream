@@ -943,7 +943,11 @@ func new_champ(ti: int) -> void:
 	for k in names.size():
 		drivers.append({ "name": names[k], "carId": t.ai[k % t.ai.size()], "color": cols[k % cols.size()], "skill": t.skill[0] + randf() * (t.skill[1] - t.skill[0]), "up": up })
 		pts[names[k]] = 0
-	Save.S.champ = { "tier": ti, "round": 0, "drivers": drivers, "pts": pts }; Save.save()
+	Save.S.champ = { "tier": ti, "round": 0, "drivers": drivers, "pts": pts, "seed": randi() }
+	# the rival: the quickest of them, and a touch quicker still - someone to beat all season
+	var rv := Progress.rival_of(Save.S.champ)
+	for d in drivers: if d.name == rv: d.skill = minf(1.0, float(d.skill) + 0.03)
+	Save.save()
 
 func standings(ch: Dictionary) -> void:
 	var rows := []
@@ -965,19 +969,30 @@ func champ(ti: int) -> void:
 	var t: Dictionary = D.TIERS[ti]; layout(t.name, "career")
 	var ch = Save.S.champ; var in_this: bool = ch != null and ch.tier == ti; var other: bool = ch != null and ch.tier != ti
 	var id: String = Save.S.current
+	if in_this:
+		var rd: Dictionary = t.rounds[ch.round]; var trk := D.track_by_id(rd.track)
+		var pl := Progress.round_plan(ch, trk.get("kind", "road") == "oval"); var rv := Progress.rival_of(ch)
+		h4("Next: round %d · %s" % [ch.round + 1, trk.name])
+		body.add_child(lbl("%s · %s" % [_tod_name(pl.time), _wx_name(pl.weather)], 16, INK, fb))
+		var du: Array = ch.get("duel", [0, 0])
+		body.add_child(lbl("Rival: %s · %d pts · duel %d – %d" % [rv, ch.pts.get(rv, 0), du[0], du[1]], 15, MAG_HI, fb))
+		h4("Sponsor objectives")
+		for oid in pl.obj: body.add_child(_obj_row(Progress.obj_text(oid, rv), Progress.obj_bonus(oid, D.PRIZES[0] * t.mult), null))
+		h4("Standings"); standings(ch)
+	h4("Your car"); condition_block(id)
+	h4("About this series")
 	body.add_child(lbl("Points: %s. Top 3 overall unlocks the next series. Damage carries between races." % " · ".join(D.POINTS.map(func(p): return str(p))), 14, MUTED, null, true))
 	if t.get("kind", "road") != "road": body.add_child(lbl(D.kind_info(t.kind).blurb, 14, MUTED, null, true))
 	var ai_names := []
 	for a in t.ai: ai_names.append(D.car_by_id(a).name)
 	body.add_child(lbl("Rivals drive the %s. You're in the %s." % [" and ".join(ai_names), D.car_by_id(id).name], 14, MUTED, null, true))
+	h4("Rounds")
 	for k in t.rounds.size():
 		var r: Dictionary = t.rounds[k]
 		var done: bool = in_this and k < ch.round; var nxt: bool = in_this and k == ch.round
 		var unit: String = D.kind_info(t.get("kind", "road")).unit
 		body.add_child(lbl(("Done · " if done else ("Next › " if nxt else "")) + "%s · %d %s" % [D.track_by_id(r.track).name, r.laps, unit if r.laps != 1 else unit.trim_suffix("s")], 17, MAG if nxt else (MUTED if done else INK), fb))
-	if in_this:
-		h4("Standings"); standings(ch)
-	h4("Your car"); condition_block(id)
+
 	if other:
 		body.add_child(lbl("You're mid-way through %s." % D.TIERS[ch.tier].name, 15, BAD, fb))
 		body.add_child(btn("Abandon it and start this one", func():
@@ -986,6 +1001,18 @@ func champ(ti: int) -> void:
 		body.add_child(pin(big("Race round %d" % (ch.round + 1) if in_this else "Start championship", func():
 			if not in_this: new_champ(ti)
 			race_champ(), true, not Save.driveable(Save.S.cars[id].dmg))))
+
+func _tod_name(t: String) -> String: return { "day": "Midday", "morning": "Morning", "dusk": "Dusk", "night": "Night" }.get(t, t.capitalize())
+func _wx_name(w: String) -> String: return { "clear": "clear skies", "overcast": "overcast", "rain": "rain - wet track" }.get(w, w)
+
+## one sponsor objective: a tick (met), a cross (missed) or a dot (still to race), the task, the bonus
+func _obj_row(text: String, cash: int, ok) -> Control:
+	var h := hbox(10)
+	var col: Color = MUTED if ok == null else (GOOD if ok else BAD)
+	h.add_child(Icon.make("dot" if ok == null else ("tick" if ok else "cross"), col, 20))
+	var tl := lbl(text, 15, INK if ok != false else MUTED, fb); tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(tl)
+	h.add_child(lbl(("+" if ok != false else "") + D.money(cash), 15, YEL if ok != false else MUTED, fi))
+	return h
 
 func race_champ() -> void:
 	if Save.S.champ == null: title(); return
@@ -1001,7 +1028,8 @@ func race_champ() -> void:
 		ais.shuffle(); order = ais; order.insert(mini(4 if ais.size() < 12 else 9, order.size()), me)
 	else:
 		order = ais + [me]; order.sort_custom(func(a, b): return ch.pts[a.name] < ch.pts[b.name])
-	start_race.emit({ "mode": "career", "trackId": rd.track, "laps": rd.laps, "grid": order, "weather": D.random_weather(), "time": D.random_time() })
+	var pl := Progress.round_plan(ch, D.track_by_id(rd.track).get("kind", "road") == "oval"); Save.save()
+	start_race.emit({ "mode": "career", "trackId": rd.track, "laps": rd.laps, "grid": order, "weather": pl.weather, "time": pl.time, "rival": Progress.rival_of(ch) })
 
 func after_champ(out: Dictionary, show := true) -> bool:
 	var ch: Dictionary = Save.S.champ; var t: Dictionary = D.TIERS[ch.tier]; var c: Dictionary = Save.S.cars[Save.S.current]
@@ -1012,6 +1040,23 @@ func after_champ(out: Dictionary, show := true) -> bool:
 	for r in out.results:
 		if not r.dnf: ch.pts["You" if r.isPlayer else r.name] += D.points_for(r.pos)
 	if not out.dnf: earned = (D.PRIZES[out.playerPos - 1] if out.playerPos <= D.PRIZES.size() else 100) * t.mult
+	# sponsor objectives for this round
+	var objs := []
+	var pl = ch.get("next")
+	if pl is Dictionary and int(pl.get("round", -1)) == int(ch.round) and out.has("stats"):
+		var rv := Progress.rival_of(ch)
+		for id in pl.obj:
+			var ok := Progress.obj_met(id, out.stats, out, rv); var cash := Progress.obj_bonus(id, D.PRIZES[0] * t.mult)
+			objs.append({ "text": Progress.obj_text(id, rv), "ok": ok, "cash": cash })
+			if ok: earned += cash
+	# the season duel: who finished ahead, race by race
+	var rvn := Progress.rival_of(ch)
+	if not ch.has("duel"): ch["duel"] = [0, 0]
+	for r in out.results:
+		if r.name == rvn:
+			if Progress.obj_met("rival", out.stats if out.has("stats") else { "pos": out.playerPos }, out, rvn): ch.duel[0] += 1
+			else: ch.duel[1] += 1
+	if Q.flag("objdbg"): print("OBJ ", JSON.stringify(objs), " duel ", ch.duel, " rival ", rvn, " stats ", JSON.stringify(out.get("stats", {})))
 	Save.S.money += earned; ch.round += 1
 	var finale = null
 	if ch.round >= t.rounds.size():
@@ -1029,7 +1074,7 @@ func after_champ(out: Dictionary, show := true) -> bool:
 		finale = { "place": place, "bonus": bonus, "unlock": unlock, "next": D.TIERS[ladder[mini(rk + 1, ladder.size() - 1)]].name, "ch": ch.duplicate(true) }
 		Save.S.champ = null
 	Save.save()
-	if show or finale != null: results(out, { "earned": earned, "mode": "career", "finale": finale, "tier": t }); return true
+	if show or finale != null: results(out, { "earned": earned, "mode": "career", "finale": finale, "tier": t, "objs": objs, "rival": rvn, "duel": ch.get("duel", [0, 0]) }); return true
 	return false
 
 func results(out: Dictionary, info: Dictionary) -> void:
@@ -1055,6 +1100,11 @@ func results(out: Dictionary, info: Dictionary) -> void:
 		row.add_child(lbl(D.fmt_time(r.time) if r.time != null else ("DNF" if r.dnf else ("Running" if out.dnf else "+1 lap")), 15, INK, fb))
 		if info.mode == "career":
 			var pt := lbl(str(0 if r.dnf else D.points_for(r.pos)), 15, YEL, fi); pt.custom_minimum_size = Vector2(30, 0); pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; row.add_child(pt)
+	if info.get("objs", []).size() > 0:
+		h4("Sponsor objectives")
+		for o in info.objs: body.add_child(_obj_row(o.text, o.cash, o.ok))
+		var du: Array = info.get("duel", [0, 0])
+		body.add_child(lbl("Season duel with %s: you %d – %d" % [info.rival, du[0], du[1]], 14, MUTED, fb))
 	if out.has("rep"): rewards_block(out.rep, int(info.get("cash", 0)))
 	h4("Damage this race")
 	var rep: Dictionary = out.report

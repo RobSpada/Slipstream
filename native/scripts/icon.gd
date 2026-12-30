@@ -61,6 +61,12 @@ func _draw() -> void:
 			draw_rect(Rect2(P.call(0.22, 0.46), Vector2(0.56, 0.44) * s), col)
 			draw_arc(P.call(0.5, 0.44), s * 0.19, PI, TAU, 14, col, w * 1.3, true)
 			draw_line(P.call(0.31, 0.44), P.call(0.31, 0.5), col, w * 1.3); draw_line(P.call(0.69, 0.44), P.call(0.69, 0.5), col, w * 1.3)
+		"tick":
+			draw_polyline(PackedVector2Array([P.call(0.18, 0.52), P.call(0.42, 0.76), P.call(0.84, 0.26)]), col, w * 1.7, true)
+		"cross":
+			draw_line(P.call(0.24, 0.24), P.call(0.76, 0.76), col, w * 1.6, true); draw_line(P.call(0.76, 0.24), P.call(0.24, 0.76), col, w * 1.6, true)
+		"dot":
+			draw_arc(P.call(0.5, 0.5), s * 0.24, 0, TAU, 20, col, w * 1.2, true)
 		"play":
 			draw_colored_polygon(PackedVector2Array([P.call(0.3, 0.18), P.call(0.82, 0.5), P.call(0.3, 0.82)]), col)
 		"back":

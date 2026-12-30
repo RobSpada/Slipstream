@@ -381,6 +381,7 @@ func _gauge_card(p: Vector2, rows: Array, u: float, bg: Color) -> Rect2:
 		_text(Vector2(bb.end.x + 9 * u, y + 12 * u), rows[k][1], vsz, Color.WHITE, font_b)
 	return r
 
+var rival_car = null; var _rival_ahead := -1
 func _draw_hud() -> void:
 	if race == null: return
 	var s := _sz(); var u := s.y / 390.0; var P = race.player
@@ -418,6 +419,19 @@ func _draw_hud() -> void:
 		cols.append(["AHEAD", "+%.1fs" % gap_s, YEL if gap_s < 1.0 else Color.WHITE])
 	elif info.pos == 1 and race.time > 3.0 and info.n > 1:
 		cols.append(["AHEAD", "LEADER", GOOD])
+	# career: where the season rival is - ahead of you (red) or behind (green)
+	var rv: String = str(race.cfg.get("rival", ""))
+	if rv != "" and not race.trial:
+		if rival_car == null or rival_car.name != rv:
+			for c in race.cars: if c.name == rv: rival_car = c
+		if rival_car != null:
+			var rp: int = race.order().find(rival_car) + 1
+			var out: bool = rival_car.wrecked or rival_car.retired
+			var ahead: bool = not out and rp < info.pos
+			cols.append(["RIVAL", "OUT" if out else "P%d" % rp, GOOD if not ahead else BAD])
+			if race.time > 3.0 and _rival_ahead != -1 and int(ahead) != _rival_ahead and not out:
+				toast(("Passed your rival, " + rv) if not ahead else (rv + " is past you"), 0 if not ahead else 1)
+			_rival_ahead = int(ahead)
 	_cols_card(Vector2(pc.end.x + 5 * u, y0), cols, u)
 	var ly := y0 + (CH + 6) * u      # the left column fills down from here: gauges, damage, caution, notes
 	# fuel and tyres (ovals: the race is long enough to need a stop)

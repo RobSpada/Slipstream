@@ -18,6 +18,7 @@ var cars: Array = []; var ais: Array = []; var player: Car; var pacer: Pacer; va
 var time := -4.8; var acc := 0.0; var lap_start := 0.0; var best = null; var lap_times := []
 # reward stats: places gained in passes, clean laps (no real contact, all wheels on track), best lap of the field
 var grid_pos := 0; var overtakes := 0; var _last_pos := 0; var _pos_t := 0.0
+var led_laps := 0; var perfect_stops := 0
 var clean_laps := 0; var _lap_hits := 0; var _lap_off := 0.0
 var car_lap_start := {}; var field_best := {}
 var done := false; var end_timer := 0.0; var seen := {}; var paused := false; var active := false
@@ -2243,6 +2244,7 @@ func _track_inner(c: Car) -> void:
 			if caution != null: caution.lap_dirty = caution.is_on()
 			if pacer != null and not dirty: pacer.lap_done(lt)
 			if P_clean(c): clean_laps += 1
+			if order().find(c) == 0: led_laps += 1
 			_lap_hits = c.hits; _lap_off = 0.0
 			if best == null or lt < best: best = lt
 			if trial: _trial_lap(lt)
@@ -2859,7 +2861,7 @@ func finish_race() -> void:
 	var dsum := Car.summary(P.dmg)
 	out.stats = { "grid": grid_pos, "pos": out.playerPos, "dnf": out.dnf, "overtakes": overtakes, "clean": clean_laps,
 		"laps": maxi(0, P.laps), "fastest": fastest, "track": T.def.id, "weather": cfg.get("weather", "clear"), "time": cfg.get("time", "day"),
-		"mode": cfg.get("mode", "quick"), "field": cars.size(), "dmg": (dsum.body + dsum.wheel + dsum.mech) / 3.0, "hits": P.hits }
+		"mode": cfg.get("mode", "quick"), "field": cars.size(), "dmg": (dsum.body + dsum.wheel + dsum.mech) / 3.0, "hits": P.hits, "led": led_laps, "perfect": perfect_stops }
 	if trial: out.run_best = run_best; out.ghost = run_ghost
 	active = false; Sound.stop_all()
 	finished.emit(out)

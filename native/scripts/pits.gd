@@ -267,7 +267,9 @@ func control(c: Car, h: float) -> void:
 				c.pit_pen += pen
 				if mine:
 					if err > 4.5: c.pit_note = "OVERSHOT THE BOX  +4.0 s"; c.pit_note_c = 2
-					elif miss <= 0.6: c.pit_note = "PERFECT STOP"; c.pit_note_c = 0
+					elif miss <= 0.6:
+						c.pit_note = "PERFECT STOP"; c.pit_note_c = 0
+						if c.is_player: R.perfect_stops += 1
 					else: c.pit_note = "%.1f m %s  +%.1f s" % [miss, "LONG" if err > 0.0 else "SHORT", pen]; c.pit_note_c = 1 if pen < 1.5 else 2
 					c.pit_note_t = R.time
 				c.vx = 0.0; c.vy = 0.0; c.w = 0.0
