@@ -1752,8 +1752,12 @@ func _build_cars() -> void:
 			sty = { "liv": livs[R.randi_range(0, livs.size() - 1)], "p2": p2, "rim": ["ffffff", "2a2a30", "ffc23a", "f4f4f4"][R.randi_range(0, 3)], "txt": "ffffff", "glow": "", "sh": sh, "ss": ss }
 		# rivals run the same parts as you: every upgrade you fit, the whole field has too, so it stays a fair fight
 		var up_k: Dictionary = e.get("up", {}) if e.get("isPlayer", false) or ghost_up(e) else _player_up(grid)
-		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": up_k, "dmg": e.get("dmg"), "num": k + 1, "style": sty })
+		var car := Car.new(D.car_by_id(e.carId), { "name": e.name, "isPlayer": e.get("isPlayer", false), "color": e.color, "up": up_k, "dmg": e.get("dmg"), "num": k + 1, "style": sty, "setup": e.get("setup", {}) if e.get("isPlayer", false) else AIDriver.ai_setup(T) })
 		car.weather_grip = W.grip * T.surf_grip()
+		Car.oil = []
+		if Q.flag("radtest") and e.get("isPlayer", false): car.dmg.engine = 0.5; car.dmg.zone.f = 0.4; car.recompute()
+		# cold tyres off the grid (an oval's rolling start has had a lap behind the pace car to warm them)
+		car.tyre_t = (72.0 if T.kind == "oval" else 50.0) + (-8.0 if W.wet else 0.0) + randf_range(-3.0, 3.0)
 		# ovals: a gentle draft (a few per cent, worth having, never a catapult) and everyone planted
 		if T.kind == "oval": car.draft_k = 0.42; car.tow_pull = 0.0; car.crisp = true; car.oval_aero = true
 		if T.banked(): car.bank_T = T
@@ -2146,6 +2150,11 @@ func _update(dt: float) -> void:
 				if randf() < rate: fx.dust(c.wheels[wi].wx, c.wheels[wi].wy, c.vx, c.vy, c.speed > 20)
 		var e: float = c.dmg.engine
 		if e < 0.6 and randf() < (0.6 - e) * 2.2 * dt * 30: fx.puff(c.x + cos(c.hd) * c.L2 * 0.6, c.y + sin(c.hd) * c.L2 * 0.6, 1.1, e < 0.3, c.vx, c.vy)
+		# steam off a cooking engine: white, from the bonnet
+		if c.steam > 0.05 and randf() < c.steam * dt * 40.0: fx.puff(c.x + cos(c.hd) * c.L2 * 0.55, c.y + sin(c.hd) * c.L2 * 0.55, 1.15, false, c.vx * 0.6, c.vy * 0.6)
+		if c.oil_new > 0: c.oil_new = 0; _oil_draw()
+		if Q.flag("thermdbg") and (c.is_player or c == cars[1]) and int(time * 60.0) % 300 == 0:
+			print("  THERM t=%.0f %s tyre %.0f (x%.3f) eng %.0f cool %.2f e %.2f spd %.0f" % [time, c.name.substr(0, 5), c.tyre_t, c.tyre_tf(), c.eng_t, float(c.dmg.cool), float(c.dmg.engine), c.speed * 3.6])
 		if W.wet and c.speed > 6:
 			for i in 4:
 				if c.dmg.wheels[i].off: continue
@@ -2566,6 +2575,26 @@ func _rel(c: Car, o: Car) -> Vector2:
 
 ## the oval version, in one pass over the pairs: every pair's gap along the track and across it is worked out
 ## once and used both ways (who's in whose wake, who's pushing whom, who's held off whom, who's in whose line)
+## the oil patches on the track: dark glossy stains where a broken car's dropped its oil (they soak away in time)
+var _oil_nodes: Array = []
+func _oil_draw() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var keep: Array = []
+	for o in Car.oil:
+		if (o as Vector4).w > now: keep.append(o)
+	Car.oil = keep
+	while _oil_nodes.size() < Car.oil.size():
+		var mi := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(1, 1); mi.mesh = pm
+		var m := StandardMaterial3D.new(); m.albedo_texture = tx_("glow"); m.albedo_color = Color(0.02, 0.02, 0.025, 0.85)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.roughness = 0.08; m.metallic_specular = 0.9; m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi); _oil_nodes.append(mi)
+	for k in _oil_nodes.size():
+		var mi: MeshInstance3D = _oil_nodes[k]
+		if k >= Car.oil.size(): mi.visible = false; continue
+		var o: Vector4 = Car.oil[k]
+		mi.visible = true; mi.scale = Vector3(o.z * 2.4, 1, o.z * 2.0); mi.rotation.y = float(k) * 1.7
+		mi.position = Vector3(o.x, (_surf_y(T.nearest_idx(o.x, o.y, 0, T.N), o.x, o.y) if bank_on else 0.0) + 0.04, o.y)
+
 func _tow_oval(h: float) -> void:
 	var n := cars.size(); var lapm := T.N * T.ds
 	var A := PackedFloat32Array(); A.resize(n); var LT := PackedFloat32Array(); LT.resize(n)

@@ -402,8 +402,11 @@ func _ai_rejoin(c: Car) -> void:
 func complete_now(c: Car) -> void:
 	var left := maxf(0.0, laps_left(c) - 0.3)
 	c.fuel = clampf((left + 0.6) * BURN_LAP, c.fuel, 1.0)
+	if c.pit_rad:
+		c.dmg.cool = 1.0; c.dmg.engine = maxf(float(c.dmg.engine), 0.62); c.eng_t = minf(c.eng_t, 96.0); c.pit_rad = false; c.recompute()
 	if c.pit_svc != "f":
 		c.wear = 0.0 if c.pit_svc == "4" else c.wear * 0.45
+		if c.pit_svc == "4": c.tyre_t = 55.0   # (new tyres go on cold)
 		for w in c.dmg.wheels:
 			if w.punct and not w.off: w.punct = false; w.hp = maxf(w.hp, 0.8)
 		c.recompute()
@@ -418,7 +421,11 @@ func _start_service(c: Car) -> void:
 	var tt := 0.0
 	if c.pit_svc == "4": tt = T4
 	elif c.pit_svc == "2": tt = T2
-	c.pit_need = JACK + maxf((c.pit_fuel_to - c.fuel) * FUEL_S, tt) + c.pit_pen
+	# a holed radiator: the crew tape it up and top up the water (a few seconds more)
+	var rad := 0.0
+	if float(c.dmg.get("cool", 1.0)) < 0.9 or c.eng_t > 110.0: rad = 3.5
+	c.pit_need = JACK + maxf((c.pit_fuel_to - c.fuel) * FUEL_S, tt) + c.pit_pen + rad
+	c.pit_rad = rad > 0.0
 	if not crew.has(c) or (crew[c] as Node3D).has_meta("off_t") or (crew[c] as Node3D).get_meta("svc") != c.pit_svc: _crew_on(c)
 	var n: Node3D = crew[c]
 	n.set_meta("bi", c.idx); n.set_meta("ctr", T.P(c.idx, isg * BOX))
@@ -442,6 +449,9 @@ func _service(c: Car, dt: float) -> void:
 				var d := r - rel(o)
 				if d > 0.0 and d < 14.0 and absf(absf(T.lateral_at(o.idx, o.x, o.y)) - FAST) < 2.2: return
 		c.fuel = c.pit_fuel_to
+		if c.pit_rad:
+			c.dmg.cool = 1.0; c.dmg.engine = maxf(float(c.dmg.engine), 0.62); c.eng_t = minf(c.eng_t, 96.0); c.pit_rad = false; c.recompute()
+		if c.pit_svc == "4": c.tyre_t = 55.0   # (new tyres go on cold)
 		c.pit = 3; _crew_off(c)
 		if c.is_player: R.hud.toast("GO GO GO", 0); Haptics.pulse(2, 20)
 

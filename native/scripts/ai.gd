@@ -22,7 +22,12 @@ var brake_k := 0.85      # braking effort used for the braking points
 var wander_a := 0.3; var wander_f := 0.08; var wander_ph := 0.0
 var risky_t := 0.0       # oval: a lane change on a car it hasn't cleared, and it isn't looking
 var bold := 1.0          # keenness to pass (speed margin it needs) and how tight it squeezes by
-static var race_laps := 0   # the race distance (ovals: how hard rivals race depends on how much of it is left)
+static var race_laps := 0
+## rivals' setup for the track: long gears and less wing on an oval, more wing and short gears on a twisty stage
+static func ai_setup(T: Track) -> Dictionary:
+	if T.kind == "oval": return { "gear": 0.75, "aero": 0.3, "bias": 0.56, "press": 0.55 }
+	if T.kind == "rally": return { "gear": 0.3, "aero": 0.6, "bias": 0.5, "press": 0.45 }
+	return { "gear": 0.5, "aero": 0.55, "bias": 0.55, "press": 0.5 }   # the race distance (ovals: how hard rivals race depends on how much of it is left)
 static var moves := 0       # (tests: lane changes made)
 static var srcs := {}
 static var by_lap := {}
@@ -357,6 +362,8 @@ func _update_oval(dt: float, cars: Array) -> void:
 	# (the same engine as yours: a rival on its own is as quick as you on your own, give or take a per cent -
 	# the draft is all the difference, and a line of them is a lot quicker than one car)
 	vt_free = minf(vt_free, oval_vtop * clampf(0.99 + 0.012 * (slot - 0.5) + 0.01 * nudge, 0.975, 1.0) * pow(1.0 / ((1.0 - c.aero_k) * c.lane_drag(T)), 1.0 / 3.0))
+	# (cooking the engine: rivals back off to bring the temperature down rather than blow it)
+	if c.eng_t > 118.0: vt_free *= lerpf(1.0, 0.85, clampf((c.eng_t - 118.0) / 10.0, 0.0, 1.0))
 	var vt := vt_free
 	if a[1] != null and a[0] < 45.0:
 		var o: Car = a[1]

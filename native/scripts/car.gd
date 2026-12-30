@@ -47,6 +47,7 @@ var pit_svc := "4"       # what the crew does: "4" four tyres + fuel, "2" two ty
 var pit_t := 0.0; var pit_need := 0.0   # time in the box so far, and how long this stop takes
 static var req_hits := 0
 static var pit_hits := 0   # (tests: knocks taken by cars on, or heading for, pit road)
+var pit_rad := false   # this stop includes patching the radiator
 var pit_wait := false   # coming in to pit, but a car's turning in alongside: lift and drop in behind it
 var pit_pen := 0.0; var pit_drift := 0.0; var pit_hot := 0.0; var pit_lined := false; var pit_aim := 0.0; var pit_stop_err := 0.0
 var pit_note := ""; var pit_note_c := 0; var pit_note_t := -99.0   # how the way in / the stop went (for the HUD)
@@ -56,7 +57,28 @@ var pit_lap := -9        # the lap it last decided about pitting on (AI)
 const FUEL_LAPS := 6.6
 ## grip left in the tyres: fresh 1.0, worn out about 0.84
 func tyre_grip() -> float:
-	return 1.0 - 0.16 * pow(wear, 1.25) if strat else 1.0
+	return (1.0 - 0.16 * pow(wear, 1.25) if strat else 1.0) * tyre_tf()
+
+# ---------- tyre temperature: cold rubber has no grip, it comes in as it heats, and cooks if you slide it ----------
+var tyre_t := 60.0      # deg C (one figure for the set)
+const TYRE_OK := Vector2(82.0, 104.0)
+func tyre_tf() -> float:
+	var t := tyre_t + tyre_wet_off()   # (wet-weather rubber works cooler)
+	if t < TYRE_OK.x: return lerpf(0.88, 1.0, clampf((t - 30.0) / (TYRE_OK.x - 30.0), 0.0, 1.0))
+	if t > TYRE_OK.y: return lerpf(1.0, 0.9, clampf((t - TYRE_OK.y) / 26.0, 0.0, 1.0))
+	return 1.0
+func tyre_wet_off() -> float: return 30.0 if weather_grip < 0.9 else 0.0
+
+# ---------- the setup (garage): gearing, downforce, brake bias, tyre pressures ----------
+var setup := { "gear": 0.5, "aero": 0.5, "bias": 0.55, "press": 0.5 }
+var v_limit := 999.0    # the rev limiter in top gear (short gears hit it sooner)
+var cd_set := 1.0
+
+# ---------- engine temperature: a holed radiator loses coolant; with it gone the engine cooks ----------
+var eng_t := 90.0       # deg C
+var steam := 0.0        # 0..1 how much steam is coming off it (for the effects)
+## oil dropped on the track by a car with a broken engine: everyone loses grip on it (x, y, radius, until)
+static var oil: Array = []
 var lite := false      # off camera this frame: render() only moves it
 var lost := false      # oval: out of control - sliding and rotating freely until it stops or is caught
 var crisp := false     # oval: rivals get the player's planted handling too, so a pack can hold its lanes
@@ -110,7 +132,13 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 	brake_max = mass * G * 1.05 * (1.0 + 0.12 * up.get("brakes", 0))
 	dfF0 = sp.dfF * (1.0 + 0.3 * up.get("aero", 0)); dfR0 = sp.dfR * (1.0 + 0.3 * up.get("aero", 0))
 	dur = sp.dur * (1.0 + 0.15 * up.get("chassis", 0))
+	if o.get("setup") is Dictionary:
+		for k in o.setup: setup[k] = float(o.setup[k])
+	var aero_s: float = setup.aero
+	dfF0 *= 0.6 + 0.8 * aero_s; dfR0 *= 0.6 + 0.8 * aero_s; cd_set = 0.92 + 0.16 * aero_s
+	grip *= 1.0 + 0.04 * (0.5 - setup.press) * 2.0
 	dmg = o.dmg.duplicate(true) if o.get("dmg") else fresh_damage()
+	if not dmg.has("cool"): dmg.cool = 1.0
 	if not dmg.has("dents"): dmg.dents = []
 	if not sp.spoiler: dmg.parts.spoiler = 0.0
 	var dr: String = sp.drive
@@ -119,13 +147,15 @@ func _init(sp: Dictionary, o: Dictionary) -> void:
 		var drive: float = (0.2 if front else 0.3) if dr == "A" else ((0.5 if front else 0.0) if dr == "F" else (0.0 if front else 0.5))
 		wheels.append({ "px": wd[0], "py": wd[1], "front": front, "drive": drive, "spin": 0.0, "slip": 0.0, "wx": 0.0, "wy": 0.0, "grass": false, "gravel": false, "last_skid": null, "rib": null, "skid_on": false })
 	recompute()
+	# the rev limiter: long gears run on further (a draft line goes well past a lone car's top speed)
+	v_limit = top_speed() * (1.25 + 0.12 * (setup.gear - 0.5) * 2.0)
 
 # ---------- derived effects of damage ----------
 func recompute() -> void:
 	var d := dmg; var p: Dictionary = d.parts; var s := summary(d)
 	power_mul = pow(clampf(d.engine, 0, 1), 0.7)
 	var bonnet_up: bool = p.bonnet > 0 and p.bonnet < 0.5
-	cdA = spec.cdA * DRAG_K * (1.0 + 0.45 * s.body) + (0.2 if bonnet_up else 0.0) + (0.05 if p.bumperF <= 0 else 0.0) + (0.03 if p.bumperR <= 0 else 0.0) + (0.04 if p.glass < 0.3 else 0.0)
+	cdA = spec.cdA * DRAG_K * cd_set * (1.0 + 0.45 * s.body) + (0.2 if bonnet_up else 0.0) + (0.05 if p.bumperF <= 0 else 0.0) + (0.03 if p.bumperR <= 0 else 0.0) + (0.04 if p.glass < 0.3 else 0.0)
 	dfF = dfF0 * ((0.6 if p.bumperF < 0.5 else 1.0) if p.bumperF > 0 else 0.3) * (0.5 if bonnet_up else 1.0) * (1.0 - 0.4 * d.zone.f)
 	dfR = dfR0 * ((0.5 if p.spoiler < 0.5 else 1.0) if p.spoiler > 0 else 0.2) * (1.0 - 0.4 * d.zone.r) if spec.spoiler else dfR0
 	steer_mul = 0.55 + 0.45 * clampf(d.steer, 0, 1)
@@ -185,6 +215,15 @@ func step(dt: float, T: Track) -> void:
 				else: W.grass = true; grass += 1
 	# grass costs grip; gravel costs grip and bogs the car down hard
 	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0   # (on a stage the verge is loose too, not much worse)
+	# oil down on the line: wheels on it have half their grip
+	if not oil.is_empty() and pit == 0:
+		var oiled := 0
+		for W in wheels:
+			for o in oil:
+				var ov: Vector4 = o
+				if absf(W.wx - ov.x) < ov.z and absf(W.wy - ov.y) < ov.z and Vector2(W.wx - ov.x, W.wy - ov.y).length_squared() < ov.z * ov.z:
+					oiled += 1; break
+		surf_mu *= 1.0 - 0.5 * oiled / 4.0
 	bank_gk = T.gk_at(idx, lat_now) if T != null and idx >= 0 else 1.0
 	# in a draft line through a turn the car's carried along by the pack's air: a little more speed holds
 	if oval_aero: bank_gk *= 1.0 + 0.45 * aero_k
@@ -198,6 +237,12 @@ func step(dt: float, T: Track) -> void:
 	if reverse: Feng = 0.0 if lvx < -9 else -thr * Fmax * 0.4 * power_mul
 	else: Feng = thr * minf(Fmax * ai_grip, power * 0.85 * power_mul * ai_power / maxf(spd, 3.0))
 	if dmg.engine < 0.35 and not reverse and randf() < (0.35 - dmg.engine) * 0.25: Feng *= 0.2
+	# gearing: short gears pull harder out of the corners and run out of revs sooner; long ones the other way
+	var gs: float = (setup.gear - 0.5) * 2.0
+	Feng *= lerpf(1.0 - 0.08 * gs, 1.0 + 0.03 * gs, smoothstep(12.0, 40.0, spd))
+	if spd > v_limit and Feng > 0.0: Feng *= clampf(1.0 - (spd - v_limit) * 0.5, 0.0, 1.0)
+	# an engine that's cooking pulls less (and the limp-home map cuts in past 125)
+	if eng_t > 112.0 and not reverse: Feng *= lerpf(1.0, 0.55, clampf((eng_t - 112.0) / 25.0, 0.0, 1.0))
 	if strat:
 		# a full tank weighs a little (a few per cent of the pull); nearly dry the engine starts to cough; dry, it stops
 		Feng *= 1.0 - 0.035 * fuel
@@ -211,6 +256,7 @@ func step(dt: float, T: Track) -> void:
 		var slide := clampf(absf(lvy) / maxf(spd, 5.0), 0.0, 1.0)
 		wear = minf(1.0, wear + dist * wear_rate * (0.35 + 0.9 * lat_load + 6.0 * slide + 0.3 * brk))
 	_damage_tick(dt, spd)
+	_thermal(dt, spd, thr, brk, lvy, mu)
 	var offW := 0; var punW := 0
 	for wv in dmg.wheels:
 		if wv.off: offW += 1
@@ -220,7 +266,16 @@ func step(dt: float, T: Track) -> void:
 	# steering at (nearly) full lock - then the car slides: less steering, less side grip, a little less stopping.
 	# (the player's car never locks up: braking into a corner while steering must still turn the car)
 	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not ph
-	var Fb := brk * brake_max * (0.88 if locked else 1.0)
+	# brake bias: the stopping power's best near 55% front; the further off, the less of the grip it uses
+	var bias: float = setup.bias
+	var Fb := brk * brake_max * (0.88 if locked else 1.0) * (1.0 - 0.35 * pow(bias - 0.55, 2.0) * 4.0)
+	# a damaged corner brakes less: the car pulls toward the side that still brakes
+	var bpull := 0.0
+	if brk > 0.05 and spd > 4.0:
+		for i2 in 4:
+			var Dw2: Dictionary = dmg.wheels[i2]; var W2d: Dictionary = wheels[i2]
+			var eff: float = 0.0 if Dw2.off else (0.55 if Dw2.punct else lerpf(0.6, 1.0, Dw2.hp))
+			bpull += (1.0 - eff) * (1.0 if W2d.py > 0 else -1.0) * (1.0 if W2d.front else 0.6)
 	# slipstream: in the wake of the car ahead drag falls away and the hole in the air pulls you along
 	# engine braking: lifting off the gas slows the car noticeably (more at speed), not just a long coast
 	var ebrake := 0.0
@@ -257,6 +312,13 @@ func step(dt: float, T: Track) -> void:
 	if drifting: wT *= (1.03 + 0.12 * loose) if ph else 1.3
 	# the player rotates the car with the pedals: braking into a corner tucks the nose in, a little
 	if is_player and brk > 0.05 and spd > 12 and lvx > 0: wT *= 1.0 + 0.12 * brk
+	# weight transfer: on the brakes the nose goes down and the front bites (the car turns in more - more so with
+	# the bias toward the rear); on the throttle the weight goes back and the nose pushes a little
+	var wtr := clampf(-axL / G, -0.6, 1.0)
+	if spd > 10.0 and lvx > 0.0:
+		if wtr > 0.0: wT *= 1.0 + 0.1 * wtr * (1.0 + (0.55 - bias) * 2.5)
+		else: wT *= 1.0 + 0.06 * wtr
+		wT -= bpull * brk * 0.35 * minf(spd, 30.0) / 30.0
 	if locked: wT *= 0.35
 	# on an oval, too fast for the turn: past a point the slide doesn't just drift you up the track, the rear lets go
 	if oval_aero and spd > 30.0 and absf(lvy) > maxf(6.5, 0.2 * spd) and spin_t <= 0.0:
@@ -272,6 +334,8 @@ func step(dt: float, T: Track) -> void:
 	var dvy := -lvy * (1.0 - exp(-grip_rate * dt))
 	# side grip: the player's tyres hold a little more, so the car goes where it's pointed instead of washing wide
 	var lim := mu * G * dt * (lerpf(1.8, 1.45, loose) if ph else 1.1)
+	# the friction circle: a tyre stopping hard has less left for cornering (brake in a straight line, mostly)
+	lim *= 1.0 - 0.18 * pow(clampf(absf(axL) / maxf(mu * G, 1.0), 0.0, 1.0), 2.0)
 	dvy = clampf(dvy, -lim, lim)
 	lvy += dvy
 	var scr := 0.0
@@ -574,6 +638,47 @@ func rub(wx: float, wy: float, nx: float, ny: float, vt: float, press: float, dt
 ## What damage does while the car is moving: a panel hanging off flaps in the wind and is torn away at speed, a
 ## bumper dragging on the ground throws sparks, a fender pushed onto a tyre smokes it and wears it through.
 var _dmg_t := 0.0; var rub_w := [0.0, 0.0, 0.0, 0.0]; var rub_t := [0.0, 0.0, 0.0, 0.0]
+## heat: the tyres warm with work (cornering load, sliding, braking - and lower pressures run hotter) and cool in
+## the air; the engine runs at 90 with water in it, climbs as a holed radiator empties, and past ~125 it starts
+## to damage itself (lift and let the air through it and it comes back down)
+var oil_t := 0.0
+func _thermal(dt: float, spd: float, thr: float, brk: float, lvy: float, mu: float) -> void:
+	var lat := clampf(absf(speed * w) / maxf(mu * G, 1.0), 0.0, 1.5)
+	var slide := clampf(absf(lvy) / maxf(spd, 5.0), 0.0, 1.0)
+	var press: float = setup.press
+	var work := (0.55 * lat + 3.2 * slide + 0.45 * brk + 0.12 * thr) * clampf(spd / 30.0, 0.0, 1.6) * (1.0 + (0.5 - press) * 0.6)
+	var amb := 18.0 + (8.0 if weather_grip >= 0.99 else -6.0)
+	tyre_t += (work * 2.9 - (tyre_t - amb) * (0.012 + 0.006 * clampf(spd / 40.0, 0.0, 1.0)) - (tyre_t - amb) * (0.012 if weather_grip < 0.9 else 0.0)) * dt
+	tyre_t = clampf(tyre_t, amb, 140.0)
+	# engine: the radiator (front damage) leaks the water away; low water and high load heat it up
+	var d := dmg
+	var leak := maxf(0.0, 0.78 - float(d.engine)) * 0.035
+	if leak > 0.0 and spd > 1.0: d.cool = maxf(0.0, float(d.cool) - leak * dt)
+	var cool: float = d.cool
+	var heat := 0.2 + 1.1 * thr * power_mul
+	var air := (0.35 + 0.65 * clampf(spd / 35.0, 0.0, 1.0)) * (0.2 + 0.8 * cool) * (1.0 - 0.5 * float(d.zone.f))
+	var e_eq := 75.0 + 18.0 * heat / maxf(air, 0.15)
+	eng_t += (e_eq - eng_t) * dt * 0.08
+	steam = clampf((eng_t - 108.0) / 20.0, 0.0, 1.0) * (0.5 + 0.5 * (1.0 - cool)) if cool < 0.98 or eng_t > 110.0 else 0.0
+	if eng_t > 125.0 and not wrecked:
+		var e0: float = d.engine
+		d.engine = maxf(0.0, float(d.engine) - (eng_t - 125.0) * 0.0009 * dt)
+		if e0 > 0.0 and d.engine <= 0.0: events.append({ "msg": "Engine blown — overheated", "lvl": 3 })
+		power_mul = pow(clampf(d.engine, 0, 1), 0.7)
+		if int(d.engine * 100.0) != int(e0 * 100.0) and int(d.engine * 100.0) % 10 == 0: recompute()
+	if not _hot_warned and eng_t > 118.0:
+		_hot_warned = true; events.append({ "msg": "Engine overheating — lift to cool it", "lvl": 2 })
+	elif _hot_warned and eng_t < 105.0: _hot_warned = false
+	# a broken engine weeps oil: patches on the track behind it
+	if float(d.engine) < 0.3 and spd > 6.0 and pit == 0 and not wrecked:
+		oil_t -= dt
+		if oil_t <= 0.0:
+			oil_t = randf_range(0.6, 1.4)
+			if oil.size() < 40: oil.append(Vector4(x - cos(hd) * L2 * 0.3, y - sin(hd) * L2 * 0.3, randf_range(0.9, 1.5), Time.get_ticks_msec() / 1000.0 + 90.0))
+			oil_new += 1
+var _hot_warned := false
+var oil_new := 0   # oil spots dropped since the race last drew them
+
 func _damage_tick(dt: float, spd: float) -> void:
 	_dmg_t += dt
 	var P: Dictionary = dmg.parts

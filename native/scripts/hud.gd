@@ -318,6 +318,7 @@ const GOOD := Color("86d3a2")
 const BAD := Color("e8878d")
 const BLUE := Color("7cc4ff")
 var tow_a := 0.0
+var tyre_a := 0.0; var tyre_lbl := ""; var tyre_col := Color.WHITE
 
 ## a HUD plate: rounded corners, batched with the rest (drawn from the disc texture)
 func _slant(r: Rect2, col: Color, k := 0.22) -> void:
@@ -436,13 +437,16 @@ func _draw_hud() -> void:
 	for i in 4:
 		var wv0: Dictionary = d.wheels[i]
 		if wv0.off or wv0.punct or wv0.hp < 0.9: whurt = true
-	var hurt: bool = worst > 0.1 or whurt or float(info.eng) < 0.9 or (note_t > 0.0 and note_txt != "")
+	var hot: bool = float(P.eng_t) > 106.0 or float(d.get("cool", 1.0)) < 0.7
+	var hurt: bool = worst > 0.1 or whurt or float(info.eng) < 0.9 or hot or (note_t > 0.0 and note_txt != "")
 	dmg_a = move_toward(dmg_a, 1.0 if hurt else 0.0, get_process_delta_time() * 4.0)
 	if dmg_a > 0.01:
 		var hv := maxf(worst, 1.0 - float(info.eng))
 		# the latest thing that broke, for a moment; otherwise the worst lasting problem
 		var sub := ""; var subc := Color(1, 1, 1, dmg_a)
 		if note_t > 0.0 and note_txt != "": sub = note_txt; subc = Color(1, 0.84, 0.66, clampf(note_t / 0.4, 0.0, 1.0) * dmg_a)
+		elif P.eng_t > 106.0: sub = "Engine %d°C%s" % [int(P.eng_t), " - lift!" if P.eng_t > 118.0 else ""]; subc = Color(BAD if P.eng_t > 118.0 else YEL, dmg_a * (0.65 + 0.35 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)) if P.eng_t > 118.0 else 1.0))
+		elif float(d.get("cool", 1.0)) < 0.7: sub = "Radiator leaking"; subc = Color(YEL, dmg_a)
 		elif _any_punct(d): sub = "Puncture"; subc = Color(BAD, dmg_a)
 		elif info.eng < 0.9: sub = "Engine %d%%" % int(round(info.eng * 100)); subc = Color(_dmg_col(1.0 - info.eng), dmg_a)
 		elif whurt: sub = "Wheel damage"
@@ -529,6 +533,20 @@ func _draw_hud() -> void:
 		var c := Color(1, 1, 1, 0.14)
 		if k < on: c = Color(1, 1, 1, 0.95).lerp(MAG.lightened(0.15), float(k) / segs) if k < segs - 3 else Color("f07a83")
 		_panel(Rect2(bx + k * segw, by, segw - 2 * u, 4 * u), c, 1.2 * u)
+	# --- tyre temperature: a small tag beside the speed plate while they're out of their window ---
+	var tt0: float = P.tyre_t + P.tyre_wet_off()
+	var ttag := ""; var tcol2 := Color.WHITE
+	if tt0 < Car.TYRE_OK.x - 4.0: ttag = "TYRES COLD"; tcol2 = BLUE
+	elif tt0 > Car.TYRE_OK.y + 6.0: ttag = "TYRES HOT"; tcol2 = BAD
+	tyre_a = move_toward(tyre_a, 1.0 if ttag != "" else 0.0, get_process_delta_time() * 3.0)
+	if ttag != "": tyre_lbl = ttag; tyre_col = tcol2
+	if tyre_a > 0.01:
+		var tsz2 := int(10 * u)
+		var tw2: float = font_b.get_string_size(tyre_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz2).x
+		var tr2 := Rect2(spr.position.x - tw2 - 34 * u, spr.position.y + 15 * u, tw2 + 26 * u, 24 * u)
+		_panel(tr2, Color(0.07, 0.07, 0.10, 0.78 * tyre_a), 9 * u)
+		_dot(Vector2(tr2.position.x + 10 * u, tr2.position.y + 12 * u), 3.5 * u, Color(tyre_col, tyre_a))
+		_text(tr2.position + Vector2(17 * u, 16 * u), tyre_lbl, tsz2, Color(1, 1, 1, tyre_a), font_b)
 	# --- slipstream: a dark tag over the speed plate, blue bar for how strong the tow is ---
 	var tow_v: float = info.get("tow", 0.0)
 	var tt := "SLIPSTREAM"
