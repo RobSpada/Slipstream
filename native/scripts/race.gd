@@ -102,6 +102,7 @@ func start(c: Dictionary, hud_node) -> void:
 		pits = Pits.new(self); pits.build(_road_mat, _dim)
 		if not Q.flag("nocaution"): caution = Caution.new(self)
 		spotter = Spotter.new(self); add_child(spotter)
+	if W.night and not floodlit and T.kind == "road" and not Q.flag("nolamps"): _night_lamps()
 	if Q.low:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q; mm.instance_count = cars.size()
@@ -2584,6 +2585,59 @@ func _rel(c: Car, o: Car) -> Vector2:
 ## once and used both ways (who's in whose wake, who's pushing whom, who's held off whom, who's in whose line)
 ## the oil patches on the track: dark glossy stains where a broken car's dropped its oil (they soak away in time)
 var _oil_nodes: Array = []
+## a road circuit at night: lamp posts along the barriers, each throwing a warm pool of light across the
+## tarmac (drawn as soft additive light on the ground, so dozens cost one draw), heads glowing in the dark
+func _night_lamps() -> void:
+	var b := Geo.Builder.new(); var heads := Geo.Builder.new()
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y; mm.mesh = q
+	var spots := []
+	var step := maxi(1, int(round(40.0 / T.ds)))
+	var i := 0; var side := 1.0
+	while i < T.N:
+		# the outside of a bend gets the lamp (that's where the barrier is far from the line); on straights, alternate
+		var k: float = T.curv[i]
+		var sg := -signf(k) if absf(k) > 1.0 / 160.0 else side
+		side = -side
+		var wl: float = T.wall(i, sg)
+		var lat := sg * clampf(wl - 1.0, T.hw + 2.5, T.hw + 6.0)
+		var px: float = T.x[i] + T.nx[i] * lat; var py: float = T.y[i] + T.ny[i] * lat
+		spots.append([px, py, i, sg, lat])
+		var arm := -sg * 2.2   # the arm reaches out over the track
+		var hx: float = px + T.nx[i] * arm; var hy: float = py + T.ny[i] * arm
+		b.add(Geo.cylinder(0.12, 0.16, 8.0, 6), Color.html("3a3d48"), "t", Geo.M(px, 4.0, py))
+		var ang := atan2(T.ny[i], T.nx[i])
+		b.add(Geo.rbox(2.4, 0.12, 0.14), Color.html("3a3d48"), "t", Transform3D(Basis(Vector3.UP, -ang), Vector3((px + hx) * 0.5, 7.95, (py + hy) * 0.5)))
+		heads.add(Geo.rbox(1.0, 0.18, 0.55), Color(3.0, 2.6, 2.0), "t", Transform3D(Basis(Vector3.UP, -ang), Vector3(hx, 7.85, hy)))
+		i += step
+	var posts := MeshInstance3D.new(); posts.mesh = b.build(); var pm := StandardMaterial3D.new(); pm.vertex_color_use_as_albedo = true; pm.roughness = 0.6
+	posts.material_override = pm; add_child(posts)
+	var hm := MeshInstance3D.new(); hm.mesh = heads.build(); var hmm := StandardMaterial3D.new(); hmm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; hmm.vertex_color_use_as_albedo = true
+	hm.material_override = hmm; hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(hm)
+	mm.instance_count = spots.size()
+	for n in spots.size():
+		var sp: Array = spots[n]; var ii: int = sp[2]
+		var pl: float = sp[3] * T.hw * 0.35
+		var cxp: float = T.x[ii] + T.nx[ii] * pl; var cyp: float = T.y[ii] + T.ny[ii] * pl
+		var ang := atan2(T.ty[ii], T.tx[ii])
+		mm.set_instance_transform(n, Transform3D(Basis(Vector3.UP, -ang).scaled(Vector3(34.0, 1.0, 28.0)), Vector3(cxp, 0.05, cyp)))
+	var pools := MultiMeshInstance3D.new(); pools.multimesh = mm
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+uniform vec3 col : source_color = vec3(1.0, 0.82, 0.58);
+uniform float k = 0.3;
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float r = length(p);
+	float a = pow(clamp(1.0 - r, 0.0, 1.0), 1.4);
+	ALBEDO = col * a * k;
+}
+"""
+	var smat := ShaderMaterial.new(); smat.shader = sh; pools.material_override = smat
+	pools.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; pools.custom_aabb = AABB(Vector3(-1e5, -10, -1e5), Vector3(2e5, 100, 2e5))
+	add_child(pools)
+
 func _oil_draw() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var keep: Array = []

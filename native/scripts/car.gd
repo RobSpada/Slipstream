@@ -203,7 +203,8 @@ func step(dt: float, T: Track) -> void:
 	var lvx := vx * c + vy * s; var lvy := -vx * s + vy * c
 	var spd := sqrt(lvx * lvx + lvy * lvy)
 	speed = spd; fwd_speed = lvx
-	var grass := 0; var gravel := 0
+	var grass := 0; var gravel := 0; var kerbs := 0
+	var kerb_here: bool = T != null and idx >= 0 and T.kind == "road" and absf(T.curv[idx]) >= 1.0 / 75
 	for W in wheels:
 		W.wx = x + c * W.px - s * W.py; W.wy = y + s * W.px + c * W.py
 		W.grass = false; W.gravel = false
@@ -213,8 +214,14 @@ func step(dt: float, T: Track) -> void:
 				var g0 := T.gravel_from(idx, signf(la))
 				if g0 > 0 and al >= g0 and al <= T.gravel_to(idx, signf(la)): W.gravel = true; gravel += 1
 				else: W.grass = true; grass += 1
+			elif kerb_here and al > T.hw - 0.1: kerbs += 1
+	# kerbs: a bumpy, ridged surface - a wheel on one has a little less grip, and the ridges jolt the car
+	if kerbs > 0 and spd > 8.0:
+		var jolt := randf_range(-1.0, 1.0) * kerbs * 0.35 * minf(spd / 30.0, 1.5) * dt * 60.0 * 0.02
+		vx += -s * jolt; vy += c * jolt
+		w += randf_range(-1.0, 1.0) * kerbs * 0.012 * minf(spd / 30.0, 1.5)
 	# grass costs grip; gravel costs grip and bogs the car down hard
-	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0   # (on a stage the verge is loose too, not much worse)
+	surf_mu = 1.0 - (0.35 - 0.2 * loose) * grass / 4.0 - 0.45 * gravel / 4.0 - 0.04 * kerbs / 4.0   # (on a stage the verge is loose too, not much worse)
 	# oil down on the line: wheels on it have half their grip
 	if not oil.is_empty() and pit == 0:
 		var oiled := 0
