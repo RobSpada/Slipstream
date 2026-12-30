@@ -16,14 +16,14 @@ var vel := IDLE; var drag_id := -1; var dragging := false; var d0 := Vector2.ZER
 func _ready() -> void:
 	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; add_child(we)
 	var sky := Sky.new(); var sm := ShaderMaterial.new(); sm.shader = preload("res://shaders/sky.gdshader")
-	sm.set_shader_parameter("top", Color.html("8f8aa0")); sm.set_shader_parameter("hor", Color.html("807870")); sm.set_shader_parameter("gnd", Color.html("4a4540"))
+	sm.set_shader_parameter("top", Color.html("6f6a88")); sm.set_shader_parameter("hor", Color.html("5c5664")); sm.set_shader_parameter("gnd", Color.html("2e2a30"))
 	sm.set_shader_parameter("sun_e", 0.0)
 	var spots := PackedVector3Array([Vector3(0.1, 1, 0.15).normalized(), Vector3(1, 0.3, 0.7).normalized(), Vector3(-1, 0.35, -0.4).normalized(), Vector3(0.2, 0.15, -1).normalized()])
 	sm.set_shader_parameter("spots", spots); sm.set_shader_parameter("spot_n", 4); sm.set_shader_parameter("spot_e", 3.0)
 	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_COLOR; env.background_color = Color.html("3a3646")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.5; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.88; env.adjustment_enabled = true; env.adjustment_saturation = 0.95; env.adjustment_contrast = 1.0; env.glow_enabled = not Q.low; env.glow_intensity = 0.2
-	var key := DirectionalLight3D.new(); key.light_energy = 0.9; key.light_color = Color(1.0, 0.94, 0.85); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.26; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 0.95; env.adjustment_enabled = true; env.adjustment_saturation = 1.02; env.adjustment_contrast = 1.06; env.glow_enabled = not Q.low; env.glow_intensity = 0.32; env.glow_bloom = 0.04; env.glow_hdr_threshold = 0.9
+	var key := DirectionalLight3D.new(); key.light_energy = 0.5; key.light_color = Color(1.0, 0.94, 0.85); key.shadow_enabled = true; key.look_at_from_position(Vector3(3, 10, 5), Vector3.ZERO, Vector3.UP); add_child(key)
 	_garage()
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
 	Ink.attach(cam, false, Color(1, 0.96, 0.9, 0.0), 0.2)
@@ -86,11 +86,11 @@ var place := 0
 func _garage() -> void:
 	var b := Geo.Builder.new()
 	var W := 11.0; var Dp := 8.5; var H := 6.5          # half width (x), half depth (z), wall height
-	var lower := Color.html("7d93ab"); var upper := Color.html("ddd2bf"); var trim := Color.html("f2cf75"); var steel := Color.html("9a97a6")   # soft toy-studio palette
+	var lower := Color.html("3b4660"); var upper := Color.html("5d5866"); var trim := Color.html("f2cf75"); var steel := Color.html("9a97a6")   # soft toy-studio palette
 	# ---- floor: dark epoxy, yellow bay lines round the car, hazard stripes by the door
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(W * 2, Dp * 2); fl.mesh = pm
-	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("8f877d"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
-	fm.roughness = 0.85; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color.html("5e5866"); fm.albedo_texture = load("res://tex/noise_pave.png"); fm.uv1_scale = Vector3(6, 4.6, 1)
+	fm.roughness = 0.32; fm.metallic_specular = 0.7; Race.toon(fm); fl.material_override = fm; fl.position.y = -0.01; add_child(fl)
 	for q in [[0.0, -2.9, 6.6, 0.12], [0.0, 2.9, 6.6, 0.12], [-3.3, 0.0, 0.12, 5.9], [3.3, 0.0, 0.12, 5.9]]:
 		b.add(Geo.rbox(q[2], 0.01, q[3]), trim, "t", Geo.M(q[0], 0.0, q[1]))
 	# ---- walls: dark metal panelling below, light block wall above, a yellow rail between
@@ -102,11 +102,11 @@ func _garage() -> void:
 		b.add(Geo.rbox(ln, H - 2.2, 0.2), upper, "t", tr * Geo.M(0, 2.2 + (H - 2.2) / 2, 0))
 		b.add(Geo.rbox(ln, 0.14, 0.3), trim, "t", tr * Geo.M(0, 2.2, 0.06))
 		for k in int(ln / 2.0):   # panel seams
-			b.add(Geo.rbox(0.05, 2.1, 0.24), Color.html("7d8fa3"), "t", tr * Geo.M(-ln / 2 + 1.0 + k * 2.0, 1.1, 0))
+			b.add(Geo.rbox(0.05, 2.1, 0.24), Color.html("2c3448"), "t", tr * Geo.M(-ln / 2 + 1.0 + k * 2.0, 1.1, 0))
 	# ---- back wall (north): the big roller door with hazard-striped posts
 	var door := Transform3D(Basis(), Vector3(0, 0, -Dp + 0.15))
 	for k in 14:
-		b.add(Geo.rbox(7.6, 0.34, 0.1), Color.html("efe6d6") if k % 2 else Color.html("e2d8c6"), "t", door * Geo.M(0, 0.22 + k * 0.36, 0))
+		b.add(Geo.rbox(7.6, 0.34, 0.1), Color.html("8a8494") if k % 2 else Color.html("7c7686"), "t", door * Geo.M(0, 0.22 + k * 0.36, 0))
 	b.add(Geo.rbox(8.2, 0.5, 0.4), steel, "t", door * Geo.M(0, 5.3, 0.05))
 	for sx: float in [-4.2, 4.2]:
 		for k in 10:
@@ -148,9 +148,7 @@ func _garage() -> void:
 	for k in 16:
 		for r in 2:
 			b.add(Geo.rbox(0.5, 0.5, 0.04), Color.html("f6f0e4") if (k + r) % 2 == 0 else Color.html("5c5677"), "t", south * Geo.M(-4.0 + k * 0.5, 2.85 + r * 0.5, 0.14))
-	# rolling tool cart and cones near the car
-	b.add(Geo.rbox(1.0, 0.8, 0.6), Color.html("e0786c"), "t", Geo.M(4.8, 0.55, -2.6, 0, 0.4, 0))
-	for k in 4: b.add(Geo.cylinder(0.06, 0.06, 0.1, 6), Color.html("4a4658"), "t", Geo.M(4.8 + (k % 2 - 0.5) * 0.8, 0.06, -2.6 + (k / 2 - 0.5) * 0.45))
+	# cones near the car
 	for k in 2:
 		b.add(Geo.cylinder(0.05, 0.2, 0.62, 10), Color.html("f0915f"), "t", Geo.M(-5.2 + k * 0.6, 0.33, 4.6))
 		b.add(Geo.rbox(0.46, 0.04, 0.46), Color.html("4a4658"), "t", Geo.M(-5.2 + k * 0.6, 0.02, 4.6))
@@ -172,8 +170,26 @@ func _garage() -> void:
 	var tm := StandardMaterial3D.new(); tm.albedo_color = Color.html("5c5677"); tm.roughness = 0.8; Race.toon(tm); tt.material_override = tm; tt.position.y = 0.02; add_child(tt)
 	var tl := MeshInstance3D.new(); var tq := TorusMesh.new(); tq.inner_radius = 3.08; tq.outer_radius = 3.2; tq.rings = 96; tl.mesh = tq; tl.scale.y = 0.08; tl.position.y = 0.05
 	lights_mat = ShaderMaterial.new(); lights_mat.shader = preload("res://shaders/chase.gdshader"); tl.material_override = lights_mat; add_child(tl)
-	var fill := OmniLight3D.new(); fill.light_color = Color.html("b9a0e0"); fill.light_energy = 0.45; fill.omni_range = 12.0; fill.position = Vector3(-4, 3, -4); add_child(fill)
-	var warm := OmniLight3D.new(); warm.light_color = Color.html("ffd9a0"); warm.light_energy = 0.5; warm.omni_range = 12.0; warm.position = Vector3(5, 3.5, 4); add_child(warm)
+	# studio lighting: a hard key spot straight down on the turntable (the car sits in a pool of light, the room
+	# falls away into shadow), a cool rim from behind to pick out the silhouette, a warm low fill from the front
+	var spot := SpotLight3D.new(); spot.light_color = Color(1.0, 0.95, 0.88); spot.light_energy = 9.0; spot.spot_range = 12.0; spot.spot_angle = 34.0
+	spot.spot_attenuation = 0.6; spot.spot_angle_attenuation = 2.2; spot.shadow_enabled = not Q.low; spot.position = Vector3(0, 6.6, 0.4); spot.rotation = Vector3(-PI / 2, 0, 0); add_child(spot)
+	var rimL := OmniLight3D.new(); rimL.light_color = Color.html("7fb6ff"); rimL.light_energy = 1.4; rimL.omni_range = 9.0; rimL.position = Vector3(-1.5, 2.4, -5.0); add_child(rimL)
+	var rim2 := OmniLight3D.new(); rim2.light_color = Color.html("e06bff"); rim2.light_energy = 1.0; rim2.omni_range = 8.0; rim2.position = Vector3(5.5, 1.6, -1.5); add_child(rim2)
+	var warm := OmniLight3D.new(); warm.light_color = Color.html("ffd9a0"); warm.light_energy = 0.45; warm.omni_range = 12.0; warm.position = Vector3(4, 2.0, 6); add_child(warm)
+	# the spot's beam, faintly visible in the air, and the lamp housing it comes from
+	var shaft := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.35; cm.bottom_radius = 3.6; cm.height = 6.4; cm.radial_segments = 32; cm.cap_top = false; cm.cap_bottom = false
+	shaft.mesh = cm; shaft.position = Vector3(0, 3.25, 0.4)
+	var shm := ShaderMaterial.new(); shm.shader = preload("res://shaders/volume.gdshader"); shm.set_shader_parameter("col", Vector3(1.0, 0.93, 0.82)); shm.set_shader_parameter("k", 0.12)
+	shaft.material_override = shm; add_child(shaft)
+	var lamp := MeshInstance3D.new(); var lc := CylinderMesh.new(); lc.top_radius = 0.5; lc.bottom_radius = 0.42; lc.height = 0.25; lamp.mesh = lc; lamp.position = Vector3(0, 6.5, 0.4)
+	var lmm := StandardMaterial3D.new(); lmm.albedo_color = Color.html("2a2732"); lmm.emission_enabled = true; lmm.emission = Color(1, 0.95, 0.85); lmm.emission_energy_multiplier = 0.0
+	lamp.material_override = lmm; add_child(lamp)
+	var lens := MeshInstance3D.new(); var ld := CylinderMesh.new(); ld.top_radius = 0.38; ld.bottom_radius = 0.38; ld.height = 0.02; lens.mesh = ld; lens.position = Vector3(0, 6.37, 0.4)
+	var lns := StandardMaterial3D.new(); lns.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lns.albedo_color = Color(2.2, 2.1, 1.9); lens.material_override = lns; add_child(lens)
+	# a soft dark falloff on the floor round the light pool (reads as the room being lit by the one lamp)
+	var pool := MeshInstance3D.new(); var pq := PlaneMesh.new(); pq.size = Vector2(W * 2, Dp * 2); pool.mesh = pq; pool.position.y = 0.012
+	var pls := ShaderMaterial.new(); pls.shader = _vignette_shader(); pool.material_override = pls; pool.visible = not Q.flag("nopool"); add_child(pool)
 	# ---- the podium (hidden until a top-three finish)
 	podium_n = Node3D.new(); podium_n.visible = false; add_child(podium_n)
 	var pd := MeshInstance3D.new(); var pc := CylinderMesh.new(); pc.top_radius = 2.9; pc.bottom_radius = 3.0; pc.height = 0.5; pc.radial_segments = 40; pd.mesh = pc
@@ -206,3 +222,18 @@ func car_lift() -> void:
 	for c in get_children():
 		if c is Node3D and c.has_meta("car_root"): (c as Node3D).position.y = y
 	if car and car.root: car.root.position.y = y
+
+
+## darkens the floor away from the turntable: a radial falloff, multiplied over what's below
+func _vignette_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+void fragment() {
+	vec2 p = (UV - 0.5) * vec2(22.0, 17.0);
+	float r = length(p);
+	ALBEDO = vec3(0.03, 0.02, 0.05);
+	ALPHA = 0.62 * smoothstep(3.4, 10.0, r);
+}
+"""
+	return sh

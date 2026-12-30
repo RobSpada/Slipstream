@@ -1235,6 +1235,15 @@ func chips(opts: Array, cur, cb: Callable) -> void:
 			b.custom_minimum_size.x = 18 + 8 + fb.get_string_size(o[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 44
 		f.add_child(b)
 
+## a setting on one line: its name on the left, the choices beside it
+func opt_row(name: String, opts: Array, cur, cb: Callable) -> void:
+	var h := hbox(12); body.add_child(h)
+	var l := lbl(name, 15, MUTED, fb); l.custom_minimum_size = Vector2(96, 44); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; l.size_flags_vertical = Control.SIZE_SHRINK_BEGIN; h.add_child(l)
+	var hold := VBoxContainer.new(); hold.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(hold)
+	var keep := body; body = hold
+	chips(opts, cur, cb)
+	body = keep
+
 ## a circuit as a card: its outline, its name, an optional badge (medals); selected = magenta frame
 func track_card(t: Dictionary, sel: bool, cb: Callable, badge := "", badge_col := YEL) -> Button:
 	var b := Button.new(); b.custom_minimum_size = Vector2(104, 92); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1269,28 +1278,24 @@ func quick() -> void:
 	if not (KI.laps as Array).has(q.laps): q.laps = KI.def
 	h4("Track")
 	track_grid(q.track, func(v): q.track = v; quick(), {}, q.kind)
-	var hl := hbox(10); body.add_child(hl)
-	hl.add_child(lbl(D.track_by_id(q.track).name.to_upper(), 24, Color.WHITE, fi))
 	var lopts := []
 	for n in KI.laps: lopts.append([n, "%d %s" % [n, KI.unit if n != 1 else str(KI.unit).trim_suffix("s")]])
-	h4("Length"); chips(lopts, q.laps, func(v):
-		q.laps = v; quick())
+	h4("Race")
+	opt_row("Length", lopts, q.laps, func(v): q.laps = v; quick())
 	var tiers := []
 	for i in D.tiers_of("road"): tiers.append([i, D.TIERS[i].name])
-	h4("Rivals"); chips(tiers, q.lvl, func(v):
-		q.lvl = v; quick())
+	opt_row("Rivals", tiers, q.lvl, func(v): q.lvl = v; quick())
 	var ticon := { "day": "sun", "dusk": "dusk", "night": "moon" }
 	var tods := []
 	for k in D.TOD: tods.append([k, D.TOD[k].name, ticon.get(k, "sun")])
 	tods.append(["random", "Random", "dice"])
-	h4("Time of day"); chips(tods, q.tm, func(v):
-		q.tm = v; quick())
+	opt_row("Time", tods, q.tm, func(v): q.tm = v; quick())
 	var wicon := { "clear": "sun", "overcast": "cloud", "rain": "rain" }
 	var wxs := []
 	for k in D.WX: wxs.append([k, D.WX[k].name, wicon.get(k, "cloud")])
 	wxs.append(["random", "Random", "dice"])
-	h4("Weather"); chips(wxs, q.wx, func(v):
-		q.wx = v; quick())
+	opt_row("Weather", wxs, q.wx, func(v): q.wx = v; quick())
+	body.add_child(lbl("Setup: " + _setup_summary(car_setup(Save.S.current)) + " (change it in the garage)", 13, MUTED, null, true))
 	body.add_child(lbl("Your %s, fresh. %s rivals%s. Damage doesn't carry over." % [D.car_by_id(Save.S.current).name, "Nineteen" if q.kind == "oval" else "Eight", " (as ghosts)" if q.kind == "rally" else ""], 14, MUTED, null, true))
 	body.add_child(pin(big("Start race", func():
 		main_ref.again = _quick_go; _quick_go(), true)))
