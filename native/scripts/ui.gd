@@ -223,13 +223,15 @@ func layout(title: String, back: String, short_stage := false) -> VBoxContainer:
 	left.add_child(_wallet())
 	panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(580, 0); panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; row.add_child(panel)
 	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10); panel.add_child(pv)
-	# the screen's content scrolls (drag it, like any phone list) instead of being cut into Back / Next pages
-	scroll = ScrollContainer.new(); scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; scroll.scroll_deadzone = 12
-	scroll.follow_focus = true
-	pv.add_child(scroll)
 	body = VBoxContainer.new(); body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 10); scroll.add_child(body)
+	body.add_theme_constant_override("separation", 10)
+	if Q.flag("scroll"):
+		# (test only) one long scrolled list instead of Back / Next pages
+		scroll = ScrollContainer.new(); scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; scroll.scroll_deadzone = 12
+		pv.add_child(scroll); scroll.add_child(body)
+	else:
+		body.clip_contents = true; pv.add_child(body)
 	pinbox = VBoxContainer.new(); pinbox.add_theme_constant_override("separation", 8); pv.add_child(pinbox)
 	nav = hbox(10); nav.visible = false; pv.add_child(nav)
 	nav_prev = btn("‹  Back", func(): _show_page(page_i - 1), "dark", false, 17); nav_prev.custom_minimum_size = Vector2(130, 50); nav.add_child(nav_prev)
@@ -296,7 +298,7 @@ func _paginate(id: int) -> void:
 		if c.has_meta("pin"): c.reparent(pinbox)
 	await get_tree().process_frame
 	if id != _layout_id or not is_instance_valid(body): return
-	if not Q.flag("pages"):
+	if Q.flag("scroll"):
 		# one long list: everything on the screen, scrolled; where it left off is kept for when you come back
 		nav.visible = false
 		scroll.scroll_vertical = int(scroll_of.get(screen, 0))
@@ -796,7 +798,7 @@ func garage() -> void:
 	var th := hbox(10); th.add_child(lbl(spec.name, 26, INK, fi)); th.add_child(lbl(spec.cls, 15, MUTED)); body.add_child(th)
 	# tabs: one job per page - nothing buried under a long list
 	var dmg_on: bool = c.dmg != null and Save.repair_quote(id).body + Save.repair_quote(id).wheels + Save.repair_quote(id).mech > 0
-	chips([["car", "Car"], ["repair", "Repair" + (" •" if dmg_on else "")], ["upgrades", "Upgrades"], ["setup", "Setup"], ["cars", "Showroom"]], gtab, func(t): gtab = t; scroll_of[screen] = 0; garage())
+	chips([["car", "Car"], ["repair", "Repair" + (" •" if dmg_on else "")], ["upgrades", "Upgrades"], ["setup", "Setup"], ["cars", "Showroom"]], gtab, func(t): gtab = t; scroll_of[screen] = 0; page_of[screen] = 0; garage())
 	match gtab:
 		"car":
 			var stb := btn("Paint & style  ›", style_screen, "primary", false, 17); stb.custom_minimum_size = Vector2(0, 50); body.add_child(stb)
