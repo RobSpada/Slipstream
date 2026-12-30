@@ -2156,7 +2156,7 @@ func _update(dt: float) -> void:
 		if c.steam > 0.05 and randf() < c.steam * dt * 40.0: fx.puff(c.x + cos(c.hd) * c.L2 * 0.55, c.y + sin(c.hd) * c.L2 * 0.55, 1.15, false, c.vx * 0.6, c.vy * 0.6)
 		if c.oil_new > 0: c.oil_new = 0; _oil_draw()
 		if Q.flag("thermdbg") and (c.is_player or c == cars[1]) and int(time * 60.0) % 300 == 0:
-			print("  THERM t=%.0f %s tyre %.0f (x%.3f) eng %.0f cool %.2f e %.2f spd %.0f" % [time, c.name.substr(0, 5), c.tyre_t, c.tyre_tf(), c.eng_t, float(c.dmg.cool), float(c.dmg.engine), c.speed * 3.6])
+			print("  THERM t=%.0f %s tyre %.0f (x%.3f) eng %.0f cool %.2f e %.2f spd %.0f brake %.0f" % [time, c.name.substr(0, 5), c.tyre_t, c.tyre_tf(), c.eng_t, float(c.dmg.cool), float(c.dmg.engine), c.speed * 3.6, c.brake_t])
 		if W.wet and c.speed > 6:
 			for i in 4:
 				if c.dmg.wheels[i].off: continue

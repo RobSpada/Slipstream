@@ -552,6 +552,7 @@ func _draw_hud() -> void:
 	var ttag := ""; var tcol2 := Color.WHITE
 	if tt0 < Car.TYRE_OK.x - 4.0: ttag = "TYRES COLD"; tcol2 = BLUE
 	elif tt0 > Car.TYRE_OK.y + 6.0: ttag = "TYRES HOT"; tcol2 = BAD
+	if float(P.brake_t) > 590.0: ttag = "BRAKES FADING" if P.brake_t > 660.0 else "BRAKES HOT"; tcol2 = Color("ff8a3a")
 	tyre_a = move_toward(tyre_a, 1.0 if ttag != "" else 0.0, get_process_delta_time() * 3.0)
 	if ttag != "": tyre_lbl = ttag; tyre_col = tcol2
 	if tyre_a > 0.01:

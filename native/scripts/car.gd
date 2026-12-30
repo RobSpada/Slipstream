@@ -61,6 +61,7 @@ func tyre_grip() -> float:
 
 # ---------- tyre temperature: cold rubber has no grip, it comes in as it heats, and cooks if you slide it ----------
 var tyre_t := 60.0      # deg C (one figure for the set)
+var brake_t := 80.0     # deg C: hard braking heats the discs; above ~650 they fade
 const TYRE_OK := Vector2(82.0, 104.0)
 func tyre_tf() -> float:
 	var t := tyre_t + tyre_wet_off()   # (wet-weather rubber works cooler)
@@ -275,7 +276,7 @@ func step(dt: float, T: Track) -> void:
 	var locked := brk > 0.85 and absf(steer_in) > 0.85 and spd > 12 and not reverse and not ph
 	# brake bias: the stopping power's best near 55% front; the further off, the less of the grip it uses
 	var bias: float = setup.bias
-	var Fb := brk * brake_max * (0.88 if locked else 1.0) * (1.0 - 0.35 * pow(bias - 0.55, 2.0) * 4.0)
+	var Fb := brk * brake_max * (0.88 if locked else 1.0) * (1.0 - 0.35 * pow(bias - 0.55, 2.0) * 4.0) * brake_fade()
 	# a damaged corner brakes less: the car pulls toward the side that still brakes
 	var bpull := 0.0
 	if brk > 0.05 and spd > 4.0:
@@ -649,6 +650,10 @@ var _dmg_t := 0.0; var rub_w := [0.0, 0.0, 0.0, 0.0]; var rub_t := [0.0, 0.0, 0.
 ## the air; the engine runs at 90 with water in it, climbs as a holed radiator empties, and past ~125 it starts
 ## to damage itself (lift and let the air through it and it comes back down)
 var oil_t := 0.0
+## overheated brakes lose bite: from full at 600 deg C down to 65% at 820
+func brake_fade() -> float:
+	return 1.0 - 0.35 * smoothstep(600.0, 820.0, brake_t)
+
 func _thermal(dt: float, spd: float, thr: float, brk: float, lvy: float, mu: float) -> void:
 	var lat := clampf(absf(speed * w) / maxf(mu * G, 1.0), 0.0, 1.5)
 	var slide := clampf(absf(lvy) / maxf(spd, 5.0), 0.0, 1.0)
@@ -657,6 +662,11 @@ func _thermal(dt: float, spd: float, thr: float, brk: float, lvy: float, mu: flo
 	var amb := 18.0 + (8.0 if weather_grip >= 0.99 else -6.0)
 	tyre_t += (work * 2.9 - (tyre_t - amb) * (0.012 + 0.006 * clampf(spd / 40.0, 0.0, 1.0)) - (tyre_t - amb) * (0.012 if weather_grip < 0.9 else 0.0)) * dt
 	tyre_t = clampf(tyre_t, amb, 140.0)
+	# brakes: the energy of a stop goes into the discs; air through the wheels takes it away (better brakes: bigger
+	# discs, cooler)
+	var bup := 1.0 + 0.15 * float(up.get("brakes", 0))
+	brake_t += (brk * clampf(spd, 0.0, 80.0) * 3.4 / bup - (brake_t - amb) * (0.02 + 0.035 * clampf(spd / 40.0, 0.0, 1.0)) * bup) * dt
+	brake_t = clampf(brake_t, amb, 1000.0)
 	# engine: the radiator (front damage) leaks the water away; low water and high load heat it up
 	var d := dmg
 	var leak := maxf(0.0, 0.78 - float(d.engine)) * 0.035
