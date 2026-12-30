@@ -1034,8 +1034,8 @@ func _qual_times(ch: Dictionary, rd: Dictionary, pl: Dictionary) -> Dictionary:
 	var t: Dictionary = D.TIERS[ch.tier]; var out := {}
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(str(ch.get("seed", 0)) + "q" + str(ch.round))
 	for d in ch.drivers:
-		var tg := Trial.targets(rd.track, d.carId, pl.weather, pl.time)
-		out[d.name] = tg[1] * (1.12 - 0.14 * float(d.skill)) * (1.0 - 0.012 * float(t.aiUp)) * (1.0 + rng.randf_range(-0.008, 0.008))
+		var ref := Trial.ref_time(rd.track, d.carId) * (1.07 if pl.weather == "rain" else 1.0) * (1.02 if pl.time == "night" else 1.0)
+		out[d.name] = ref * (1.15 - 0.17 * float(d.skill)) * (1.0 - 0.012 * float(t.aiUp)) * (1.0 + rng.randf_range(-0.015, 0.015))
 	pl["qrivals"] = out
 	return out
 
