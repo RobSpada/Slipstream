@@ -14,6 +14,8 @@ uniform float rim = 0.12;
 // mown grass: broad light/dark stripes (0 = none)
 uniform float mow = 0.0;
 uniform float tex_mul = 1.0;
+uniform float realism_sat = 0.8;   // natural colour: a little less saturated than the painted palette
+uniform float realism_k = 0.9;
 uniform float patch_mul = 1.0;   // real grass (mean 0.5): x2, sampled twice at two scales so it never tiles
 // water (UV2.x = how watery, cut at water_t): a sandy shore, a foam line, shallows, deep water and drifting glints
 uniform float water_t = 2.0;
@@ -37,6 +39,13 @@ void fragment() {
 	float mv = texture(blob, UV * 0.42 + vec2(0.13, 0.71)).r;
 	float dry = smoothstep(0.62, 0.8, texture(blob, UV * 1.3 + vec2(0.57, 0.29)).r);
 	base *= 0.9 + 0.2 * mv;
+	// up close: clumps and grain (two finer scales of the same textures), and colour pulled toward a natural,
+	// slightly olive tone instead of a painted green
+	float fine = texture(tex, UV * 3.3 + vec2(0.31, 0.77)).g;
+	float clump = texture(blob, UV * 4.1 + vec2(0.7, 0.2)).r;
+	base *= 0.86 + 0.22 * fine * (0.7 + 0.6 * clump);
+	float lum = dot(base, vec3(0.3, 0.59, 0.11));
+	base = mix(vec3(lum), base, realism_sat) * realism_k;
 	base = mix(base, base * vec3(1.1, 1.03, 0.78), dry * 0.3);
 	if (mow > 0.0) {
 		// mown stripes: the light catches the grass laid one way, then the other - soft-edged, not painted on

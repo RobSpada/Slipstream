@@ -295,7 +295,7 @@ void fragment() {
 	if (kind > 0.5 && kind < 1.5 && !window) {
 		vec3 rw2 = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float ndv2 = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-		float fc = 0.04 + 0.96 * pow(1.0 - ndv2, 5.0);
+		float fc = 0.09 + 0.91 * pow(1.0 - ndv2, 5.0);
 		vec3 sk = mix(glass_hor, glass_top, smoothstep(0.0, 0.75, rw2.y));
 		sk = mix(glass_gnd, sk, smoothstep(-0.5, 0.1, rw2.y));
 		float s2 = rw2.x * 0.8 + rw2.z * 0.6;
@@ -340,7 +340,7 @@ void fragment() {
 	bool glassy = kind > 1.5;
 	// realistic: glossy paint that picks up the sky and the sun, matte rubber and trim
 	bool painted = kind > 0.5 && kind < 1.5;
-	ROUGHNESS = chrome ? max(rough, 0.3) : (window ? 0.15 : (glassy ? rough : (painted ? 0.3 : 0.9)));
+	ROUGHNESS = chrome ? max(rough, 0.3) : (window ? 0.15 : (glassy ? rough : (painted ? 0.22 : 0.9)));
 	if (burnt > 0.0 || !FRONT_FACING) ROUGHNESS = max(ROUGHNESS, rough);
 	METALLIC = chrome ? metal * 0.85 : 0.0;
 	SPECULAR = window ? 0.0 : (glassy ? 0.5 : (chrome ? 0.4 : (painted ? 0.5 : 0.06)));

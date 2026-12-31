@@ -30,6 +30,24 @@ static func _lumpy(tris: PackedVector3Array, k: float) -> PackedVector3Array:
 	for i in tris.size(): o[i] = _jit(tris[i], k)
 	return o
 
+## one tier of conifer branches: a cone whose rim is a ring of n long drooping branch tips with shorter ones
+## between, so it's ragged and star-shaped instead of a smooth cone (apex at y = h, rim at y = 0)
+static func _tier(r: float, h: float, n: int, droop: float, rot: float) -> PackedVector3Array:
+	var o := PackedVector3Array()
+	var rim := []
+	for i in n * 2:
+		var a := rot + TAU * i / (n * 2)
+		var long := i % 2 == 0
+		var jit := sin(i * 12.9898 + rot * 7.0) * 0.12
+		var rr := r * ((1.0 + jit) if long else 0.6)
+		rim.append(Vector3(rr * sin(a), -droop if long else 0.1, rr * cos(a)))
+	var top := Vector3(0, h, 0); var bot := Vector3(0, 0.15, 0)
+	for i in n * 2:
+		var p0: Vector3 = rim[i]; var p1: Vector3 = rim[(i + 1) % (n * 2)]
+		o.append(top); o.append(p0); o.append(p1)
+		o.append(p1); o.append(p0); o.append(bot)
+	return o
+
 ## build one kind into a Geo.Builder. biome tweaks colours (desert rocks are red, alpine ones carry snow)
 static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 	match kind:
@@ -86,13 +104,23 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 			for k in 3:
 				b.add(Geo.sphere(0.2, 5, 3), Color.html("6a4a2a"), "t", Geo.M(top.x + cos(k * 2.1) * 0.25, top.y - 0.25, sin(k * 2.1) * 0.25))
 		"pine":
-			var pc := Color.html({ "alpine": "2c6646", "forest": "2a5c3a" }.get(biome, "357048"))
-			b.add(Geo.cylinder(0.2, 0.28, 1.4, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.7, 0))
-			for k in 3:
-				var rr := 1.9 - k * 0.5; var hh := 2.2 - k * 0.3
-				b.add(Geo.cylinder(0.0, rr, hh, 12), pc * (0.9 + k * 0.07), "t", Geo.M(0, 1.6 + k * 1.15 + hh / 2, 0))
+			# a real conifer: five or six tiers of drooping, ragged branches (star-shaped from above, every tier
+			# turned a little), darkest at the bottom where the tree shades itself, a spike at the top
+			var pc := Color.html({ "alpine": "21462f", "forest": "1f4429" }.get(biome, "28502f"))
+			b.add(Geo.cylinder(0.16, 0.26, 1.6, 6, true), Color.html("5a3d28"), "t", Geo.M(0, 0.8, 0))
+			var tiers := 6
+			for k in tiers:
+				var f := float(k) / (tiers - 1)
+				var rr := lerpf(2.1, 0.55, f); var hh := lerpf(1.5, 1.0, f)
+				var y0 := 1.1 + k * 0.95
+				var shade := lerpf(0.78, 1.12, f)
+				b.add(_tier(rr, hh, 9, 0.35 * (1.0 - f * 0.5), k * 0.7), pc * shade, "t", Geo.M(0, y0, 0))
+			b.add(Geo.cylinder(0.0, 0.16, 1.0, 5), pc * 1.1, "t", Geo.M(0, 1.1 + tiers * 0.95 + 0.4, 0))
 			if biome == "alpine":
-				b.add(Geo.cylinder(0.0, 0.62, 0.75, 12), Color.html("f4f8ff"), "t", Geo.M(0, 1.6 + 2 * 1.15 + 1.6 - 0.3, 0))
+				# snow lying on the upper tiers
+				for k in [3, 4, 5]:
+					var f2 := float(k) / (tiers - 1)
+					b.add(_tier(lerpf(2.1, 0.55, f2) * 0.82, lerpf(1.5, 1.0, f2) * 0.55, 9, 0.12, k * 0.7), Color.html("eef3fa"), "t", Geo.M(0, 1.1 + k * 0.95 + lerpf(1.5, 1.0, f2) * 0.5, 0))
 		"cypress":
 			b.add(Geo.cylinder(0.14, 0.2, 1.0, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.5, 0))
 			b.add(_lumpy(Geo.sphere(1.0, 8, 7), 0.1), Color.html("2f5a36"), "t", Geo.M(0, 4.3, 0, 0, 0, 0, 0.95, 3.6, 0.95))

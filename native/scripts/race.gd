@@ -181,7 +181,7 @@ func _build_environment() -> void:
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
 	sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY; env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * (0.62 if W.night else 0.52); env.ambient_light_energy = base_amb
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; base_amb = W.hemi_e * (0.62 if W.night else (0.4 if W.wx == "clear" else 0.5)); env.ambient_light_energy = base_amb
 	if floodlit:
 		# the bank of floodlights all round the bowl: a bright, neutral fill from every side
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.62, 0.64, 0.7); base_amb = 0.5; env.ambient_light_energy = base_amb
@@ -214,9 +214,9 @@ func _build_environment() -> void:
 	sun = DirectionalLight3D.new(); sun.light_color = (W.sun_col as Color).lerp(Color(1, 0.96, 0.9), 0.3 if W.tod == "dusk" else 0.0) * (lgrade[0] as Color); sun.light_energy = W.sun_e * (0.8 if W.night else 1.02); sun.shadow_enabled = not W.night and not Q.flag("noshadow")   # sun shadows on every daytime track, every phone (none by moonlight)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
-	sun.shadow_opacity = 0.9 if W.wx == "clear" else 0.78; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
+	sun.shadow_opacity = 1.0 if W.wx == "clear" else 0.8; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
 	# soft, rounded edges (softer still under cloud), never a hard jagged outline
-	sun.shadow_blur = 1.0 if W.wx == "clear" else 2.2   # (crisp enough to read as a real sun, still never jagged)
+	sun.shadow_blur = 0.7 if W.wx == "clear" else 2.2   # (crisp enough to read as a real sun, still never jagged)
 	var dir: Vector3 = W.dir
 	if floodlit:
 		# the key: the floodlights high on the far side, white and crisp, with their own (soft) shadows
@@ -778,7 +778,7 @@ func _build_track() -> void:
 		prof.clear()
 		for k in 9:
 			var u := float(k) / 8.0; var th := PI * u
-			prof.append([-0.2 + u * 3.0, 0.55 * pow(sin(th), 0.8), cos(th) * 0.55, -(sin(th) + 0.45), false])
+			prof.append([-0.2 + u * 3.0, 0.55 * pow(sin(th), 0.8), -cos(th) * 0.55, sin(th) + 0.45, false])   # (normals up and out: lit by the sun, not black)
 	elif oval:
 		# an oval's wall: tall flat concrete (a SAFER barrier) with a dark kick strip, rounded on top
 		prof.clear()
@@ -823,7 +823,12 @@ func _build_track() -> void:
 						var B0 := Vector3(bq.x + db.x * p0[0], p0[1] + hB, bq.y + db.y * p0[0]); var B1 := Vector3(bq.x + db.x * p1[0], p1[1] + hB, bq.y + db.y * p1[0])
 						var nA0 := Vector3(da.x * p0[2], p0[3], da.y * p0[2]); var nA1 := Vector3(da.x * p1[2], p1[3], da.y * p1[2])
 						var nB0 := Vector3(db.x * p0[2], p0[3], db.y * p0[2]); var nB1 := Vector3(db.x * p1[2], p1[3], db.y * p1[2])
-						wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
+						# wind every face to agree with its normal (the two sides of the track mirror each other, and a face
+						# seen from behind gets its normal flipped - it would light as if facing the ground)
+						if (B0 - A0).cross(A1 - A0).dot(nA0 + nA1) <= 0.0:   # (Godot: clockwise faces are the front)
+							wp.append_array([A0, B0, A1, B0, B1, A1]); wn.append_array([nA0, nB0, nA1, nB0, nB1, nA1]); wc.append_array([c0, c0, c1, c0, c1, c1])
+						else:
+							wp.append_array([A0, A1, B0, B0, A1, B1]); wn.append_array([nA0, nA1, nB0, nB0, nA1, nB1]); wc.append_array([c0, c1, c0, c0, c1, c1])
 					faces.append_array([Vector3(a.x, hA, a.y), Vector3(bq.x, hB, bq.y), Vector3(a.x, 1.2 + hA, a.y), Vector3(bq.x, hB, bq.y), Vector3(bq.x, 1.2 + hB, bq.y), Vector3(a.x, 1.2 + hA, a.y)])
 			if wp.is_empty(): continue
 			var warr := []; warr.resize(Mesh.ARRAY_MAX); warr[Mesh.ARRAY_VERTEX] = wp; warr[Mesh.ARRAY_NORMAL] = wn; warr[Mesh.ARRAY_COLOR] = wc
@@ -1046,14 +1051,18 @@ func _build_track() -> void:
 			elif bio == "alpine" and r4 < 0.15 and clr > 9.0: xtra.append(["boulder", p.x, p.y, 1.0 + r3 * 1.6, r3 * TAU])
 			elif rr < (0.8 if bio in ["alpine", "forest"] else (0.12 if bio in ["coast", "isle", "tropic", "desert"] else 0.45)): con.append([p.x, p.y, r3, clr])
 			else: broad.append([p.x, p.y, r3, clr])
-	# a soft rounded cone (a gumdrop of a fir), not a sharp spike
+	# a fir: tiers of ragged, drooping branches (star-shaped from above), each turned a little, darker toward the
+	# bottom where the tree shades itself (the same model as the prop-library pine)
 	var cb := Geo.Builder.new()
-	cb.add(Geo.lathe([Vector2(0.0, -3.25), Vector2(2.0, -3.25), Vector2(2.25, -3.0), Vector2(2.0, -2.0), Vector2(1.55, -0.6), Vector2(1.1, 0.8), Vector2(0.7, 2.0), Vector2(0.38, 2.85), Vector2(0.12, 3.2), Vector2(0.0, 3.25)], 12), Color.WHITE)
-	var cone_m := cb.build(Vector3.ZERO, 70.0)
+	for k in 6:
+		var f := float(k) / 5.0
+		cb.add(Props._tier(lerpf(2.4, 0.6, f), lerpf(1.7, 1.1, f), 9, 0.4 * (1.0 - f * 0.5), k * 0.7 + 0.3), Color.WHITE * lerpf(0.7, 1.15, f), "t", Geo.M(0, -2.9 + k * 0.98, 0))
+	cb.add(Geo.cylinder(0.0, 0.18, 1.1, 5), Color.WHITE * 1.15, "t", Geo.M(0, 3.0, 0))
+	var cone_m := cb.build(Vector3.ZERO, 35.0)
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.36 + it[2] * 0.05, 0.7, (0.42 + it[2] * 0.12) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.37 + it[2] * 0.05, 0.58, (0.34 + it[2] * 0.1) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
 	ink(mm_cone, 0.14)
 	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
 	var crown_m: Mesh = null
@@ -1067,7 +1076,7 @@ func _build_track() -> void:
 		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.22 + it[2] * 0.1, 0.68, (0.56 + it[2] * 0.16) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.44 + it[2] * 0.14) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
 	ink(mm_crown, 0.16)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
