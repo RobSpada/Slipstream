@@ -33,6 +33,7 @@ var lat_of := PackedFloat32Array([0.0, 0.0])   # their lateral positions
 var stop_t := {}               # car -> seconds stopped on the track
 var spun_t := {}               # car -> seconds sideways / backwards on the track
 var slow_t := {}               # car -> seconds crawling on the track
+var seq_i := {}                # place in the order, per car (this step)
 var flagged := {}              # cars that have brought out a yellow for crawling already (once is enough)
 var dmg_ref := {}
 var hit_n := {}; var hit_at := {}  # car -> its hit count, and when it last went up              # car -> its damage a moment ago (a sudden rise is a crash)
@@ -125,6 +126,8 @@ func _ref_pos() -> Vector2:
 
 # ---------------------------------------------------------------- per frame
 func is_on() -> bool: return phase != 0
+## the field is being driven round behind the pace car (past the first moments, when everyone is still racing)
+func formation() -> bool: return phase != 0 and t > TAKE
 
 ## the speed the formation runs at: brisk while it's still gathering (no pace car yet), the pace behind it, and a
 ## little quicker on the last lap before the restart (cautions are a breather, not a wait)
@@ -185,7 +188,7 @@ func frame(dt: float) -> void:
 			lined_t = lined_t + dt if lined else 0.0
 			# (the pace car stays out until the field is really together in its two lines - a long while only if
 			# something keeps it from closing up)
-			if phase == 2 and clear and t > 10.0 and (lined_t > 1.5 or t_phase > 60.0):
+			if phase == 2 and clear and t > 8.0 and (lined_t > 1.0 or t_phase > 30.0):
 				_phase(3); _restart_lines()
 				R.hud.toast("Pace car in this lap - line up for the restart", 1)
 		3:
@@ -233,7 +236,9 @@ func _watch(dt: float) -> void:
 			if spun_t[c] > 0.7: why = c; what = "spun"; break
 		else: spun_t[c] = maxf(0.0, float(spun_t.get(c, 0.0)) - dt * 2.0)
 		# crawling where everyone else is flat out
-		if pace > 30.0 and c.speed < pace * 0.35:
+		# (a damaged car nursing it round down at the bottom, out of the way, isn't a reason for a yellow)
+		var low_out := c.yielding and T.out_lat(c.lat_now) < -0.2 * T.hw and c.speed > pace * 0.2
+		if pace > 30.0 and c.speed < pace * 0.35 and not low_out:
 			slow_t[c] = float(slow_t.get(c, 0.0)) + dt
 			if slow_t[c] > 2.0 and not flagged.has(c): why = c; what = "slow on track"; break
 		else: slow_t[c] = 0.0
@@ -309,10 +314,11 @@ func _extend() -> void:
 	var o := R.order()
 	if o.is_empty(): return
 	var lead: Car = o[0]
-	if lead.laps + 3 > R.cfg.laps:
-		R.cfg.laps = lead.laps + 3
-		if not extended:
-			extended = true; R.hud.toast("Overtime - two laps after the restart", 1)
+	# (one overtime only: a yellow at lap 3 of 6 pushing the finish out, and every caution after that again, made
+	# a 6-lap race 11 laps long and still not over)
+	if extended or lead.laps + 2 < R.cfg.laps: return
+	R.cfg.laps = lead.laps + 3
+	extended = true; R.hud.toast("Overtime - two laps after the restart", 1)
 
 ## the order under yellow: cars that go to pit road (or crash out) leave it; nobody moves up except past them.
 ## A car coming back (off pit road, or going again after a spin) takes its place where it is on the road - behind
@@ -426,7 +432,7 @@ func _pit_calls() -> void:
 
 ## the restart: back to racing
 func _green() -> void:
-	phase = 0; cool = 4.0; green_t = 0.0; extended = false
+	phase = 0; cool = 4.0; green_t = 0.0   # (extended stays set: one overtime a race)
 	for c: Car in R.cars:
 		dmg_ref[c] = _dmg(c); hit_at[c] = -99.0
 		# (driven round behind the pace car the car is straight and steady: whatever slide it was in when the yellow
@@ -463,6 +469,8 @@ func step(h: float) -> void:
 		for c: Car in R.cars:
 			if _active(c) and c.pit == 0 and c.speed > V: c.throttle = 0.0
 		return
+	seq_i.clear()
+	for i in seq.size(): seq_i[seq[i]] = i
 	for i in seq.size():
 		var c: Car = seq[i]
 		if c.pit != 0: continue
@@ -491,6 +499,12 @@ func _drive_slow(c: Car, h: float) -> void:
 		var d := _ahead(c, o)
 		if d > 0.0 and d < 30.0 and absf(o.lat_now - c.lat_now) < 2.4: vt = minf(vt, o.speed + (d - 8.0) * 0.8)
 	vt = maxf(vt, 0.0)
+	# (jammed - against a wreck, the wall, another cripple - and going nowhere: put on its way a few metres up the
+	# road; the yellow never ended with a car stuck at walking pace)
+	if c.speed < 1.5 and vt > 3.0:
+		stuck[c] = float(stuck.get(c, 0.0)) + h
+		if stuck[c] > 4.0: stuck[c] = 0.0; _put(c, arc(c) + 6.0, low, 5.0); hold[c] = low; return
+	else: stuck[c] = 0.0
 	c.reverse = false
 	c.steer_in = AIDriver.lane_steer(c, T, cur)
 	if c.speed < vt - 0.5: c.throttle = clampf((vt - c.speed) / 5.0, 0.2, 1.0); c.brake = 0.0

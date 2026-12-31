@@ -1519,9 +1519,14 @@ func _packstat(trk: String) -> void:
 	var steps := 0; var flick := 0.0; var fl_dir := 1.0; var p_changes := 0; var last_pl := -1
 	var err_turn := 0.0; var n_turn := 0; var n_big := 0
 	var err_sum := 0.0; var err_n := 0; var err_max := 0.0; var ai_lane := {}; var ai_moves := 0
+	var czat := []
+	for av in argv: if av.begins_with("--czat="): for v in av.substr(7).split(","): czat.append(int(v))
 	while steps < 60 * psecs:
 		var t := steps / 60.0
 		R.test_steer = 99.0
+		# (forced yellows, to test restarts)
+		if czat.has(steps / 60) and steps % 60 == 0 and R.caution != null and R.caution.phase == 0:
+			R.caution._caution(R.order()[5], "test"); print("  FORCED caution t=%.0f" % t)
 		if argv.has("--spintest"):
 			var vic: Car = R.order()[6] if R.order().size() > 6 else R.player
 			if steps == 25 * 60:

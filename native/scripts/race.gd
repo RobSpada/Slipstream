@@ -2136,7 +2136,12 @@ func _update(dt: float) -> void:
 				for a in cars.size():
 					if cars[a].towed: continue
 					for b in range(a + 1, cars.size()):
-						if not cars[b].towed: Car.car_collide(cars[a], cars[b])
+						if cars[b].towed: continue
+						# (a car on pit road and one stranded off the racing surface beside it don't touch: a car that
+						# spun down onto pit road was being rammed by every car coming in to stop)
+						var A0: Car = cars[a]; var B0: Car = cars[b]
+						if (A0.pit != 0) != (B0.pit != 0) and absf((B0 if A0.pit != 0 else A0).lat_now) > T.hw + 1.5: continue
+						Car.car_collide(A0, B0)
 			for c in cars:
 				if not c.towed:
 					Car.wall_collide(c, T, h)

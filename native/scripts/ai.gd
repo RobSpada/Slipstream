@@ -8,6 +8,7 @@ extends RefCounted
 
 var car: Car; var T: Track; var skill: float
 var base: float; var offset: float; var want: float
+var strand_t := 0.0   # (oval) how long it has been crawling about off the racing surface
 var stuck := 0.0; var rev_t := 0.0; var rev_steer := 0.0; var fails := 0; var free_t := 0.0; var rev_at := Vector2.ZERO
 var rescue: Callable   # (set by the race: lift a hopelessly stuck car back onto the track, out of sight)
 var dbg_t := 0.0; var dbg_p: Car
@@ -346,6 +347,12 @@ func _update_oval(dt: float, cars: Array) -> void:
 	var c := car; var i := c.idx; var N := T.N; var L := T.lanes()
 	if c.pit != 0: return   # (on pit road the race drives the car)
 	var my_lat := T.lateral_at(i, c.x, c.y)
+	# knocked down off the track (onto the apron, pit road, the infield) and crawling: after a few seconds it's put
+	# back on the track out of the player's sight - left there it wandered pit road in the way of every stop
+	if absf(my_lat) > T.hw + 2.0 and c.speed < 9.0:
+		strand_t += dt
+		if strand_t > 6.0 and rescue.is_valid() and rescue.call(c): strand_t = 0.0; lane_k = -1; return
+	else: strand_t = maxf(0.0, strand_t - dt)
 	var ur := urge()
 	if lane_k < 0: lane_k = T.lane_near(my_lat); lane_lat = my_lat; lane_t = randf_range(4.0, 8.0); lane_jit = randf_range(-0.35, 0.35)
 	var a := lane_ahead(lane_k, cars)
@@ -504,7 +511,7 @@ func _update_oval(dt: float, cars: Array) -> void:
 				var nk: int = lane_k + sd
 				if nk < 0 or nk >= L.size(): continue
 				# (now and then a rival moves over on a car it hasn't quite cleared - that's how the big ones start)
-				var risky := randf() < 0.05 * (1.25 - skill) * bold
+				var risky := randf() < 0.012 * (1.25 - skill) * bold
 				if not lane_free(nk, cars, -4.0 if risky else -11.0, 8.0):
 					if Q.flag("passdbg") and a[1] != null and (a[1] as Car).is_player: print("   PASSDBG %s lane %d not free" % [c.name, nk])
 					continue

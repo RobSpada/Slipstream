@@ -1250,6 +1250,14 @@ static func car_collide(A: Car, B: Car) -> void:
 	var rvx := vbx - vax; var rvy := vby - vay; var vn := rvx * nx + rvy * ny
 	if vn >= 0: return
 	var ran := rax * ny - ray * nx; var rbn := rbx * ny - rby * nx
+	# (and two cars on pit road, queueing at pit speed or in and out of their boxes: the same)
+	if (cz_ref != null and cz_ref.formation() and A.pit == 0 and B.pit == 0 and not A.wrecked and not B.wrecked) or (A.pit != 0 and B.pit != 0):
+		# under yellow, both cars driven round in the formation: a nudge, not a crash - they're pushed apart and their
+		# speeds evened up, nothing breaks and nobody's turned round (bumping while the field closed up two by two
+		# damaged cars, and the damage brought out the next yellow, and the next)
+		var js := -vn / (1.0 / A.mass + 1.0 / B.mass)
+		A.vx -= js * nx / A.mass; A.vy -= js * ny / A.mass; B.vx += js * nx / B.mass; B.vy += js * ny / B.mass
+		return
 	var j := -(1.0 + 0.15) * vn / (1.0 / A.mass + 1.0 / B.mass + ran * ran / A.I + rbn * rbn / B.I)
 	A.vx -= j * nx / A.mass; A.vy -= j * ny / A.mass; A.w -= ran * j / A.I
 	B.vx += j * nx / B.mass; B.vy += j * ny / B.mass; B.w += rbn * j / B.I
@@ -1262,8 +1270,12 @@ static func car_collide(A: Car, B: Car) -> void:
 		# at oval speeds a tap on a quarter panel is enough: the car's knocked round and the tyres let go for a
 		# moment - hook a rear corner and it spins, and the cars behind have to find a way through
 		var kick := clampf(sp + 0.35 * absf(vt), 0.0, 12.0)
-		A.w -= ran * j / A.I * 1.0; B.w += rbn * j / B.I * 1.0
-		var ta := clampf((kick - 4.0) * 0.13, 0.0, 1.1)   # (rubbing doors isn't enough; a proper knock is)
+		# (door to door - the cars side by side and near parallel - is rubbing, racing: it doesn't take the car's tail
+		# away. A corner hit, one car's nose into the other's rear quarter, is what turns a car round)
+		var par := absf(cos(A.hd - B.hd)) > 0.97 and absf(Vector2(B.x - A.x, B.y - A.y).dot(Vector2(cos(A.hd), sin(A.hd)))) < 2.6
+		var yk := 0.15 if par else 0.6
+		A.w -= ran * j / A.I * yk; B.w += rbn * j / B.I * yk
+		var ta := clampf((kick - (7.0 if par else 4.5)) * 0.13, 0.0, 1.1)   # (rubbing doors isn't enough; a proper knock is)
 		# (a hit from behind on the rear corner - rather than square on the bumper - is what hooks a car)
 		A.spin_t = maxf(A.spin_t, ta * (0.6 + 0.8 * clampf(absf(ran) / A.L2, 0.0, 1.0)))
 		B.spin_t = maxf(B.spin_t, ta * (0.6 + 0.8 * clampf(absf(rbn) / B.L2, 0.0, 1.0)))
