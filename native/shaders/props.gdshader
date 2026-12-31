@@ -14,7 +14,12 @@ void vertex() {
 	}
 }
 
+
+// the landscape palette (see ground.gdshader): props share it, so rocks, bushes and hay sit in the same family
+global uniform vec4 pal;
+
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	float pl = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+	ALBEDO = mix(vec3(pl), COLOR.rgb, pal.w) * pal.rgb;
 	ROUGHNESS = 1.0;
 }

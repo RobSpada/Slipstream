@@ -24,6 +24,15 @@ uniform vec4 w_shallow : source_color = vec4(0.37, 0.82, 0.85, 1.0);
 uniform vec4 w_beach : source_color = vec4(0.92, 0.85, 0.65, 1.0);
 uniform vec4 w_glint : source_color = vec4(1.0);
 
+
+// the art direction's palette for the landscape (one per track and time of day, set by the race): colours pulled
+// into one family - greens toward sage and olive, nothing acid - so ground, verge and gravel sit together
+global uniform vec4 pal;
+vec3 palette(vec3 c) {
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	return mix(vec3(l), c, pal.w) * pal.rgb;
+}
+
 void fragment() {
 	// the outline noise and the patch texture are only fetched where they can matter (both branches are
 	// coherent over big areas, so most of the screen skips them)
@@ -43,9 +52,7 @@ void fragment() {
 	// slightly olive tone instead of a painted green
 	float fine = texture(tex, UV * 3.3 + vec2(0.31, 0.77)).g;
 	float clump = texture(blob, UV * 4.1 + vec2(0.7, 0.2)).r;
-	base *= 0.86 + 0.22 * fine * (0.7 + 0.6 * clump);
-	float lum = dot(base, vec3(0.3, 0.59, 0.11));
-	base = mix(vec3(lum), base, realism_sat) * realism_k;
+	base *= 0.93 + 0.12 * fine * (0.7 + 0.6 * clump);
 	base = mix(base, base * vec3(1.1, 1.03, 0.78), dry * 0.3);
 	if (mow > 0.0) {
 		// mown stripes: the light catches the grass laid one way, then the other - soft-edged, not painted on
@@ -71,6 +78,6 @@ void fragment() {
 			base = mix(base, wc, kw);
 		}
 	}
-	ALBEDO = base;
+	ALBEDO = palette(base);
 	ROUGHNESS = 0.95;
 }

@@ -176,6 +176,15 @@ func _build_environment() -> void:
 	RenderingServer.global_shader_parameter_set("glass_hor", Vector3(W.sky_hor.r, W.sky_hor.g, W.sky_hor.b))
 	RenderingServer.global_shader_parameter_set("glass_gnd", Vector3(gc.r, gc.g, gc.b) * 0.3)
 	RenderingServer.global_shader_parameter_set("glass_k", gk)
+	# the art direction: each landscape's palette - colour multiplier and saturation for the ground. Greens go sage
+	# and olive (never acid), sand and snow stay as painted; the time of day warms or cools it on top
+	var pal: Color = { "park": Color(1.0, 0.98, 0.88, 0.85), "hills": Color(1.01, 0.97, 0.86, 0.82), "coast": Color(1.0, 0.98, 0.9, 0.85),
+		"isle": Color(0.99, 0.98, 0.9, 0.88), "italy": Color(1.02, 0.97, 0.86, 0.85), "forest": Color(0.97, 0.98, 0.9, 0.82),
+		"alpine": Color(0.96, 0.99, 1.02, 0.72), "tropic": Color(0.98, 0.99, 0.88, 0.78), "desert": Color(1.0, 0.99, 0.97, 0.95),
+		"city": Color(0.98, 0.97, 0.92, 0.66) }.get(TH.biome, Color(1, 1, 1, 0.75))
+	var todk: Color = { "morning": Color(1.01, 0.99, 0.96), "dusk": Color(1.06, 0.96, 0.86), "night": Color(0.92, 0.96, 1.06) }.get(W.tod, Color(1, 1, 1))
+	pal_v = Vector4(pal.r * todk.r, pal.g * todk.g, pal.b * todk.b, pal.a)
+	RenderingServer.global_shader_parameter_set("pal", pal_v)
 	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if (W.night and not floodlit) else 0.75)))
 	sky_mat.set_shader_parameter("sun_col", W.sun_col); sky_mat.set_shader_parameter("sun_e", 0.0 if W.night else (0.4 if W.wx != "clear" else 1.0))
 	sky_mat.set_shader_parameter("stars", 1.0 if W.stars else 0.0)
@@ -524,6 +533,12 @@ func ground_at(x: float, y: float, gc: Color) -> Color:
 	c.a = clampf(_gp.get_noise_2d(x, y) * 0.5 + 0.5, 0.0, 1.0)
 	return c
 
+var pal_v := Vector4(1, 1, 1, 1)
+## a colour through the landscape palette (the same sum the ground and props shaders do, for colours set on the CPU)
+func palc(c: Color) -> Color:
+	var l := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+	return Color(lerpf(l, c.r, pal_v.w) * pal_v.x, lerpf(l, c.g, pal_v.w) * pal_v.y, lerpf(l, c.b, pal_v.w) * pal_v.z, c.a)
+
 static var _gshader: Shader
 func _ground_mat(gtex: Texture2D) -> ShaderMaterial:
 	if _gshader == null:
@@ -603,7 +618,8 @@ func _build_track() -> void:
 	# the palette colour as designed (no saturation boost)
 	# realism: grass is a deep, natural green in sunlight (the old pastel lime washed out to cream in the sun)
 	var grassy: bool = TH.tex == "grass"
-	var gc := _lit_ground(Color.from_hsv(gbase.h - (0.012 if grassy else 0.0), minf(1.0, gbase.s * (1.45 if grassy else 1.15)), gbase.v * (0.44 if grassy else 0.6)))
+	# (stylised: the grass stays in the palette's sage and olive - the old x1.45 saturation made it acid green)
+	var gc := _lit_ground(Color.from_hsv(gbase.h - (0.012 if grassy else 0.0), minf(1.0, gbase.s * (1.12 if grassy else 1.15)), gbase.v * (0.5 if grassy else 0.6)))
 	var gtex: Texture2D = load("res://tex/sand_rip.jpg") if TH.tex == "sand" else (load("res://tex/grass_real.jpg") if TH.tex == "grass" else tx_("noise_" + TH.tex))
 	_gmul = 2.0 if TH.tex == "grass" else 1.0
 	var ground := MeshInstance3D.new(); ground.mesh = _ground_mesh(b.grow(600.0), gc); ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -739,7 +755,7 @@ func _build_track() -> void:
 	var paint_a: Color = tcol.call(paint[0], 0.82); var paint_b: Color = tcol.call(paint[1], 0.8)
 	# gravel traps: real packed pebbles (tools: gen_gravel.py), laid in world space so they're never stretched
 	var gravel := vc_mat(load("res://tex/gravel_peb.jpg"), 0.95)
-	var gravel_col := Color(1.0, 0.97, 0.92) * (0.42 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
+	var gravel_col := Color(0.93, 0.92, 0.88) * (0.42 if (W.night and not floodlit) else (0.95 if W.tod == "dusk" else 1.0)) * (0.75 if W.wet else 1.0); gravel_col.a = 1.0
 	for sg: float in ([-1.0, 1.0] if T.kind == "road" else []):
 		strip(func(i): return [T.P(i, sg * (T.hw - 0.55)), T.P(i, sg * (T.hw - 0.3)), L.call(0.95, 0.95, 0.95), 0.03], road)
 		_kerbs3d(sg, kerb_a, kerb_b, road)
@@ -1062,7 +1078,7 @@ func _build_track() -> void:
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), Color.from_hsv(0.37 + it[2] * 0.05, 0.58, (0.34 + it[2] * 0.1) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), palc(Color.from_hsv(0.37 + it[2] * 0.05, 0.58, (0.34 + it[2] * 0.1) * (0.6 if (W.night and not floodlit) else 1.0)))], tree_mat)
 	ink(mm_cone, 0.14)
 	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
 	var crown_m: Mesh = null
@@ -1076,7 +1092,7 @@ func _build_track() -> void:
 		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.44 + it[2] * 0.14) * (0.6 if (W.night and not floodlit) else 1.0))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), palc(Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.44 + it[2] * 0.14) * (0.6 if (W.night and not floodlit) else 1.0)))], tree_mat)
 	ink(mm_crown, 0.16)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
@@ -1493,7 +1509,7 @@ func _dress(R: RandomNumberGenerator, far_ok: Callable) -> void:
 		var fm := fb.build()
 		multimesh(fm, flowers, func(it):
 			var p2: Vector2 = it[0]
-			var c2 := Color.from_hsv(it[1], 0.55 if it[1] > 0.5 or it[1] < 0.05 else 0.75, 1.0) if it[2] > 0.25 else Color(0.97, 0.97, 0.95)
+			var c2 := Color.from_hsv(it[1], 0.38 if it[1] > 0.5 or it[1] < 0.05 else 0.5, 0.92) if it[2] > 0.25 else Color(0.95, 0.94, 0.9)
 			return [Transform3D(Basis(), Vector3(p2.x, 0.2, p2.y)), c2 * (0.5 if (W.night and not floodlit) else 1.0)], vc_mat(null, 1.0), false)
 
 ## the circuit's trackside props (Props): dense in the band just behind the barriers, which is what the race camera

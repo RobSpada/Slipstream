@@ -136,7 +136,7 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 	elif biome in ["forest", "italy"] and not C.night: kind = "leaves"
 	elif biome in ["tropic", "isle", "park", "coast", "hills"] and (C.night or C.tod == "dusk"): kind = "fireflies"
 	if kind == "": return
-	var n: int = { "snow": 900, "sand": 500, "leaves": 160, "fireflies": 60 }[kind]
+	var n: int = { "snow": 900, "sand": 500, "leaves": 50, "fireflies": 60 }[kind]
 	if Q.low: n = n * 6 / 10
 	var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
 	for k in n:
@@ -161,8 +161,8 @@ func make_ambient(biome: String, C: Dictionary) -> void:
 			amb_mat.set_shader_parameter("box", Vector3(90, 2.2, 70))
 		"leaves":
 			amb_mat.set_shader_parameter("vel", Vector3(1.0, -1.1, 0.3)); amb_mat.set_shader_parameter("wobble", 1.4)
-			amb_mat.set_shader_parameter("size", 0.6); amb_mat.set_shader_parameter("spin", true); amb_mat.set_shader_parameter("amount", 0.95)
-			amb_mat.set_shader_parameter("col", Color(0.95, 0.55, 0.15)); amb_mat.set_shader_parameter("col2", Color(0.8, 0.28, 0.12))
+			amb_mat.set_shader_parameter("size", 0.42); amb_mat.set_shader_parameter("spin", true); amb_mat.set_shader_parameter("amount", 0.7)
+			amb_mat.set_shader_parameter("col", Color(0.82, 0.64, 0.34)); amb_mat.set_shader_parameter("col2", Color(0.66, 0.46, 0.26))
 			amb_mat.set_shader_parameter("box", Vector3(90, 16, 70))
 		"fireflies":
 			amb_mat.set_shader_parameter("vel", Vector3(0.2, 0.1, 0.15)); amb_mat.set_shader_parameter("wobble", 1.2)

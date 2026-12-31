@@ -50,6 +50,11 @@ common/physics_ticks_per_second=60
 
 [shader_globals]
 
+pal={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}
+
 glass_top={
 "type": "vec3",
 "value": Vector3(0.55, 0.7, 0.9)

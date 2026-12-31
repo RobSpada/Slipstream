@@ -7,6 +7,15 @@ uniform sampler2D blob : filter_linear, repeat_enable;
 uniform float tex_mul = 1.0;   // real grass (mean 0.5): x2, sampled twice at two scales so it never tiles
 varying vec2 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / 24.0; }
+
+// the art direction's palette for the landscape (one per track and time of day, set by the race): colours pulled
+// into one family - greens toward sage and olive, nothing acid - so ground, verge and gravel sit together
+global uniform vec4 pal;
+vec3 palette(vec3 c) {
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	return mix(vec3(l), c, pal.w) * pal.rgb;
+}
+
 void fragment() {
 	vec3 tx = texture(tex, UV).rgb;
 	if (tex_mul > 1.0) tx = (texture(tex, wp).rgb * 0.6 + texture(tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wp * 0.37 + 0.21).rgb * 0.4) * tex_mul;
@@ -20,6 +29,6 @@ void fragment() {
 		float band = smoothstep(0.25, 0.75, abs(fract(st) - 0.5) * 2.0);
 		base *= 1.0 + mow * (band * 2.0 - 1.0);
 	}
-	ALBEDO = base;
+	ALBEDO = palette(base);
 	ROUGHNESS = 0.95;
 }
