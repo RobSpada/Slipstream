@@ -248,6 +248,10 @@ func _shot_menu(which: String) -> void:
 		"trials_oval": main.ui.tkind = "oval"; main.ui.tsel = "oval_bowl"; main.ui.trials()
 		"career": main.ui.career()
 		"title": main.ui.title()
+		"settings": main.ui.settings()
+		"trials": main.ui.trials()
+		"challenges": main.ui.challenges()
+		"style": main.ui.style_screen()
 		"sideref":
 			# orthographic side view of the Kestrel on white, nose to the left (for overlaying reference photos)
 			main.ui.clear_screen(); var sr = main.showroom

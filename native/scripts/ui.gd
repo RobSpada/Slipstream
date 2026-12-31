@@ -1317,8 +1317,12 @@ func trial_results(out: Dictionary, info: Dictionary) -> void:
 	var nb := big("Try again", main_ref.retry, true); nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(nb)
 	var tb := big("Tracks" if info.mode == "trial" else "Menu", trials if info.mode == "trial" else title); tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; act.add_child(tb)
 
+var chips_w := 540.0   # the width chips lay out in (the panel's content width; less beside an opt_row label)
 func chips(opts: Array, cur, cb: Callable) -> void:
-	var f := HFlowContainer.new(); f.add_theme_constant_override("h_separation", 8); f.add_theme_constant_override("v_separation", 8); body.add_child(f)
+	# rows laid out here, for the panel's width (a flow container has no width yet when the pages are measured, and
+	# its minimum height then is every chip stacked on its own row - that pushed half the settings onto page 2)
+	var f := VBoxContainer.new(); f.add_theme_constant_override("separation", 8); body.add_child(f)
+	var row: HBoxContainer = null; var x := 0.0
 	for o in opts:
 		var on: bool = o[0] == cur
 		var b := btn("" if o.size() > 2 else o[1], func(): cb.call(o[0]), "primary" if on else "", false, 15)
@@ -1330,16 +1334,19 @@ func chips(opts: Array, cur, cb: Callable) -> void:
 			hb.add_child(Icon.make(o[2], Color.WHITE if on else YEL, 18))
 			var tl := lbl(o[1], 15, Color.WHITE if on else Color(1, 1, 1, 0.92), fb); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; hb.add_child(tl)
 			b.custom_minimum_size.x = 18 + 8 + fb.get_string_size(o[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 44
-		f.add_child(b)
+		var bw: float = maxf(b.custom_minimum_size.x, fb.get_string_size(str(o[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 36.0)
+		if row == null or (x > 0.0 and x + bw > chips_w):
+			row = HBoxContainer.new(); row.add_theme_constant_override("separation", 8); f.add_child(row); x = 0.0
+		row.add_child(b); x += bw + 8.0
 
 ## a setting on one line: its name on the left, the choices beside it
 func opt_row(name: String, opts: Array, cur, cb: Callable) -> void:
 	var h := hbox(12); body.add_child(h)
 	var l := lbl(name, 15, MUTED, fb); l.custom_minimum_size = Vector2(96, 44); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; l.size_flags_vertical = Control.SIZE_SHRINK_BEGIN; h.add_child(l)
 	var hold := VBoxContainer.new(); hold.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(hold)
-	var keep := body; body = hold
+	var keep := body; body = hold; chips_w = 540.0 - 108.0
 	chips(opts, cur, cb)
-	body = keep
+	body = keep; chips_w = 540.0
 
 ## a circuit as a card: its outline, its name, an optional badge (medals); selected = magenta frame
 func track_card(t: Dictionary, sel: bool, cb: Callable, badge := "", badge_col := YEL) -> Button:
@@ -1380,7 +1387,9 @@ func quick() -> void:
 	h4("Race")
 	opt_row("Length", lopts, q.laps, func(v): q.laps = v; quick())
 	var tiers := []
-	for i in D.tiers_of("road"): tiers.append([i, D.TIERS[i].name])
+	for i in D.tiers_of("road"):
+		var tn: String = D.TIERS[i].name
+		tiers.append([i, { "Club Cup": "Club", "Regional Series": "Regional", "National Touring": "National", "Slipstream Masters": "Masters" }.get(tn, tn)])
 	opt_row("Rivals", tiers, q.lvl, func(v): q.lvl = v; quick())
 	var ticon := { "day": "sun", "dusk": "dusk", "night": "moon" }
 	var tods := []
