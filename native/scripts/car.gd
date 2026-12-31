@@ -936,6 +936,9 @@ func build_visual(parent: Node3D, scr_tex: Texture2D, crk_tex: Texture2D, num_te
 			m.set_shader_parameter("pl_bump", Vector4(ln.bumpers[0], ln.bumpers[1], ln.bumpers[2], ln.sill))
 			if model.has("handles"): m.set_shader_parameter("pl_handle", Vector3(model.handles[0], model.handles[1], model.handles[2]))
 			if model.has("fuel"): m.set_shader_parameter("pl_fuel", Vector3(model.fuel[0], model.fuel[1], model.fuel[2]))
+		if model.has("spon"):
+			var sq: Array = model.spon
+			m.set_shader_parameter("spon_q", Vector4(sq[0], sq[1], sq[2], sq[3])); m.set_shader_parameter("spon_bt", Vector2(sq[4], sq[5]))
 		m.set_shader_parameter("half_w", W2); m.set_shader_parameter("scr_tex", scr_tex); m.set_shader_parameter("crk_tex", crk_tex)
 		mats.append(m); return m
 	mat_body = mk.call(Vector3.ZERO, 0.7)

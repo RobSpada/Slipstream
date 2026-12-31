@@ -15,6 +15,9 @@ uniform sampler2D spon_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform int spon_hood = -1;
 uniform int spon_side = -1;
 uniform float half_l = 2.1;
+// where the side and boot sponsors go on this body (side: centre x, centre y, width, height; boot: centre x, length)
+uniform vec4 spon_q = vec4(-99.0, 0.4, 0.4, 0.1);
+uniform vec2 spon_bt = vec2(99.0, 0.2);
 uniform float top_y = 1.3;
 uniform vec3 chrome_tint : source_color = vec3(1.0);
 uniform float glass_dmg = 0.0;
@@ -178,10 +181,10 @@ void fragment() {
 		if (nn0.y > 0.35 && p.y < top_y * 0.84) {
 			// (bonnet: reads from in front of the car, like the real thing)
 			if (p.x > half_l * 0.3) st = spon(spon_hood, vec2((half_w * 0.58 - p.z) / (half_w * 1.16), (p.x - half_l * 0.62 + half_w * 0.145) / (half_w * 0.29)));
-			else if (p.x < -half_l * 0.55) st = spon(spon_side, vec2((p.z + half_w * 0.5) / (half_w * 1.0), (-half_l * 0.76 + half_w * 0.125 - p.x) / (half_w * 0.25)));
+			else if (spon_bt.x < 90.0 && p.x < spon_bt.x + spon_bt.y) st = spon(spon_side, vec2((p.z + spon_bt.y * 2.0) / (spon_bt.y * 4.0), (spon_bt.x + spon_bt.y * 0.5 - p.x) / spon_bt.y));
 		} else if (abs(nn0.z) > 0.6) {
 			float sg = sign(p.z);
-			st = spon(spon_side, vec2(sg * (p.x + half_l * 0.56) / (half_w * 1.05) + 0.5, (top_y * 0.6 - p.y) / (half_w * 0.26) + 0.5));
+			st = spon(spon_side, vec2(sg * (p.x - spon_q.x) / spon_q.z + 0.5, (spon_q.y - p.y) / spon_q.w + 0.5));
 		}
 		pc = mix(pc, st.rgb, st.a);
 		albedo *= pc;

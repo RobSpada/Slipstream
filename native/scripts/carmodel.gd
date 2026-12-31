@@ -241,20 +241,29 @@ static func _build(sp: Dictionary) -> Dictionary:
 	# ---- wheel arches: black liners and rolled lips
 	for ac: float in axles:
 		for s: float in [-1.0, 1.0]:
-			var lg := Geo.xform(Geo.cylinder(rA - 0.006, rA - 0.006, 0.26, 12, true, -PI / 2, PI), Geo.M(0, 0, 0, -PI / 2))
-			B.add(lg, RUBBER, "r", Geo.M(ac, r, s * (W2 - 0.1)))
+			# the liner reaches right out to the flared lip, so no light shows through the gap on the wide-arched cars
+			var lw: float = 0.24 + FL
+			var lg := Geo.xform(Geo.cylinder(rA - 0.006, rA - 0.006, lw, 12, true, -PI / 2, PI), Geo.M(0, 0, 0, -PI / 2))
+			B.add(lg, RUBBER, "r", Geo.M(ac, r, s * (W2 + FL - 0.008 - lw / 2.0)))
 			B.add(Geo.torus(rA + 0.006, 0.014, 4, 16, PI), paint, "p", Geo.M(ac, r, s * (W2 + flare.call(ac) - 0.006)))
 	# ---- front lamp panel + grille
 	var tilt := -atan(0.12)
 	var nose := func(y: float) -> float: return L2 + (y - 0.5) * 0.12
-	B.box(0.02, 0.2, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
+	var slimL: bool = ST.get("lamps", "round") == "slim"
+	var pH: float = minf(0.2, noseY - 0.035 - 0.5)
+	if slimL:
+		# a modern face: the lamps sit in the paint, only the grille between them is black
+		B.box(0.02, minf(0.15, pH), W2 * 0.78, nose.call(0.6) + 0.012, 0.6, 0, TRIM, "t", 0, 0, tilt)
+	else:
+		B.box(0.02, pH, (wOf.call(L2) - 0.02) * 2.0, nose.call(0.5 + pH / 2.0) + 0.012, 0.5 + pH / 2.0, 0, TRIM, "t", 0, 0, tilt)
 	# grille: slim horizontal bars across the middle of the panel, in a satin surround
 	var gz := W2 * 0.3
 	B.add(Geo.rbox(0.012, 0.15, gz * 2.0 + 0.03, 0.008), c("4a4952"), "s", Geo.M(nose.call(0.6) + 0.02, 0.6, 0, 0, 0, tilt))
 	B.add(Geo.rbox(0.014, 0.13, gz * 2.0, 0.006), c("17161b"), "t", Geo.M(nose.call(0.6) + 0.024, 0.6, 0, 0, 0, tilt))
 	for gk in 5: B.add(Geo.rbox(0.01, 0.009, gz * 2.0 - 0.02, 0.004), c("6d6c76"), "s", Geo.M(nose.call(0.548 + gk * 0.026) + 0.03, 0.548 + gk * 0.026, 0, 0, 0, tilt))
 	# ---- rear panel + boot shut line
-	B.box(0.02, 0.12, W2 * 0.62, -L2 - 0.004, 0.66, 0, TRIM, "t")
+	var tailY: float = minf(0.665, bootY - 0.12 - 0.08)   # (the tail lights sit below the tail's top edge on every body)
+	B.box(0.02, 0.12, W2 * 0.62, -L2 - 0.004, tailY, 0, TRIM, "t")
 	# ---- sides: shut lines, handles, repeaters, fuel cap, wipers, antenna, roof scoop
 	# panel gaps, drawn on the skin: the side's z at a height follows the section (flat side, then the shoulder)
 	var sideZ := func(px: float, py: float) -> float:
@@ -326,6 +335,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 		B.add(o, paint, "p")
 	out.body = B.build(Vector3.ZERO, 62.0)   # soft: shading flows round the panels instead of breaking at every facet
 	out["handles"] = [xBd - 0.17, xR - 0.17, yt.call(xB) - 0.075]
+	# sponsor patches: the side one low on the front door, under the roundel; the boot one only if there is a boot deck
+	out["spon"] = [(xFd + xBd) / 2.0, 0.4, minf(0.4, (xFd - xBd) - 0.14), 0.1, (xrw - L2 + 0.04) / 2.0 if xrw + L2 > 0.36 else 99.0, minf(0.24, (xrw + L2) * 0.55)]
 	out["fuel"] = [-b + rA * 0.2, yt.call(-b) - 0.1, 0.05]
 	out["lines"] = { "doors": [xFd, xBd, xR, 1.2], "bonnet": [99.0, 99.0, 0.0], "boot": [xrw - 0.06, -L2 + 0.025, wOf.call(-L2 + 0.4) - 0.085],
 		"bumpers": [99.0, -99.0, -1.0], "sill": ySk }
@@ -343,9 +354,18 @@ static func _build(sp: Dictionary) -> Dictionary:
 				var pts := [Vector2(c00.x, c00.y), Vector2(c11.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c11.y)]
 				for q in pts:
 					dP.append(t * Vector3((q.x - 0.5) * w, (q.y - 0.5) * h, 0)); dU.append(Vector2(q.x, 1.0 - q.y))
-	for s: float in [-1.0, 1.0]: quad.call(0.4, 0.4, Geo.M((xFd + xBd) / 2.0, 0.675, s * (W2 + 0.016), 0, 0.0 if s > 0 else PI, 0))
+	# door roundels: a grid laid on the door skin itself (it follows the shoulder's tumblehome and any flare)
+	var rdx: float = (xFd + xBd) / 2.0; var rdy := 0.64; var rds := minf(0.36, (xFd - xBd) - 0.12)
+	var RG := 8
+	for s: float in [-1.0, 1.0]:
+		for j in RG:
+			for i in RG:
+				var c00 := Vector2(float(i) / RG, float(j) / RG); var c11 := Vector2(float(i + 1) / RG, float(j + 1) / RG)
+				for q: Vector2 in [Vector2(c00.x, c00.y), Vector2(c11.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c00.y), Vector2(c11.x, c11.y), Vector2(c00.x, c11.y)]:
+					var px: float = rdx + s * (q.x - 0.5) * rds; var py: float = rdy + (q.y - 0.5) * rds
+					dP.append(Vector3(px, py, s * (sideZ.call(px, py) + 0.011 + 0.0035))); dU.append(Vector2(q.x, 1.0 - q.y))
 	# roof number: 0.78 m across, bent over the roof's crown so it sits on the paint everywhere
-	var rw := W2 - 0.16; var rs := 0.78; var rcx := (xA + xC) / 2.0 - 0.02; var NG := 8
+	var rw := W2 - 0.16; var rs: float = minf(0.78, minf(xA - xC - 0.06, 2.0 * rw - 0.12)); var rcx := (xA + xC) / 2.0; var NG := 8
 	for j in NG:
 		for i in NG:
 			var cs := [Vector2(float(i) / NG, float(j) / NG), Vector2(float(i + 1) / NG, float(j) / NG), Vector2(float(i + 1) / NG, float(j + 1) / NG),
@@ -367,7 +387,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var Wc := W2 + 0.004; var Rc := 0.36; var zc := Wc - Rc; var xF := L2 - 0.006
 	var faceX := func(z: float) -> float: return xF - 0.03 * minf(1.0, pow(absf(z) / zc, 2))
 	var bumperPath := func(front: bool) -> Array:
-		var xEnd: float = (a if front else b) + rA + 0.08; var cx := xF - 0.03 - Rc; var half := []
+		var xEnd: float = (a if front else b) + rA + 0.035; var cx := xF - 0.03 - Rc; var half := []
 		var xx := xEnd
 		while xx < cx - 0.005:
 			var t := (xx - xEnd) / (cx - xEnd); var sm := t * t * (3.0 - 2.0 * t)
@@ -383,13 +403,22 @@ static func _build(sp: Dictionary) -> Dictionary:
 		var res := []; var sx := 1.0 if front else -1.0
 		for i in pts.size():
 			var q0: Vector2 = pts[maxi(0, i - 1)]; var q1: Vector2 = pts[mini(pts.size() - 1, i + 1)]; var tt := (q1 - q0).normalized()
-			res.append([sx * pts[i].x, pts[i].y, sx * -tt.y, tt.x])
+			# t: 0 where the bumper meets the arch, 1 once it is round the corner (its ends taper into the wing)
+			var dEnd: float = absf(pts[i].x - xEnd)
+			res.append([sx * pts[i].x, pts[i].y, sx * -tt.y, tt.x, clampf(dEnd / 0.3, 0.0, 1.0)])
+		if not front: res.reverse()   # (mirrored in x: keep the faces' winding pointing out)
 		return res
 	var sweep := func(path: Array, prof: Array) -> PackedVector3Array:
 		var rr := []
 		for p in path:
 			var ring := []
-			for q in prof: ring.append(Vector3(p[0] + p[2] * q[0], q[1], p[1] + p[3] * q[0]))
+			var te: float = p[4] if p.size() > 4 else 1.0; var sm: float = te * te * (3.0 - 2.0 * te)
+			for q in prof:
+				# at the arch the bumper's skin sinks flush with the wing and its bottom lifts to the body's, so the
+				# end blends in instead of stopping in a flat cut face
+				var off: float = q[0] if q[0] < 0.0 else q[0] * lerpf(0.15, 1.0, sm)
+				var yy: float = q[1] if q[1] > 0.3 else lerpf(maxf(q[1], 0.27), q[1], sm)
+				ring.append(Vector3(p[0] + p[2] * off, yy, p[1] + p[3] * off))
 			rr.append(ring)
 		return Geo.loft(rr)
 	var bumper := func(front: bool, gb) -> void:
@@ -401,9 +430,16 @@ static func _build(sp: Dictionary) -> Dictionary:
 		gb.box(0.03, 0.085, W2 * 0.86, fz.call(0) - 0.006, 0.245, 0, TRIM, "t")
 		gb.add(Geo.rbox(0.012, 0.1, 0.46, 0.008), c("2a2c30"), "t", Geo.M(fz.call(0) + 0.004, 0.33, 0))
 		gb.add(Geo.rbox(0.012, 0.086, 0.444, 0.006), c("f3f1ea"), "t", Geo.M(fz.call(0) + 0.008, 0.33, 0))
+		if ST.get("splitter", false):
+			# GT: a flat carbon splitter jutting out under the nose
+			gb.add(Geo.rbox(0.16, 0.02, W2 * 1.72, 0.008), TRIM, "t", Geo.M(fz.call(0) - 0.03, 0.145, 0))
 		for s: float in [-1.0, 1.0]:
 			var zd := s * W2 * 0.66; var zf := s * W2 * 0.47; var zi := s * W2 * 0.74
 			gb.add(Geo.cylinder(0.048, 0.048, 0.03, 14), TRIM, "t", Geo.M(fz.call(zd) - 0.008, 0.245, zd, 0, 0, PI / 2))
+			if slimL:
+				# brake-cooling intakes instead of round fog lamps
+				gb.add(Geo.rbox(0.02, 0.06, 0.2, 0.012), TRIM, "t", Geo.M(fz.call(zi) - 0.004, 0.345, s * W2 * 0.68))
+				continue
 			gb.add(Geo.torus(0.044, 0.008, 4, 16), TRIM, "t", Geo.M(fz.call(zf) + 0.002, 0.345, zf, 0, PI / 2, 0))
 			gb.add(Geo.xform(Geo.sphere(0.042, 14, 3, 0, TAU, 0, PI / 2), Geo.M(0, 0, 0, 0, 0, 0, 1, 0.3, 1)), c("f6eccb"), "s", Geo.M(fz.call(zf) - 0.002, 0.345, zf, 0, 0, -PI / 2))
 		)
@@ -449,6 +485,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 		if ST.hatch:
 			# a roof spoiler on the hatch's top edge
 			deck = yRoof - 0.03; wy = yRoof + 0.035; chord = 0.24; span = W2 - 0.12; xLE = xC + 0.12; aoa = deg_to_rad(6.0)
+		span = minf(span, wOf.call(xLE - chord * 0.5) - 0.04)
 		var dch := Vector2(-cos(aoa), sin(aoa)); var nrm := Vector2(sin(aoa), cos(aoa))
 		var prof := []   # closed section, leading edge first, over the top to the trailing edge and back underneath
 		var NP := 9
@@ -463,7 +500,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 				prof.append(p)
 		var wingRings := []
 		for k in 5:
-			var zz: float = lerpf(-span, span, k / 4.0); var ring := []
+			var zz: float = lerpf(span, -span, k / 4.0); var ring := []
 			for p2 in prof: ring.append(Vector3(p2.x, p2.y, zz))
 			wingRings.append(ring)
 		var teP: Vector2 = Vector2(xLE, wy) + dch * chord
@@ -473,18 +510,14 @@ static func _build(sp: Dictionary) -> Dictionary:
 			for sd: float in [-1.0, 1.0]:
 				# end plate: a plain upright plate square to the car, level top and bottom, corners eased
 				var ep := []
-				var xf: float = xLE + 0.015; var xr: float = teP.x - 0.015; var yb2: float = wy - 0.05; var yt2: float = teP.y + 0.03; var ch := 0.022
+				var xf: float = xLE - chord * 0.06; var xr: float = teP.x + chord * 0.04; var yb2: float = wy - 0.035; var yt2: float = teP.y + 0.022; var ch := 0.022
 				for q in [Vector2(xf, yb2 + ch), Vector2(xf - ch, yb2), Vector2(xr + ch, yb2), Vector2(xr, yb2 + ch), Vector2(xr, yt2 - ch), Vector2(xr + ch, yt2), Vector2(xf - ch, yt2), Vector2(xf, yt2 - ch)]:
 					ep.append(q)
-				var epR := []
-				for zz: float in [span - 0.002, span + 0.012]:
-					var rg := []
-					for q in ep: rg.append(Vector3(q.x, q.y, sd * zz))
-					epR.append(rg)
-				gb.add(Geo.loft(epR), paint, "p")
+				# (a solid rounded plate: lofting it sideways left its faces pointing the wrong way, so it shaded black)
+				gb.add(Geo.rbox(xf - xr + 0.03, yt2 - yb2, 0.014, 0.012), paint, "p", Geo.M((xf + xr) / 2.0, (yb2 + yt2) / 2.0, sd * (span + 0.005)))
 				# pylon: a swept plate from the boot lid up to the blade's underside
 				var pz: float = sd * span * 0.55; var ph: float = wy - 0.012 - deck
-				gb.box(0.1, ph, 0.018, xLE - chord * 0.45, deck + ph / 2.0, pz, paint, "p", 0, 0, -0.18)
+				gb.add(Geo.rbox(0.11, ph + 0.02, 0.02, 0.008), paint, "p", Geo.M(xLE - chord * 0.45, deck + ph / 2.0, pz, 0, 0, -0.18))
 				gb.box(0.13, 0.012, 0.05, xLE - chord * 0.45, deck + 0.006, pz, TRIM, "t"))
 	for s: float in [-1.0, 1.0]:
 		# door mirror: a black sail at the front corner of the door glass, a short arm and a squared-off housing with the
@@ -507,7 +540,6 @@ static func _build(sp: Dictionary) -> Dictionary:
 			gb.box(0.006, 0.058, 0.13, mx - 0.052, my + 0.01, hz, c("8fa2b4"), "c"))
 	if ST.get("splitter", false):
 		# GT: a flat splitter jutting out under the nose, and a slatted vent behind each front wheel
-		B.box(0.16, 0.025, (wOf.call(L2 - 0.1) - 0.02) * 2.0, L2 - 0.02, 0.255, 0, TRIM, "t")
 		for sd: float in [-1.0, 1.0]:
 			var vx2: float = a - rA - 0.16
 			for k in 3: B.box(0.13, 0.016, 0.01, vx2, 0.47 + k * 0.045, sd * (W2 + flare.call(vx2) + 0.004), TRIM, "t", 0, 0, 0.35)
@@ -538,13 +570,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 		out.lamps[key] = lb.build(Vector3(lx, ly, s * W2 * 0.62))
 	# tail lights (lamp meshes, vertex coloured)
 	for s: float in [-1.0, 1.0]:
-		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 - 0.009; var ty := 0.665
-		tb.add(Geo.rbox(0.03, 0.136, W2 * 0.8, 0.012), c("1d1c22"), "t", Geo.M(tx + 0.006, ty, s * W2 * 0.55))
-		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.44, 0.012), c("d8121c"), "t", Geo.M(tx, ty, s * W2 * 0.54))
-		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.12, 0.012), c("ff8a1e"), "t", Geo.M(tx + 0.004, ty, s * W2 * 0.82))
-		tb.add(Geo.rbox(0.035, 0.118, W2 * 0.1, 0.012), c("f4f4f4"), "t", Geo.M(tx - 0.002, ty, s * W2 * 0.28))
-		for j in 3: tb.box(0.01, 0.007, W2 * 0.66, tx - 0.019, ty - 0.04 + j * 0.04, s * W2 * 0.58, c("6a0a0e"), "t")
-		var piv := Vector3(-L2 - 0.014, ty, s * W2 * 0.6)
+		var key := "lightRL" if s < 0 else "lightRR"; var tb := Geo.Builder.new(); var tx := -L2 - 0.009; var ty := tailY
+		# laid out inside the tail panel (it tucks in and rolls round at the corners): reverse, red, amber outboard
+		var z0: float = W2 * 0.17; var z1: float = wOf.call(-L2) - 0.075; var zl := func(f: float) -> float: return lerpf(z0, z1, f)
+		tb.add(Geo.rbox(0.03, 0.136, z1 - z0 + 0.02, 0.012), c("1d1c22"), "t", Geo.M(tx + 0.006, ty, s * zl.call(0.5)))
+		tb.add(Geo.rbox(0.035, 0.118, (z1 - z0) * 0.6, 0.012), c("d8121c"), "t", Geo.M(tx, ty, s * zl.call(0.48)))
+		tb.add(Geo.rbox(0.035, 0.118, (z1 - z0) * 0.18, 0.012), c("ff8a1e"), "t", Geo.M(tx + 0.004, ty, s * zl.call(0.89)))
+		tb.add(Geo.rbox(0.035, 0.118, (z1 - z0) * 0.15, 0.012), c("f4f4f4"), "t", Geo.M(tx - 0.002, ty, s * zl.call(0.08)))
+		for j in 3: tb.box(0.01, 0.007, (z1 - z0) * 0.92, tx - 0.019, ty - 0.04 + j * 0.04, s * zl.call(0.5), c("6a0a0e"), "t")
+		var piv := Vector3(-L2 - 0.014, ty, s * zl.call(0.5))
 		out.lamps[key] = tb.build(piv); out.home[key] = piv
 
 	# ---- mechanicals: engine bay, crash structure, suspension, driveline (revealed by damage)

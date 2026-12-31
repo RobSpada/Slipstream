@@ -103,6 +103,29 @@ func _ready() -> void:
 				sr.cam.h_offset = 0.0; sr.cam.position = Vector3(cos(v[0]) * 6.4, 1.6, sin(v[0]) * 6.4); sr.cam.look_at(Vector3(0, 0.6, 0), Vector3.UP)
 				await _frames(20); await _snap("car_%s_%s" % [cs.id, v[1]])
 		get_tree().quit()
+	elif args.has("carinspect"):
+		# close look at each car's geometry: /tmp/g_ci_<id>_<view>.png, grey paint so the forms read
+		Save.S.opt.tut = true
+		var only: Array = str(args.carinspect).split(",") if str(args.carinspect) not in ["", "true"] else []
+		var paint: String = str(args.get("paint", "A9AFB8"))
+		for cs in D.CARS:
+			if not only.is_empty() and not only.has(cs.id): continue
+			if not Save.S.cars.has(cs.id): Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": paint }
+			Save.S.cars[cs.id].dmg = null; Save.S.cars[cs.id].paint = paint
+			Save.S.current = cs.id; main.refresh_show(); main.ui.title(); main.ui_layer.visible = false
+			var sr = main.showroom; sr.set_process(false); sr.cam.h_offset = 0.0; sr.cam.fov = 50.0
+			var L2: float = cs.len / 2.0; var a: float = cs.wb * 0.53; var b: float = cs.wb * 0.47
+			var views := [["side", Vector3(0, 0.9, 4.3), Vector3(0, 0.62, 0)], ["front", Vector3(4.0, 1.0, 0), Vector3(0, 0.6, 0)], ["rear", Vector3(-4.0, 1.1, 0), Vector3(0, 0.6, 0)],
+				["fq", Vector3(3.2, 1.5, 2.9), Vector3(0, 0.55, 0)], ["rq", Vector3(-3.2, 1.5, 2.9), Vector3(0, 0.55, 0)], ["top", Vector3(0.01, 5.0, 0.3), Vector3(0, 0.5, 0)],
+				["archF", Vector3(a + 0.5, 0.55, 2.0), Vector3(a, 0.42, 0.85)], ["archR", Vector3(-b - 0.5, 0.55, 2.0), Vector3(-b, 0.42, 0.85)],
+				["nose", Vector3(L2 + 1.6, 0.75, 1.2), Vector3(L2 - 0.15, 0.42, 0.25)], ["tail", Vector3(-L2 - 1.6, 1.0, 1.2), Vector3(-L2 + 0.15, 0.62, 0.25)],
+				["wing", Vector3(-L2 - 0.9, 1.75, 1.6), Vector3(-L2 + 0.4, 1.0, 0.3)], ["wingS", Vector3(-L2 + 0.5, 1.15, 2.2), Vector3(-L2 + 0.4, 0.95, 0.5)]]
+			var vonly: Array = str(args.get("views", "")).split(",") if args.has("views") else []
+			for v in views:
+				if not vonly.is_empty() and not vonly.has(v[0]): continue
+				sr.cam.position = v[1]; sr.cam.look_at(v[2], Vector3.UP)
+				await _frames(12); await _snap("ci_%s_%s" % [cs.id, v[0]])
+		get_tree().quit()
 	elif args.has("qualtest"):
 		Save.reset(); Save.S.opt.tut = true; Save.S.money = 50000
 		var ti := int(args.qualtest) if str(args.qualtest) not in ["", "true"] else 0
