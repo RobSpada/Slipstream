@@ -34,10 +34,33 @@ static func get_model(spec: Dictionary) -> Dictionary:
 static func _build(sp: Dictionary) -> Dictionary:
 	var L2: float = sp.len / 2.0; var W2: float = sp.wid / 2.0; var a: float = sp.wb * 0.53; var b: float = sp.wb * 0.47; var r := 0.34; var tW := W2 + 0.012
 	var out := { "parts": {}, "home": {}, "lamps": {}, "wheel": null, "brake": null, "decal": null, "banner": null, "L2": L2, "W2": W2, "a": a, "b": b, "r": r }
-	var rA := r + 0.055; var axles := [a, -b]; var FL := 0.055
-	var xws := a - 0.6; var xA := xws - 0.58; var xC := -b + 0.5; var xrw := -b - 0.05; var xB := (xA + xC) / 2.0 + 0.21   # four doors: the B-pillar sits near mid-wheelbase
-	var yRoof := 1.34
-	var topLine := [[-L2, 0.785], [-L2 + 0.06, 0.815], [-L2 + 0.3, 0.86], [xrw, 0.895], [xws, 0.9], [L2 - 0.08, 0.8], [L2, 0.765]]
+	# body style per model, so each car is the kind of car its class says (all five used to be the same four-door
+	# saloon): ws = windscreen base back from the front axle, rake = how far the screen leans back, cb / rb = top /
+	# base of the rear screen from the rear axle (or "hatch": the rear screen comes down at the tail), roof height,
+	# deck heights, arch flare, doors
+	var ST: Dictionary = { "ws": 0.6, "rake": 0.58, "cb": 0.5, "rb": 0.05, "roof": 1.34, "bon": 0.9, "boot": 0.895, "nose": 0.765, "FL": 0.055, "doors": 4, "hatch": false, "wing": 1.0 }
+	ST.merge({
+		# Kestrel 1.6 - a three-door hot hatch: short bonnet, tall glasshouse, the roof running to an upright hatch
+		"kestrel": { "ws": 0.52, "rake": 0.6, "cb": 0.0, "rb": 0.0, "roof": 1.37, "bon": 0.88, "boot": 0.93, "FL": 0.05, "doors": 2, "hatch": true, "wing": 0.75 },
+		# Vale Sport - a two-door coupe: longer bonnet, low roof set back, a long sloping rear screen, short boot
+		"vale": { "ws": 0.72, "rake": 0.66, "cb": 0.72, "rb": 0.22, "roof": 1.27, "bon": 0.87, "boot": 0.86, "nose": 0.74, "FL": 0.06, "doors": 2, "wing": 0.9 },
+		# Strata TR - the four-door touring saloon
+		"strata": {},
+		# Halcyon RS - the AWD super saloon: lower, wider arches, a big wing
+		"halcyon": { "roof": 1.3, "FL": 0.1, "wing": 1.2, "bon": 0.88, "boot": 0.9 },
+		# Apex GTR - a GT racer: very low, long nose, raked screen, a fastback running nearly to the tail, wide arches
+		"apex": { "ws": 0.95, "rake": 0.78, "cb": 0.42, "rb": 0.0, "roof": 1.16, "bon": 0.84, "boot": 0.84, "nose": 0.7, "FL": 0.11, "doors": 2, "fast": true, "wing": 1.3 },
+	}.get(sp.id, {}), true)
+	var rA := r + 0.055; var axles := [a, -b]; var FL: float = ST.FL
+	var xws: float = a - float(ST.ws); var xA: float = xws - float(ST.rake); var xC: float = -b + float(ST.cb); var xrw: float = -b - float(ST.rb)
+	if ST.hatch: xrw = -L2 + 0.16; xC = -L2 + 0.72   # (a raked hatch, not an estate's upright tailgate)
+	if ST.get("fast", false): xrw = -L2 + 0.42
+	# B-pillar: near mid-wheelbase with four doors; with two, one long door and the pillar well back
+	var xB: float = (xA + xC) / 2.0 + 0.21 if int(ST.doors) == 4 else lerpf(xA, xC, 0.62)
+	var yRoof: float = ST.roof
+	var bonY: float = ST.bon; var bootY: float = ST.boot; var noseY: float = ST.nose
+	var topLine := [[-L2, bootY - 0.11], [-L2 + 0.06, bootY - 0.08], [-L2 + 0.3, bootY - 0.035], [xrw, bootY], [xws, bonY], [L2 - 0.08, noseY + 0.035], [L2, noseY]]
+	if xrw < -L2 + 0.32: topLine = [[-L2, bootY - 0.12], [-L2 + 0.05, bootY - 0.04], [xrw, bootY], [xws, bonY], [L2 - 0.08, noseY + 0.035], [L2, noseY]]
 	var yt := func(x: float) -> float: return lerp_pts(topLine, x)
 	var ys := func(x: float) -> float: return minf(0.725 + 0.025 * (0.5 - x / (2.0 * L2)), yt.call(x) - 0.035)
 	var crown := func(x: float) -> float: return 0.022 if (x > xws or x < xrw) else 0.0
@@ -186,16 +209,18 @@ static func _build(sp: Dictionary) -> Dictionary:
 	var wTop := yRoof - 0.075
 	var door := [Vector2(xws - 0.07, yt.call(xws - 0.07) + 0.035), Vector2(xB + 0.03, yt.call(xB) + 0.035), Vector2(xB + 0.03, wTop), Vector2(xA - 0.05, wTop)]
 	# the rear side glass runs back to a slim C-pillar whose rear edge follows the rear screen
-	var quarter := [Vector2(xB - 0.1, yt.call(xB) + 0.035), Vector2(xC - 0.34, yt.call(xC - 0.34) + 0.035), Vector2(xC + 0.02, wTop), Vector2(xB - 0.1, wTop)]
+	var xQ: float = maxf(xC - 0.34, xrw + 0.1)
+	var quarter := [Vector2(xB - 0.1, yt.call(xB) + 0.035), Vector2(xQ, yt.call(xQ) + 0.035), Vector2(maxf(xC + 0.02, xQ + 0.05), wTop), Vector2(xB - 0.1, wTop)]
 	# a proper B-pillar: the door frame's rear upright and the pillar behind it, satin black like the frames
 	var bpil := [Vector2(xB + 0.03, yt.call(xB) + 0.035), Vector2(xB - 0.1, yt.call(xB) + 0.035), Vector2(xB - 0.1, wTop), Vector2(xB + 0.03, wTop)]
 	for s: float in [-1.0, 1.0]:
 		B.add(sideWin.call(bpil, s, 0.008, 0.035), TRIM, "t")
 		# the rear door's fixed quarter light: a slim upright frame cutting off the back corner of the rear door glass
 		var xq: float = -b + rA + 0.17;   # in line with the rear door's rear edge
-		var yq0: float = yt.call(xq) + 0.035
+		if int(ST.doors) == 2 or xq < xQ + 0.04 or xq > xB - 0.12: xq = 999.0
+		var yq0: float = yt.call(minf(xq, L2)) + 0.035
 		var yq1: float = lerpf(yt.call(xC - 0.34) + 0.035, wTop, clampf((xq - (xC - 0.34)) / 0.36, 0, 1))
-		B.add(sideWin.call([Vector2(xq + 0.013, yq0), Vector2(xq - 0.013, yq0), Vector2(xq - 0.013, yq1), Vector2(xq + 0.013, yq1)], s, 0.016, 0.0), TRIM, "t")
+		if xq < 900.0: B.add(sideWin.call([Vector2(xq + 0.013, yq0), Vector2(xq - 0.013, yq0), Vector2(xq - 0.013, yq1), Vector2(xq + 0.013, yq1)], s, 0.016, 0.0), TRIM, "t")
 		for wn in [door, quarter]:
 			B.add(sideWin.call(wn, s, 0.006, 0.035), TRIM, "t"); B.add(sideWin.call(wn, s, 0.012, 0.0), GLASS, "g")
 	# ---- side skirts
@@ -248,7 +273,8 @@ static func _build(sp: Dictionary) -> Dictionary:
 	for sd: float in [-1.0, 1.0]:
 		var rx := a - rA - 0.11; var ry := 0.6
 		B.add(Geo.rbox(0.055, 0.02, 0.012, 0.005), c("ff9a1e"), "t", Geo.M(rx, ry, sd * (sideZ.call(rx, ry) + 0.002)))
-	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.17; var xRw: float = xR   # the rear door ends in a straight upright cut just ahead of the rear arch flare
+	var xFd := xws + 0.04; var xBd := xB - 0.035; var xR := -b + rA + 0.17; var xRw: float = xR
+	if int(ST.doors) == 2: xR = xBd; xRw = xR   # (one long door each side)   # the rear door ends in a straight upright cut just ahead of the rear arch flare
 	# shut lines are drawn by the car shader right on the paint (out.lines) - no strips or raised skins that float;
 	# no door handles or repeaters either (clean flanks)
 	# door skins: each door is its own panel standing a few mm proud of the body, its edges rolled down into the
@@ -407,9 +433,13 @@ static func _build(sp: Dictionary) -> Dictionary:
 		)
 	if sp.spoiler:
 		# a proper rear wing: a cambered aerofoil blade on two pylons, trailing edge raised, flat end plates and a gurney lip
+		var wk: float = ST.wing
 		var deck: float = yt.call(-L2 + 0.2) + crown.call(-L2 + 0.2)
-		var wy: float = deck + 0.2; var chord := 0.32; var span: float = W2 * 0.9; var aoa := deg_to_rad(11.0)
+		var wy: float = deck + 0.2 * clampf(wk, 0.8, 1.4); var chord := 0.32 * clampf(wk, 0.8, 1.25); var span: float = W2 * minf(0.9 * wk, 0.96); var aoa := deg_to_rad(11.0)
 		var xLE: float = -L2 + 0.36
+		if ST.hatch:
+			# a roof spoiler on the hatch's top edge
+			deck = yRoof - 0.03; wy = yRoof + 0.035; chord = 0.24; span = W2 - 0.12; xLE = xC + 0.12; aoa = deg_to_rad(6.0)
 		var dch := Vector2(-cos(aoa), sin(aoa)); var nrm := Vector2(sin(aoa), cos(aoa))
 		var prof := []   # closed section, leading edge first, over the top to the trailing edge and back underneath
 		var NP := 9
@@ -428,7 +458,7 @@ static func _build(sp: Dictionary) -> Dictionary:
 			for p2 in prof: ring.append(Vector3(p2.x, p2.y, zz))
 			wingRings.append(ring)
 		var teP: Vector2 = Vector2(xLE, wy) + dch * chord
-		part.call("spoiler", Vector3(-L2 + 0.21, wy - 0.12, 0), func(gb):
+		part.call("spoiler", Vector3(xLE - chord * 0.45, wy - 0.12, 0), func(gb):
 			gb.add(Geo.loft(wingRings), paint, "p")
 			gb.box(0.008, 0.028, span * 2.0, teP.x + 0.004, teP.y + 0.012, 0, TRIM, "t")   # gurney flap
 			for sd: float in [-1.0, 1.0]:

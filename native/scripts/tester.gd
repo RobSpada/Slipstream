@@ -89,6 +89,18 @@ func _ready() -> void:
 				if not ok: print("  player laps=%d/%d idx=%d spd=%.1f wrecked=%s finished=%s t=%.1f lat=%.1f" % [R.player.laps, R.cfg.laps, R.player.idx, R.player.speed, R.player.wrecked, R.player.finished, R.time, R.T.lateral_at(R.player.idx, R.player.x, R.player.y)])
 				if not ok: break
 			print("CAREER tier %d done: champ cleared=%s unlocked=%d unl=%s won=%s" % [ti, str(Save.S.champ == null), Save.S.unlocked, JSON.stringify(Save.S.get("unl", {})), JSON.stringify(Save.S.won)])
+	elif args.has("carline"):
+		# every car in the showroom, one shot each: /tmp/g_car_<id>.png
+		Save.S.opt.tut = true
+		for cs in D.CARS:
+			if not Save.S.cars.has(cs.id): Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC" }
+			Save.S.cars[cs.id].dmg = null
+			Save.S.current = cs.id; main.refresh_show(); main.ui.title(); main.ui_layer.visible = false
+			var sr = main.showroom; sr.set_process(false)
+			for v in [[0.75, "a"], [PI / 2.0, "s"], [-2.3, "r"]]:
+				sr.cam.h_offset = 0.0; sr.cam.position = Vector3(cos(v[0]) * 6.4, 1.6, sin(v[0]) * 6.4); sr.cam.look_at(Vector3(0, 0.6, 0), Vector3.UP)
+				await _frames(20); await _snap("car_%s_%s" % [cs.id, v[1]])
+		get_tree().quit()
 	elif args.has("qualtest"):
 		Save.reset(); Save.S.opt.tut = true; Save.S.money = 50000
 		var ti := int(args.qualtest) if str(args.qualtest) not in ["", "true"] else 0
@@ -859,7 +871,7 @@ func _sbs() -> void:
 func _pileup(trk: String) -> void:
 	Q.prof = true
 	var grid := []
-	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": D.CARS[k % 5].id, "color": D.AI_COLORS[k], "up": {}, "skill": 0.9 })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.govern = false
@@ -1306,7 +1318,7 @@ func _genlods() -> void:
 ## the first seconds after the lights: snapshots of the whole pack
 func _startseq(trk: String) -> void:
 	var grid := []
-	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": ["kestrel", "vale"][k % 2], "color": D.AI_COLORS[k], "up": {}, "skill": 0.75 + 0.03 * k })
+	for k in 8: grid.append({ "name": D.DRIVERS[k], "carId": D.CARS[k % 5].id, "color": D.AI_COLORS[k], "up": {}, "skill": 0.75 + 0.03 * k })
 	grid.insert(4, { "name": "You", "isPlayer": true, "carId": "kestrel", "color": "C80ADC", "up": {}, "dmg": null })
 	await main._on_start({ "mode": "quick", "trackId": trk, "laps": 3, "grid": grid, "weather": "clear", "time": "day" })
 	var R: Race = main.race; R.zoom = 2
