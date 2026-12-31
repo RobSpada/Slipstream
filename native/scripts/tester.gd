@@ -92,7 +92,9 @@ func _ready() -> void:
 	elif args.has("carline"):
 		# every car in the showroom, one shot each: /tmp/g_car_<id>.png
 		Save.S.opt.tut = true
+		var only: Array = str(args.carline).split(",") if str(args.carline) not in ["", "true"] else []
 		for cs in D.CARS:
+			if not only.is_empty() and not only.has(cs.id): continue
 			if not Save.S.cars.has(cs.id): Save.S.cars[cs.id] = { "up": Save.fresh_up(), "dmg": null, "paint": "C80ADC" }
 			Save.S.cars[cs.id].dmg = null
 			Save.S.current = cs.id; main.refresh_show(); main.ui.title(); main.ui_layer.visible = false

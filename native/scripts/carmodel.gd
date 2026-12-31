@@ -43,20 +43,20 @@ static func _build(sp: Dictionary) -> Dictionary:
 		# Kestrel 1.6 - a three-door hot hatch: short bonnet, tall glasshouse, the roof running to an upright hatch
 		"kestrel": { "ws": 0.52, "rake": 0.6, "cb": 0.0, "rb": 0.0, "roof": 1.37, "bon": 0.88, "boot": 0.93, "FL": 0.05, "doors": 2, "hatch": true, "wing": 0.75 },
 		# Vale Sport - a two-door coupe: longer bonnet, low roof set back, a long sloping rear screen, short boot
-		"vale": { "ws": 0.72, "rake": 0.66, "cb": 0.72, "rb": 0.22, "roof": 1.27, "bon": 0.87, "boot": 0.86, "nose": 0.74, "FL": 0.06, "doors": 2, "wing": 0.9 },
+		"vale": { "ws": 0.64, "rake": 0.62, "cb": 0.66, "rb": 0.14, "roof": 1.31, "bon": 0.885, "boot": 0.885, "FL": 0.06, "doors": 2, "bpil": 0.56, "wing": 0.85, "lamps": "slim" },
 		# Strata TR - the four-door touring saloon
 		"strata": {},
 		# Halcyon RS - the AWD super saloon: lower, wider arches, a big wing
-		"halcyon": { "roof": 1.3, "FL": 0.1, "wing": 1.2, "bon": 0.88, "boot": 0.9 },
+		"halcyon": { "FL": 0.075, "wing": 1.2, "scoop": true },
 		# Apex GTR - a GT racer: very low, long nose, raked screen, a fastback running nearly to the tail, wide arches
-		"apex": { "ws": 0.95, "rake": 0.78, "cb": 0.42, "rb": 0.0, "roof": 1.16, "bon": 0.84, "boot": 0.84, "nose": 0.7, "FL": 0.11, "doors": 2, "fast": true, "wing": 1.3 },
+		"apex": { "ws": 0.85, "rake": 0.78, "cb": 0.45, "rb": 0.0, "roof": 1.2, "bon": 0.8, "boot": 0.83, "nose": 0.68, "FL": 0.1, "doors": 2, "fast": true, "bpil": 0.58, "wing": 1.25, "lamps": "slim", "splitter": true },
 	}.get(sp.id, {}), true)
 	var rA := r + 0.055; var axles := [a, -b]; var FL: float = ST.FL
 	var xws: float = a - float(ST.ws); var xA: float = xws - float(ST.rake); var xC: float = -b + float(ST.cb); var xrw: float = -b - float(ST.rb)
 	if ST.hatch: xrw = -L2 + 0.16; xC = -L2 + 0.72   # (a raked hatch, not an estate's upright tailgate)
 	if ST.get("fast", false): xrw = -L2 + 0.42
 	# B-pillar: near mid-wheelbase with four doors; with two, one long door and the pillar well back
-	var xB: float = (xA + xC) / 2.0 + 0.21 if int(ST.doors) == 4 else lerpf(xA, xC, 0.62)
+	var xB: float = (xA + xC) / 2.0 + 0.21 if int(ST.doors) == 4 else lerpf(xA, xC, float(ST.get("bpil", 0.6)))
 	var yRoof: float = ST.roof
 	var bonY: float = ST.bon; var bootY: float = ST.boot; var noseY: float = ST.nose
 	var topLine := [[-L2, bootY - 0.11], [-L2 + 0.06, bootY - 0.08], [-L2 + 0.3, bootY - 0.035], [xrw, bootY], [xws, bonY], [L2 - 0.08, noseY + 0.035], [L2, noseY]]
@@ -430,6 +430,15 @@ static func _build(sp: Dictionary) -> Dictionary:
 		bon.append(ring); x += 0.075
 	part.call("bonnet", Vector3(bx0, yt.call(bx0) + 0.01, 0), func(gb):
 		gb.add(Geo.loft(Geo.densify(bon, 0.13, func(k, K): return false)), paint, "p")
+		if ST.get("scoop", false):
+			# the super saloon's intercooler scoop: a raised, open-mouthed hump in the middle of the bonnet, with two
+			# slatted vents either side of it
+			var sx: float = lerpf(bx0, L2, 0.36); var sy: float = yt.call(sx) + crown.call(sx) + 0.02
+			gb.add(Geo.rbox(0.42, 0.07, 0.5, 0.03), paint, "p", Geo.M(sx, sy + 0.012, 0, 0, 0, -0.06))
+			gb.add(Geo.rbox(0.03, 0.045, 0.4, 0.01), TRIM, "t", Geo.M(sx + 0.205, sy + 0.012, 0))
+			for vz: float in [-1.0, 1.0]:
+				var vx: float = lerpf(bx0, L2, 0.62)
+				for k in 4: gb.add(Geo.rbox(0.025, 0.012, 0.24, 0.004), TRIM, "t", Geo.M(vx - k * 0.045, yt.call(vx) + crown.call(vx) * 0.5 + 0.018, vz * (W2 * 0.48)))
 		)
 	if sp.spoiler:
 		# a proper rear wing: a cambered aerofoil blade on two pylons, trailing edge raised, flat end plates and a gurney lip
@@ -496,10 +505,27 @@ static func _build(sp: Dictionary) -> Dictionary:
 				rings3.append(rg)
 			gb.add(Geo.loft(rings3), paint, "p")
 			gb.box(0.006, 0.058, 0.13, mx - 0.052, my + 0.01, hz, c("8fa2b4"), "c"))
+	if ST.get("splitter", false):
+		# GT: a flat splitter jutting out under the nose, and a slatted vent behind each front wheel
+		B.box(0.16, 0.025, (wOf.call(L2 - 0.1) - 0.02) * 2.0, L2 - 0.02, 0.255, 0, TRIM, "t")
+		for sd: float in [-1.0, 1.0]:
+			var vx2: float = a - rA - 0.16
+			for k in 3: B.box(0.13, 0.016, 0.01, vx2, 0.47 + k * 0.045, sd * (W2 + flare.call(vx2) + 0.004), TRIM, "t", 0, 0, 0.35)
 	# headlamps: chrome bezels + reflector bowls (part) and lens (lamp mesh)
 	var lampG := Geo.xform(Geo.sphere(0.072, 16, 4, 0, TAU, 0, PI / 2), Geo.M(0, 0, 0, 0, 0, 0, 1, 0.22, 1))   # a shallow domed lens
+	var slim: bool = ST.get("lamps", "round") == "slim"
 	for s: float in [-1.0, 1.0]:
 		var key := "lightFL" if s < 0 else "lightFR"; var ly := 0.605; var lx: float = nose.call(ly) + 0.03
+		if slim:
+			# rectangular lamps: one wide lens a side in a black surround, a chrome reflector behind (GT, coupe)
+			part.call(key, Vector3(lx, ly, s * W2 * 0.62), func(gb):
+				gb.add(Geo.rbox(0.03, 0.1, W2 * 0.5, 0.012), TRIM, "t", Geo.M(lx - 0.004, ly, s * W2 * 0.62, 0, 0, tilt))
+				gb.add(Geo.rbox(0.02, 0.078, W2 * 0.46, 0.01), CHROME, "c", Geo.M(lx - 0.01, ly, s * W2 * 0.62, 0, 0, tilt)))
+			var lbs := Geo.Builder.new()
+			lbs.add(Geo.rbox(0.016, 0.076, W2 * 0.44, 0.012), c("dfe6ee"), "t", Geo.M(lx + 0.008, ly, s * W2 * 0.62, 0, 0, tilt))
+			for zz: float in [0.5, 0.74]: lbs.add(Geo.rbox(0.01, 0.03, 0.06, 0.008), WHITE, "t", Geo.M(lx + 0.016, ly, s * W2 * zz, 0, 0, tilt))
+			out.lamps[key] = lbs.build(Vector3(lx, ly, s * W2 * 0.62))
+			continue
 		part.call(key, Vector3(lx, ly, s * W2 * 0.62), func(gb):
 			for zz: float in [0.47, 0.77]:
 				gb.add(Geo.torus(0.079, 0.011, 6, 20), TRIM, "t", Geo.M(lx, ly, s * W2 * zz, 0, PI / 2, tilt))
