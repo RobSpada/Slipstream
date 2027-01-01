@@ -4,9 +4,11 @@ render_mode diffuse_lambert_wrap, specular_disabled, cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float mow = 0.0;
 uniform sampler2D blob : filter_linear, repeat_enable;
-uniform float tex_mul = 1.0;   // real grass (mean 0.5): x2, sampled twice at two scales so it never tiles
+uniform float tex_mul = 1.0;
+uniform sampler2D tex_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float bump = 0.0;   // real grass (mean 0.5): x2, sampled twice at two scales so it never tiles
 varying vec2 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / 24.0; }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / 24.0; TANGENT = vec3(1.0, 0.0, 0.0); BINORMAL = vec3(0.0, 0.0, 1.0); }
 
 // the art direction's palette for the landscape (one per track and time of day, set by the race): colours pulled
 // into one family - greens toward sage and olive, nothing acid - so ground, verge and gravel sit together
@@ -28,6 +30,10 @@ void fragment() {
 		float st = dot(wp, vec2(0.8, 0.6)) * 1.7;
 		float band = smoothstep(0.25, 0.75, abs(fract(st) - 0.5) * 2.0);
 		base *= 1.0 + mow * (band * 2.0 - 1.0);
+	}
+	if (bump > 0.0) {
+		NORMAL_MAP = texture(tex_n, wp).rgb * 0.6 + texture(tex_n, wp * 3.3 + vec2(0.31, 0.77)).rgb * 0.4;
+		NORMAL_MAP_DEPTH = bump;
 	}
 	ALBEDO = palette(base);
 	ROUGHNESS = 0.95;

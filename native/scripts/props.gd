@@ -48,6 +48,15 @@ static func _tier(r: float, h: float, n: int, droop: float, rot: float) -> Packe
 		o.append(p1); o.append(p0); o.append(bot)
 	return o
 
+## one leafy clump: a lumpy sphere shaded by height - dark underneath where the crown shades itself, bright on
+## top where the sun lands - so a tree has volume from above instead of reading as a flat disc
+static func _clump(b: Geo.Builder, c: Vector3, sc: Vector3, col: Color) -> void:
+	var n0 := b.pos.size()
+	b.add(_lumpy(Geo.sphere(1.0, 12, 8), 0.16), col, "t", Geo.M(c.x, c.y, c.z, 0, sin(c.x * 3.1) * 3.0, 0, sc.x, sc.y, sc.z))
+	for i in range(n0, b.pos.size()):
+		var t := clampf((b.pos[i].y - (c.y - sc.y)) / (2.0 * sc.y), 0.0, 1.0)
+		b.col[i] = col * lerpf(0.5, 1.18, t); b.col[i].a = 1.0
+
 ## build one kind into a Geo.Builder. biome tweaks colours (desert rocks are red, alpine ones carry snow)
 static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 	match kind:
@@ -123,13 +132,21 @@ static func _kind(b: Geo.Builder, kind: String, biome: String) -> void:
 					b.add(_tier(lerpf(2.1, 0.55, f2) * 0.82, lerpf(1.5, 1.0, f2) * 0.55, 9, 0.12, k * 0.7), Color.html("eef3fa"), "t", Geo.M(0, 1.1 + k * 0.95 + lerpf(1.5, 1.0, f2) * 0.5, 0))
 		"cypress":
 			b.add(Geo.cylinder(0.14, 0.2, 1.0, 6, true), Color.html("7a5236"), "t", Geo.M(0, 0.5, 0))
-			b.add(_lumpy(Geo.sphere(1.0, 8, 7), 0.1), Color.html("2f5a36"), "t", Geo.M(0, 4.3, 0, 0, 0, 0, 0.95, 3.6, 0.95))
+			# a tall flame of dense foliage: stacked clumps, darkest at the foot and inside
+			for k in 6:
+				var f := k / 5.0
+				_clump(b, Vector3(sin(k * 2.3) * 0.12, 1.4 + k * 1.15, cos(k * 2.3) * 0.12), Vector3(1.0, 1.15, 1.0) * lerpf(1.02, 0.45, f * f), Color.html("2f5a36") * lerpf(0.85, 1.12, f))
 		"stonepine":
 			var tc2 := Color.html("8a5e3c")
 			b.add(Geo.cyl_between(Vector3(0, 0, 0), Vector3(0.6, 6.4, 0), 0.32, 0.22, 7), tc2)
 			b.add(Geo.cyl_between(Vector3(0.45, 4.8, 0), Vector3(-0.9, 6.5, 0.3), 0.16, 0.12, 6), tc2)
-			b.add(_lumpy(Geo.sphere(1.0, 10, 5), 0.12), Color.html("3d6e3a"), "t", Geo.M(0.2, 7.0, 0, 0, 0, 0, 3.4, 1.05, 3.1))
-			b.add(_lumpy(Geo.sphere(1.0, 8, 4), 0.12), Color.html("477a40"), "t", Geo.M(0.6, 7.6, 0.3, 0, 0, 0, 2.3, 0.8, 2.1))
+			# the umbrella: a broad flat crown of leafy clumps, lit on top and shaded dark underneath
+			for k in 3: b.add(Geo.cyl_between(Vector3(0.5, 5.6, 0), Vector3(cos(k * 2.1) * 2.0, 6.7, sin(k * 2.1) * 2.0), 0.13, 0.08, 5), tc2)
+			var gc := Color.html("3f7038")
+			_clump(b, Vector3(0.3, 7.1, 0), Vector3(2.4, 0.75, 2.3), gc)
+			for k in 7:
+				var a := k * TAU / 7 + 0.4; var rr := 2.0 + 0.5 * sin(k * 2.7)
+				_clump(b, Vector3(0.3 + cos(a) * rr, 6.85 + 0.25 * sin(k * 1.9), sin(a) * rr), Vector3(1.5, 0.62, 1.4) * (0.85 + 0.2 * sin(k * 3.3)), gc * (0.92 + 0.14 * sin(k * 1.7)))
 		"container":
 			# white body: the instance colour paints it (red, blue, green...), ridges and doors a shade darker
 			var w := Color(0.95, 0.95, 0.95)
@@ -176,7 +193,8 @@ static func library(kinds: Array, biome: String) -> ArrayMesh:
 		# the Blender-built model when there is one (soft shapes, baked occlusion), else the code-built fallback
 		var k: String = kinds[id]
 		var bio: String = { "park": "default", "hills": "default", "city": "default", "italy": "default" }.get(biome, biome)
-		var a: Array = Models.pick([k + "_" + bio, k + "_default", k])
+		# (the umbrella pine and cypress are built here: the old models' crowns read as flat blocks from above)
+		var a: Array = [] if k in ["stonepine", "cypress"] else Models.pick([k + "_" + bio, k + "_default", k])
 		if a.is_empty():
 			var b := Geo.Builder.new(); _kind(b, k, biome)
 			if b.pos.is_empty(): continue

@@ -7,6 +7,9 @@ render_mode diffuse_lambert_wrap, specular_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D patch_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D blob : filter_linear, repeat_enable;
+// relief of the grass (a normal map from the grass texture): the sun picks out the clumps and the mown rows
+uniform sampler2D tex_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float bump = 0.0;
 uniform vec4 patch_col : source_color = vec4(1.0);
 uniform float patch_t = 2.0;
 uniform float patch_k = 0.0;
@@ -32,6 +35,8 @@ vec3 palette(vec3 c) {
 	float l = dot(c, vec3(0.3, 0.59, 0.11));
 	return mix(vec3(l), c, pal.w) * pal.rgb;
 }
+
+void vertex() { TANGENT = vec3(1.0, 0.0, 0.0); BINORMAL = vec3(0.0, 0.0, 1.0); }
 
 void fragment() {
 	// the outline noise and the patch texture are only fetched where they can matter (both branches are
@@ -77,6 +82,10 @@ void fragment() {
 			wc = mix(wc, w_glint.rgb, max(glint * 0.55, foam * 0.85));
 			base = mix(base, wc, kw);
 		}
+	}
+	if (bump > 0.0) {
+		NORMAL_MAP = texture(tex_n, UV).rgb * 0.6 + texture(tex_n, UV * 3.3 + vec2(0.31, 0.77)).rgb * 0.4;
+		NORMAL_MAP_DEPTH = bump * (1.0 - k) * (1.0 - smoothstep(water_t - 0.06, water_t, wv));
 	}
 	ALBEDO = palette(base);
 	ROUGHNESS = 0.95;

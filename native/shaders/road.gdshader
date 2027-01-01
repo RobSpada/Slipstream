@@ -8,6 +8,12 @@ shader_type spatial;
 render_mode diffuse_burley, cull_disabled;
 uniform sampler2D asph : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D blob : filter_linear_mipmap, repeat_enable;
+// relief: the aggregate's own bumps (a normal map made from the same texture), so the low sun rakes across the
+// stone and the surface reads as a material, not a grey sheet
+uniform sampler2D asph_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float bump = 0.9;
+// the main tarmac strip only (UV.x runs 0..1 across it): dust, grime and marbles off the line toward the edges
+uniform float edge_k = 0.0;
 uniform float scale = 0.07;        // texture repeats per metre (a texel ~1.4 cm: about one screen pixel)
 uniform float grain = 1.0;         // 0 = flat colour
 uniform float patches = 0.05;      // very broad light/dark resurfacing patches
@@ -20,7 +26,11 @@ global uniform vec3 glass_top;
 global uniform vec3 glass_hor;
 global uniform float glass_k;
 varying vec2 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	// the texture runs in world x/z, so the relief's tangent frame is simply the world axes
+	TANGENT = vec3(1.0, 0.0, 0.0); BINORMAL = vec3(0.0, 0.0, 1.0);
+}
 
 void fragment() {
 	vec2 uv = wp * scale;
@@ -33,6 +43,13 @@ void fragment() {
 	float m2 = texture(blob, wp * 0.021 + vec2(0.37, 0.11)).r;
 	d = mix(vec3(1.0), d, grain) * (1.0 + patches * (m - 0.5) * 2.0);
 	vec3 col = COLOR.rgb * d;
+	if (edge_k > 0.0) {
+		// the last metre or so each side: dustier and lighter, then a dark grimy seam right at the white line
+		float ex = min(UV.x, 1.0 - UV.x);
+		float dust = 1.0 - smoothstep(0.02, 0.11, ex);
+		col = mix(col, col * vec3(1.13, 1.1, 1.04), dust * edge_k * (0.6 + 0.8 * m2));
+		col *= 1.0 - edge_k * 0.25 * (1.0 - smoothstep(0.0, 0.025, ex));
+	}
 	// rubber (the racing-line strip's material): the line's colour is a touch darker already; here it gets the streaky, uneven
 	// black of real rubber laid down, and a little gloss
 	float rb = rubber * (0.6 + 0.8 * m2);
@@ -57,6 +74,10 @@ void fragment() {
 		vec3 sky = mix(glass_hor, glass_top, 0.35);
 		EMISSION = sky * pd * 0.2 * sh * glass_k;
 	}
+	// relief: two scales, so it doesn't tile; flatter where it's soaked (water fills the texture)
+	vec3 n1 = texture(asph_n, uv).rgb; vec3 n2 = texture(asph_n, uv2).rgb;
+	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n1 * 0.6 + n2 * 0.4, 1.0);
+	NORMAL_MAP_DEPTH = bump * grain * (1.0 - wet * 0.6);
 	ALBEDO = col;
 	ROUGHNESS = clamp(r0, 0.02, 1.0);
 	SPECULAR = sp;
