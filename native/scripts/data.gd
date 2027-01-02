@@ -157,7 +157,7 @@ const PART_LABELS := { "bumperF": "Front bumper", "bumperR": "Rear bumper", "bon
 const TOD := {
 	"morning": { "name": "Morning", "sky": ["86b6dc", "f6e2c6"], "hemi": ["fff1e0", "6a6656", 0.8], "sun": ["ffd6a0", 1.55], "dir": [0.85, 0.42, 0.45], "fog": "e6d9c6", "fogK": [2.0, 5.6], "exp": 0.95, "mist": 0.25, "grade": [1.02, 1.0] },
 	"day": { "name": "Day", "sky": ["7fb4de", "e6eff2"], "hemi": ["e2efff", "6a6a56", 0.55], "sun": ["fff0d8", 1.9], "dir": [-0.75, 0.5, 0.45], "fog": "cfe1ea", "fogK": [2.6, 6.5], "exp": 0.92, "grade": [1.04, 1.0] },
-	"dusk": { "name": "Dusk", "sky": ["5d79b2", "ffb26a"], "hemi": ["ffd9b8", "5c5050", 0.78], "sun": ["ffb070", 1.9], "dir": [-0.95, 0.24, 0.25], "fog": "f2b07c", "fogK": [2.4, 6.2], "exp": 0.97, "lights": true, "flood": 0.3, "grade": [1.06, 1.02] },
+	"dusk": { "name": "Dusk", "sky": ["4f6fb4", "ffb27a"], "hemi": ["9aa6e0", "4a4058", 0.72], "sun": ["ffcf9e", 2.0], "dir": [-0.95, 0.26, 0.25], "fog": "c9a3b4", "fogK": [2.6, 6.6], "exp": 0.98, "lights": true, "flood": 0.3, "grade": [1.08, 1.05] },
 	"night": { "name": "Night", "sky": ["06102a", "22305a"], "hemi": ["6a80c0", "0a0c18", 0.26], "sun": ["aac0ff", 0.42], "dir": [0.45, 0.8, -0.4], "fog": "0e1630", "fogK": [1.9, 4.6], "exp": 1.15, "lights": true, "flood": 1.0, "stars": true, "grade": [0.82, 1.1] },
 }
 const WX := {

@@ -35,6 +35,7 @@ uniform sampler2D crk_tex : hint_default_black, repeat_enable, filter_linear_mip
 
 // what car windows reflect (set per race from the sky): zenith, horizon, ground, and overall strength
 global uniform vec3 glass_top;
+uniform float fc0 = 0.11;   // the lacquer's face-on reflectance
 global uniform vec3 glass_hor;
 global uniform vec3 glass_gnd;
 global uniform float glass_k;
@@ -298,13 +299,18 @@ void fragment() {
 	if (kind > 0.5 && kind < 1.5 && !window) {
 		vec3 rw2 = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float ndv2 = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-		float fc = 0.09 + 0.91 * pow(1.0 - ndv2, 5.0);
+		float fc = fc0 + (1.0 - fc0) * pow(1.0 - ndv2, 5.0);
 		vec3 sk = mix(glass_hor, glass_top, smoothstep(0.0, 0.75, rw2.y));
 		sk = mix(glass_gnd, sk, smoothstep(-0.5, 0.1, rw2.y));
 		float s2 = rw2.x * 0.8 + rw2.z * 0.6;
 		sk += glass_hor * (smoothstep(0.06, 0.03, abs(s2 - 0.18)) * 0.35) * smoothstep(-0.3, 0.3, rw2.y);
-		glass_refl += sk * fc * 0.85;
-		albedo *= 1.0 - fc * 0.5;
+		// a broad soft-box of sky straight overhead (what a photographer's car shot has across the roof and bonnet)
+		// and a thin bright horizon line where the panels turn down - the lacquer reads as deep, glossy paint
+		float zen = smoothstep(0.82, 0.97, rw2.y);
+		sk += glass_top * zen * 0.9;
+		sk += glass_hor * smoothstep(0.035, 0.0, abs(rw2.y - 0.06)) * 0.6;
+		glass_refl += sk * fc * 0.95;
+		albedo *= 1.0 - fc * 0.55;
 	}
 	// there), so the rounded shape reads even from the race camera
 	albedo *= mix(0.68, 1.0, smoothstep(0.22, 0.8, v_op.y)) * mix(0.85, 1.0, smoothstep(-0.2, 0.4, v_on.y));

@@ -185,7 +185,7 @@ func _build_environment() -> void:
 		"isle": Color(0.99, 0.98, 0.9, 0.88), "italy": Color(1.02, 0.97, 0.86, 0.85), "forest": Color(0.97, 0.98, 0.9, 0.82),
 		"alpine": Color(0.96, 0.99, 1.02, 0.72), "tropic": Color(0.98, 0.99, 0.88, 0.78), "desert": Color(1.0, 0.99, 0.97, 0.95),
 		"city": Color(0.98, 0.97, 0.92, 0.66) }.get(TH.biome, Color(1, 1, 1, 0.75))
-	var todk: Color = { "morning": Color(1.01, 0.99, 0.96), "dusk": Color(1.06, 0.96, 0.86), "night": Color(0.92, 0.96, 1.06) }.get(W.tod, Color(1, 1, 1))
+	var todk: Color = { "morning": Color(1.01, 0.99, 0.96), "dusk": Color(1.03, 0.98, 0.95), "night": Color(0.92, 0.96, 1.06) }.get(W.tod, Color(1, 1, 1))
 	pal_v = Vector4(pal.r * todk.r, pal.g * todk.g, pal.b * todk.b, pal.a)
 	RenderingServer.global_shader_parameter_set("pal", pal_v)
 	sky_mat.set_shader_parameter("gnd", (Color.html(TH.get("ground", T.def.ground)) * (0.35 if (W.night and not floodlit) else 0.75)))
@@ -198,14 +198,21 @@ func _build_environment() -> void:
 		# the bank of floodlights all round the bowl: a bright, neutral fill from every side
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.62, 0.64, 0.7); base_amb = 0.5; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	if W.tod == "dusk" and not floodlit:
+		# golden hour: warm low sun, cool blue-violet fill from the open sky overhead (not the orange horizon),
+		# so the shade side of everything goes lilac and the grass stays green-gold instead of all turning brown
+		env.ambient_light_color = Color.html("8e9ad8"); env.ambient_light_sky_contribution = 0.35
 	# the native app's renderer (Mobile) takes the sky's ambient at full strength where the browser's is much
 	# weaker: the same number washed the whole picture out and filled every shadow in. Balance it to match.
 	if Q.flag("verbose"): print("RENDER METHOD ", RenderingServer.get_current_rendering_method(), " native=", _native_r)
+	if not _native_r and W.night and not floodlit:
+		base_amb *= 1.9; env.ambient_light_energy = base_amb   # (browser: the moonlit fill was so weak the track vanished)
 	if _native_r:
 		var ak := 0.55
 		for a in Q.argv:
 			if String(a).begins_with("--ambk="): ak = float(String(a).substr(7))
 			if String(a).begins_with("--nfog="): _nfog = float(String(a).substr(7))
+		if W.night: ak = 1.15   # (by moonlight the sky fill is all there is: keep the track readable)
 		base_amb *= ak; env.ambient_light_energy = base_amb
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	var tm := "fil"
@@ -233,7 +240,7 @@ func _build_environment() -> void:
 	# a film grade on top (one 3D lookup, free in the same pass): shadows a touch cool, highlights a touch warm,
 	# a gentle toe and shoulder - light that feels like a photograph rather than flat colour
 	if not Q.flag("nolut"):
-		var warm := { "day": Color(1.035, 1.01, 0.965), "morning": Color(1.05, 1.0, 0.93), "dusk": Color(1.07, 0.99, 0.9), "night": Color(0.97, 0.99, 1.05) }.get(W.tod, Color(1.03, 1.01, 0.97))
+		var warm := { "day": Color(1.035, 1.01, 0.965), "morning": Color(1.05, 1.0, 0.93), "dusk": Color(1.05, 1.0, 0.95), "night": Color(0.97, 0.99, 1.05) }.get(W.tod, Color(1.03, 1.01, 0.97))
 		var cool := Color(0.94, 0.98, 1.08) if not W.night else Color(0.9, 0.95, 1.12)
 		if floodlit: warm = Color(1.02, 1.01, 0.99)
 		env.adjustment_color_correction = Race.grade_lut(warm, cool, 0.12 if not W.wet else 0.08)
@@ -255,7 +262,7 @@ func _build_environment() -> void:
 	add_child(sun)
 	camera = Camera3D.new(); camera.fov = 40.0; camera.near = 1.0; camera.far = 1200.0; add_child(camera); camera.make_current()
 	var grade := { "day": [Color(1.0, 0.94, 0.82, 0.05), 0.26], "morning": [Color(1.0, 0.82, 0.55, 0.09), 0.3],
-		"dusk": [Color(1.0, 0.55, 0.36, 0.06), 0.42], "night": [Color(0.22, 0.3, 0.75, 0.1), 0.55] }
+		"dusk": [Color(1.0, 0.7, 0.55, 0.03), 0.4], "night": [Color(0.22, 0.3, 0.75, 0.1), 0.55] }
 	var gr: Array = grade.get(W.tod, grade.day)
 	if floodlit: gr = [Color(0.85, 0.9, 1.0, 0.04), 0.4]
 	var tn: Color = gr[0]
@@ -534,7 +541,7 @@ func ink(mi: MultiMeshInstance3D, width: float, radial := false) -> void:
 func _lit_ground(c: Color) -> Color:
 	if W.wet: c = c.lerp(Color.html("4a524a"), 0.35) * 0.7
 	if (W.night and not floodlit): c = c * 0.55
-	if W.tod == "dusk": c = c.lerp(Color.html("8a7a50"), 0.2)
+	if W.tod == "dusk": c = c.lerp(Color.html("8a7a50"), 0.06)
 	c.a = 1.0
 	return c
 
@@ -1133,9 +1140,15 @@ func _build_track() -> void:
 	cb.add(Geo.cylinder(0.0, 0.18, 1.1, 5), Color.WHITE * 1.15, "t", Geo.M(0, 3.0, 0))
 	var cone_m := cb.build(Vector3.ZERO, 35.0)
 	var tree_mat := StandardMaterial3D.new(); tree_mat.vertex_color_use_as_albedo = true; tree_mat.vertex_color_is_srgb = true; tree_mat.roughness = 1.0; toon(tree_mat)
+	# the crowns: a surface of leaves (foliage.gdshader); trunks keep the plain material
+	var crown_mat: Material = tree_mat
+	if not Q.flag("nofoliage"):
+		var cm := ShaderMaterial.new(); cm.shader = preload("res://shaders/foliage.gdshader")
+		cm.set_shader_parameter("leaves", load("res://tex/foliage.png")); cm.set_shader_parameter("leaves_n", load("res://tex/foliage_n.png"))
+		crown_mat = cm
 	var mm_cone := multimesh(cone_m, con, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), palc(Color.from_hsv(0.37 + it[2] * 0.05, 0.58, (0.34 + it[2] * 0.1) * (0.6 if (W.night and not floodlit) else 1.0)))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s, s)), Vector3(it[0], 4.8 * s, it[1])), palc(Color.from_hsv(0.37 + it[2] * 0.05, 0.58, (0.34 + it[2] * 0.1) * (0.6 if (W.night and not floodlit) else 1.0)))], crown_mat)
 	ink(mm_cone, 0.14)
 	# round trees: a soft lumpy crown built in Blender (baked occlusion in its vertex colours), scaled to the old sphere
 	var crown_m: Mesh = null
@@ -1149,7 +1162,7 @@ func _build_track() -> void:
 		var sm := SphereMesh.new(); sm.radius = 2.6; sm.height = 5.2; sm.radial_segments = 14; sm.rings = 8; crown_m = sm
 	var mm_crown := multimesh(crown_m, broad, func(it):
 		var s: float = (0.6 + it[2] * 0.6) * (0.75 if it[3] < 14 else 1.0)
-		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), palc(Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.44 + it[2] * 0.14) * (0.6 if (W.night and not floodlit) else 1.0)))], tree_mat)
+		return [Transform3D(Basis(Vector3.UP, it[2] * 6).scaled(Vector3(s, s * 0.9, s)), Vector3(it[0], 4.6 * s, it[1])), palc(Color.from_hsv(0.24 + it[2] * 0.08, 0.6, (0.44 + it[2] * 0.14) * (0.6 if (W.night and not floodlit) else 1.0)))], crown_mat)
 	ink(mm_crown, 0.16)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.25; trunk.bottom_radius = 0.35; trunk.height = 2.4; trunk.radial_segments = 8; trunk.cap_top = false; trunk.cap_bottom = false
 	var mm_trunk := multimesh(trunk, con + broad, func(it):
