@@ -198,6 +198,15 @@ func _build_environment() -> void:
 		# the bank of floodlights all round the bowl: a bright, neutral fill from every side
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.62, 0.64, 0.7); base_amb = 0.5; env.ambient_light_energy = base_amb
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# the native app's renderer (Mobile) takes the sky's ambient at full strength where the browser's is much
+	# weaker: the same number washed the whole picture out and filled every shadow in. Balance it to match.
+	if Q.flag("verbose"): print("RENDER METHOD ", RenderingServer.get_current_rendering_method(), " native=", _native_r)
+	if _native_r:
+		var ak := 0.55
+		for a in Q.argv:
+			if String(a).begins_with("--ambk="): ak = float(String(a).substr(7))
+			if String(a).begins_with("--nfog="): _nfog = float(String(a).substr(7))
+		base_amb *= ak; env.ambient_light_energy = base_amb
 	# cartoon: linear tone mapping keeps colours exactly as painted (ACES greys them out)
 	var tm := "fil"
 	for f in ["lin", "fil", "aces", "agx"]: if Q.flag("tone_" + f): tm = f
@@ -214,6 +223,13 @@ func _build_environment() -> void:
 	# per-time-of-day and per-landscape grades still shape the mood on top of it)
 	env.adjustment_enabled = true; env.adjustment_saturation = (0.98 if floodlit else W.grade[0]) * 1.02 * float(lgrade[1]) * SOFT_SAT * { "lin": 1.0, "fil": 1.12, "aces": 1.18, "agx": 1.22 }[tm]   # filmic curves grey colours a little: put the pastel back
 	env.adjustment_contrast = (1.04 if floodlit else W.grade[1]) * SOFT_CON; env.adjustment_brightness = 1.0
+	if _native_r:
+		# (the native renderer greys colour and flattens contrast more than the browser's: match the look)
+		var nsat := 1.2; var ncon := 1.1
+		for a in Q.argv:
+			if String(a).begins_with("--nsat="): nsat = float(String(a).substr(7))
+			if String(a).begins_with("--ncon="): ncon = float(String(a).substr(7))
+		env.adjustment_saturation *= nsat; env.adjustment_contrast *= ncon
 	# a film grade on top (one 3D lookup, free in the same pass): shadows a touch cool, highlights a touch warm,
 	# a gentle toe and shoulder - light that feels like a photograph rather than flat colour
 	if not Q.flag("nolut"):
@@ -227,6 +243,7 @@ func _build_environment() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 90.0
 	# realistic: firm, soft-edged sun shadows (the sky fill keeps them blue-tinted, never black)
 	sun.shadow_opacity = 1.0 if W.wx == "clear" else 0.8; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.2
+	if _native_r: sun.shadow_bias = 0.02; sun.shadow_normal_bias = 0.45   # (Mobile scales these up: the cars' shadows vanished)
 	# soft, rounded edges (softer still under cloud), never a hard jagged outline
 	sun.shadow_blur = 0.7 if W.wx == "clear" else 2.2   # (crisp enough to read as a real sun, still never jagged)
 	var dir: Vector3 = W.dir
@@ -2090,6 +2107,8 @@ func _set_quality(l: int) -> void:
 	if l >= 5: RenderingServer.directional_shadow_atlas_set_size(1024, true)
 
 var _vlit := false; var _verge_sh: Shader
+var _nfog := 1.5
+var _native_r: bool = RenderingServer.get_current_rendering_method() != "gl_compatibility"
 var _tuft_nodes: Array = []; var _bump_mats: Array = []
 ## the heavy-phone fallback: tarmac, concrete, grass and verges lit per vertex (they're flat; only the shadows
 ## on them get softer)
@@ -2702,7 +2721,9 @@ func _draw(dt: float) -> void:
 	camera.position = Vector3(cx + jx, Z * 0.9 + jy + cam_h, cy + Z * 0.5)
 	camera.look_at(Vector3(cx, cam_h, cy), Vector3.UP)
 	if life: life.tick(dt, P, cars, time)
-	env.fog_depth_begin = Z * W.fogK[0] * 1.15; env.fog_depth_end = Z * W.fogK[1] * 1.15
+	# (native: the Mobile renderer's depth fog is far denser for the same numbers - it greyed the whole track)
+	var fk := 1.15 * (_nfog if _native_r else 1.0)
+	env.fog_depth_begin = Z * W.fogK[0] * fk; env.fog_depth_end = Z * W.fogK[1] * fk
 	sun.directional_shadow_max_distance = Z * 1.8; sun.directional_shadow_fade_start = 0.92
 	if flood_lights.size():
 		var near := towers.duplicate()

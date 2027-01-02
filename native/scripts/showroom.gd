@@ -14,7 +14,7 @@ const IDLE := 0.35
 var vel := IDLE; var drag_id := -1; var dragging := false; var d0 := Vector2.ZERO; var ui_ref
 
 func _ready() -> void:
-	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; add_child(we)
+	var we := WorldEnvironment.new(); var env := Environment.new(); we.environment = env; add_child(we); _we = we
 	var sky := Sky.new(); var sm := ShaderMaterial.new(); sm.shader = preload("res://shaders/sky.gdshader")
 	sm.set_shader_parameter("top", Color.html("6f6a88")); sm.set_shader_parameter("hor", Color.html("5c5664")); sm.set_shader_parameter("gnd", Color.html("2e2a30"))
 	sm.set_shader_parameter("sun_e", 0.0)
@@ -28,7 +28,16 @@ func _ready() -> void:
 	cam = Camera3D.new(); cam.fov = 40; add_child(cam)
 	Ink.attach(cam, false, Color(1, 0.96, 0.9, 0.0), 0.2)
 
+var _we: WorldEnvironment
+## the garage's lighting only while the garage is up: with two WorldEnvironments in the tree the renderer picks one,
+## and on the native app it kept picking this one - every race ran under the garage's grey studio grade
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _we:
+		if visible and _we.get_parent() == null: add_child(_we)
+		elif not visible and _we.get_parent() == self: remove_child(_we)
+
 func activate() -> void:
+	if _we and _we.get_parent() == null: add_child(_we)
 	cam.make_current(); refresh(true)
 
 ## Paint & style preview: options being tried on (paint, or style keys), drawn on the car but not saved
