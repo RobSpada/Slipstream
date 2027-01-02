@@ -84,7 +84,7 @@ void fragment() {
 		}
 	}
 	if (bump > 0.0) {
-		NORMAL_MAP = texture(tex_n, UV).rgb * 0.6 + texture(tex_n, UV * 3.3 + vec2(0.31, 0.77)).rgb * 0.4;
+		NORMAL_MAP = texture(tex_n, UV).rgb;
 		NORMAL_MAP_DEPTH = bump * (1.0 - k) * (1.0 - smoothstep(water_t - 0.06, water_t, wv));
 	}
 	ALBEDO = palette(base);

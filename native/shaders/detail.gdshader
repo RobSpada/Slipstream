@@ -19,7 +19,6 @@ void fragment() {
 	c = mix(c, c * vec3(1.06, 1.0, 0.9), smoothstep(0.55, 0.8, m2) * 0.5);   // warmer, drier drifts
 	float l = dot(c, vec3(0.3, 0.59, 0.11));
 	ALBEDO = mix(vec3(l), c, pal.w) * pal.rgb;
-	NORMAL_MAP = texture(tex_n, uv).rgb * 0.65 + texture(tex_n, uv2).rgb * 0.35;
-	NORMAL_MAP_DEPTH = bump;
+	if (bump > 0.0) { NORMAL_MAP = texture(tex_n, uv).rgb; NORMAL_MAP_DEPTH = bump; }
 	ROUGHNESS = 0.95;
 }

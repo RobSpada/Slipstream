@@ -4,6 +4,7 @@ render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, shad
 //  - silhouettes (an object standing in front of something further away): a bolder line
 //  - creases (any place the surface bends: panel edges, wheel arches, box corners, kerbs): a fine line
 // Lines thin out and fade with distance so busy far-away areas don't turn into black noise.
+uniform int ao_rings = 2;   // phones: one ring (4 depth reads, not 8) - the look is the same from the chase cam
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec4 ink : source_color = vec4(0.2, 0.15, 0.32, 0.92);
 // atmosphere, folded into the same full-screen pass: a time-of-day tint wash and a soft vignette
@@ -77,7 +78,7 @@ void fragment() {
 	if (ao_k > 0.0 && c < 140.0) {
 		float rp = clamp(ao_m * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y * 0.5 / c, 1.5, 36.0);
 		float occ = 0.0;
-		for (int ring = 0; ring < 2; ring++) {
+		for (int ring = 0; ring < ao_rings; ring++) {
 			float rr = rp * (ring == 0 ? 1.0 : 2.1);
 			vec2 a1 = (ring == 0 ? vec2(1.0, 0.0) : vec2(0.7071, 0.7071)) * rr * px;
 			vec2 a2 = vec2(-a1.y, a1.x);
@@ -88,7 +89,7 @@ void fragment() {
 			occ += clamp(h1 / 0.45, 0.0, 1.0) * (1.0 - smoothstep(3.0, 6.0, max(c - s1, c - s2)));
 			occ += clamp(h2 / 0.45, 0.0, 1.0) * (1.0 - smoothstep(3.0, 6.0, max(c - s3, c - s4)));
 		}
-		float ao = clamp(occ * 0.25, 0.0, 1.0) * ao_k * (1.0 - smoothstep(90.0, 140.0, c));
+		float ao = clamp(occ * (ao_rings > 1 ? 0.25 : 0.5), 0.0, 1.0) * ao_k * (1.0 - smoothstep(90.0, 140.0, c));
 		na = ao + ba * (1.0 - ao);
 		bc = na > 0.0 ? (ao_col * ao + bc * ba * (1.0 - ao)) / na : bc; ba = na;
 	}

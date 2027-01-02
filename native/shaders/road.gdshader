@@ -75,9 +75,10 @@ void fragment() {
 		EMISSION = sky * pd * 0.2 * sh * glass_k;
 	}
 	// relief: two scales, so it doesn't tile; flatter where it's soaked (water fills the texture)
-	vec3 n1 = texture(asph_n, uv).rgb; vec3 n2 = texture(asph_n, uv2).rgb;
-	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n1 * 0.6 + n2 * 0.4, 1.0);
-	NORMAL_MAP_DEPTH = bump * grain * (1.0 - wet * 0.6);
+	if (bump > 0.0) {
+		NORMAL_MAP = texture(asph_n, uv).rgb;
+		NORMAL_MAP_DEPTH = bump * grain * (1.0 - wet * 0.6);
+	}
 	ALBEDO = col;
 	ROUGHNESS = clamp(r0, 0.02, 1.0);
 	SPECULAR = sp;

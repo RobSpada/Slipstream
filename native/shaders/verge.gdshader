@@ -32,7 +32,7 @@ void fragment() {
 		base *= 1.0 + mow * (band * 2.0 - 1.0);
 	}
 	if (bump > 0.0) {
-		NORMAL_MAP = texture(tex_n, wp).rgb * 0.6 + texture(tex_n, wp * 3.3 + vec2(0.31, 0.77)).rgb * 0.4;
+		NORMAL_MAP = texture(tex_n, wp).rgb;
 		NORMAL_MAP_DEPTH = bump;
 	}
 	ALBEDO = palette(base);

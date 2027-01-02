@@ -16,7 +16,7 @@ static func attach(cam: Camera3D, night := false, tint := Color(1, 1, 1, 0), vig
 	if Q.flag("aoboost"): m.set_shader_parameter("ao_k", 4.0); m.set_shader_parameter("ao_col", Color(1, 0, 0))
 	m.set_shader_parameter("creases", false)
 	m.set_shader_parameter("tint", tint); m.set_shader_parameter("vig", vig)
-	m.set_shader_parameter("fast", Q.low)
+	m.set_shader_parameter("fast", Q.low); m.set_shader_parameter("ao_rings", 1 if Q.low else 2)
 	m.set_shader_parameter("cloud_k", clouds)
 	if clouds > 0: m.set_shader_parameter("clouds", load("res://tex/clouds.png"))
 	# lines keep the same look at any resolution: tuned at 780 px of 3D height
