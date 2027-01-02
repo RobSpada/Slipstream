@@ -90,6 +90,26 @@ jobs:
             -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -30
           echo "Unsigned build compiled. Add the App Store Connect secrets to get TestFlight builds." >> "$GITHUB_STEP_SUMMARY"
 
+      # The unsigned app as an .ipa, published on a fixed release ("ios-latest") so it can be installed for free:
+      # Sideloadly / AltStore / SideStore sign it with the player's own Apple ID (7-day signing, auto-refresh).
+      - name: Package unsigned .ipa and publish it
+        if: steps.mode.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          cd build/ios
+          app=$(find dd/Build/Products -name "*.app" -maxdepth 3 | head -1)
+          echo "app: $app"
+          rm -rf Payload && mkdir Payload && cp -R "$app" Payload/
+          rm -f Slipstream-unsigned.ipa && zip -qry Slipstream-unsigned.ipa Payload
+          ls -la Slipstream-unsigned.ipa
+          cd "$GITHUB_WORKSPACE"
+          gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --title "iPhone app (latest)" --notes "Native iPhone build. Install free with Sideloadly or SideStore using your Apple ID." --prerelease
+          gh release upload ios-latest build/ios/Slipstream-unsigned.ipa --clobber
+          gh release edit ios-latest --notes "Native iPhone build $((100 + GITHUB_RUN_NUMBER)) from ${GITHUB_SHA::7}. Install free with Sideloadly (Windows/Mac) or SideStore using your Apple ID."
+          echo "Unsigned .ipa published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/ios-latest" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Archive, sign and upload to TestFlight
         if: steps.mode.outputs.signed == 'true'
         run: |
